@@ -287,11 +287,19 @@ for e in elements:
             p = p[::-1]
         area = abs(area)
         lv = number(t.get("building:levels"))
-        h = number(t.get("height")) or (lv * 3.3 if lv else 4.5 if area < 300 else 7)
+        h = number(t.get("height"))
+        if h and 8 < h < 45 and h % 1:
+            # The bulk-imported heights here read about 7 m too tall: a one-storey Burger King is tagged 11.8 m.
+            h = max(3.8, h - 7)
+        h = h or (lv * 3.3 if lv else 4.5 if area < 300 else 5.5)
+        if lv:
+            h = min(max(h, lv * 2.9), lv * 4 + 3)
         dist = tree_c.query(p)[0].min()
         if area < 18 or dist < hw + (1.5 if cfg.get("terrainCell") else -.5) or (dist > 260 and h < 9) or (dist > 900 and h < 22):
             continue
         base = float(np.percentile(sample(ground, p[:, 0], p[:, 1]), 20))
+        if base < .1 and h < 20:                           # boat sheds and docks out over the water
+            continue
         kind = t["building"]
         style = ("house" if kind in ("house", "detached", "residential", "garage", "shed", "duplex") or (h < 10 and area < 330)
                  else "garage" if kind in ("parking", "garages") or "arking" in t.get("name", "")

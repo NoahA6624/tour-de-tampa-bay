@@ -9,12 +9,14 @@ Yes, with one limit. The whole game, including 40-rider racing with team tactics
 | Stage | Course | State |
 |---|---|---|
 | Prologue | St. Pete waterfront, 6.8 km time trial | Rideable |
-| 1 | North Loop circuit, 41 km, 1-2 laps by category | Being built |
+| 1 | North Loop circuit, 40.6 km, 1-2 laps by category | Rideable |
 | 2 | Downtown Tampa criterium, 30-60 minutes by category | To do |
 | 3 | Pinellas Park criterium | To do |
 | 4 | Brooksville road race, the queen stage | To do |
 
 The order after the North Loop is a suggestion.
+
+The North Loop follows the Ride with GPS route with one change: about 370 m is cut near Brighton Bay and Gandy Boulevard, where the planned line doubles back on itself through two hairpins. Roads used in both directions are ridden as twin carriageways with a barrier between.
 
 ## Jerseys, points and time bonuses
 
@@ -51,9 +53,8 @@ Each rider varies around these on a normal distribution, then is shaped by a spe
 
 ## Next, in order
 
-1. Finish and check the North Loop.
-2. Pair and ride with a real KICKR.
-3. Riders with fatigue, then a 40-rider bunch, then team tactics.
-4. Race setup, results and stage-race standings.
-5. The Tampa, Pinellas Park and Brooksville courses.
-6. Direct Strava upload, which needs your own free Strava API application.
+1. Pair and ride with a real KICKR.
+2. Riders with fatigue, then a 40-rider bunch, then team tactics.
+3. Race setup, results and stage-race standings.
+4. The Tampa, Pinellas Park and Brooksville courses.
+5. Direct Strava upload, which needs your own free Strava API application.

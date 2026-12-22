@@ -24,7 +24,7 @@ const facade = /* glsl */ `
     float fl = st < .5 ? 2.9 : st > 2.5 ? 3. : 3.35, bay = st < .5 ? 3.4 : st > 1.5 ? 3.1+seed*1.4 : 2.7+seed*1.2;
     float cols = max(1., floor(L/bay)); bay = L/cols;
     vec2 cell = vec2(w.x/bay, w.y/fl), id = floor(cell), f = fract(cell);
-    float shop = step(.5,st)*step(st,2.5)*step(w.y,fl)*step(6.5,H);
+    float shop = step(.5,st)*step(st,2.5)*step(w.y,fl)*max(step(6.5,H),step(.3,seed)), low = step(.5,st)*step(st,1.5)*step(H,7.6)*step(.3,seed);
     vec2 lo = st < .5 ? vec2(.31,.32) : st > 2.5 ? vec2(.04,.36) : vec2(.16-.10*step(.55,seed),.26-.18*step(.7,seed)), hi = st < .5 ? vec2(.69,.80) : st > 2.5 ? vec2(.96,.86) : vec2(1.-lo.x,.84);
     if (shop > .5) { lo = vec2(.06,.08); hi = vec2(.94,.80); }
     float rowOk = step(id.y+1., floor(H/fl)+.02), keep = st < .5 ? step(.35, fract(sin(dot(id+seed*37.,vec2(12.98,78.2)))*43758.5)) : 1.;
@@ -33,6 +33,7 @@ const facade = /* glsl */ `
     vec2 fr = vec2(.035,.045)*(st<.5?1.6:1.), in2 = smoothstep(lo-fr-aa,lo-fr+aa,f)*(1.-smoothstep(hi+fr-aa,hi+fr+aa,f));
     float frame = max(0., in2.x*in2.y*rowOk*keep-glass);
     float rnd = fract(sin(dot(id+floor(seed*91.),vec2(41.3,289.1)))*15731.7);
+    if (low > .5) { float band = smoothstep(2.95,3.0,w.y)*(1.-smoothstep(3.95,4.0,w.y)); vec3 sign = seed<.45?vec3(.42,.06,.05):seed<.6?vec3(.05,.16,.30):seed<.75?vec3(.05,.25,.17):seed<.88?vec3(.62,.36,.07):vec3(.16,.15,.15); diffuseColor.rgb = mix(diffuseColor.rgb, sign, band*.85); }
     float mull = 1.-smoothstep(.012,.012+aa.x,abs(f.x-.5)); glass *= 1.-mull*step(st,2.5);
     if (st > 2.5) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.035), glass*lod+glass*.6*(1.-lod)); glass = 0.; }
     else {
@@ -105,7 +106,7 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     const key = `${Math.floor(pts[0].x / 400)},${Math.floor(pts[0].y / 400)}`, b = tiles.get(key) ?? tiles.set(key, new Batch()).get(key)!;
     const pal = WALLS[bd.s], mark = bd.n && LANDMARK.find(([re]) => re.test(bd.n!)), c = new THREE.Color(mark ? mark[1] : pal[Math.floor(r() * pal.length)]), seed = r(), st = STYLE[bd.s], y0 = bd.y;
     if (bd.s === "house") {
-      const h = Math.max(2.9, Math.min(bd.h * 0.72, 6.5)), roof = new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)]);
+      const h = Math.max(3.05, Math.min(bd.h * 0.72, 6.5)), roof = new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)]);
       walls(b, pts, y0, y0 + h, c, st, seed);
       const eave = offset(pts, 0.55), cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cz = pts.reduce((a, p) => a + p.y, 0) / pts.length, rise = Math.max(1, bd.h - h), top = eave.map((p) => new THREE.Vector2(cx + (p.x - cx) * 0.3, cz + (p.y - cz) * 0.3));
       flat(b, eave, y0 + h - 0.05, white, -1);

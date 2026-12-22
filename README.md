@@ -35,6 +35,8 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 2. `python tools/fetch_data.py <id>` downloads the route, map, aerial photos and elevation.
 3. `python tools/build_course.py <id>` turns them into the files in `public/courses/<id>/`, plus a `preview.png` to check by eye.
 
+Set `"aerialSource": "cache"` for a big course: the photos are coarser but download in seconds. Every course in `public/courses` is checked by `npm test` for objects in the road, sane heights and a full rideable lap.
+
 Needs Python 3.12 with numpy, scipy and Pillow.
 
 See [docs/PLAN.md](docs/PLAN.md) for the roadmap and [docs/PHYSICS.md](docs/PHYSICS.md) for the physics and its sources.
