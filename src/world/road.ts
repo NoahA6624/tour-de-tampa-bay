@@ -19,16 +19,32 @@ export function mouths(course: Course, roads: SideRoad[]): [Uint8Array, Uint8Arr
 }
 
 const asphalt = /* glsl */ `
-  vec4 a1 = texture2D(noiseMap, vWorld.xz*1.7), a2 = texture2D(noiseMap, vWorld.xz*.19), a3 = texture2D(noiseMap, vWorld.xz*.021);
-  float grain = a1.g*.55 + texture2D(noiseMap, vWorld.xz*5.3).g*.45;
-  float tone = .80 + .24*a3.r + .12*a2.b;
-  diffuseColor.rgb *= tone * (.74 + .5*grain);
-  float crack = smoothstep(.007,.0,abs(a2.r-.5+.05*(a1.b-.5))) * smoothstep(.45,.7,a3.b);
-  diffuseColor.rgb *= 1. - .10*crack;
+  float far = length(vViewPosition), close = 1.-smoothstep(12.,55.,far);
+  vec4 a1 = texture2D(noiseMap, vWorld.xz*1.7), a2 = texture2D(noiseMap, vWorld.xz*.19), a3 = texture2D(noiseMap, vWorld.xz*.021), a4 = texture2D(noiseMap, vWorld.xz*5.3);
+  // Exposed stone: pale chips in darker binder, fading into an even grey further away.
+  float chip = smoothstep(.52,.70,a4.g), grain = mix(.5, a4.g*.55+a1.g*.45, .35+.65*close);
+  float tone = .78 + .26*a3.r + .14*a2.b;
+  diffuseColor.rgb *= tone * (.66 + .62*grain) * (1.+.22*chip*close);
+  float seam = 0.;
+  if (len > 0.) {
+    float u = vRoad.x, s = vRoad.y, lane = abs(abs(u)-hw*.5);
+    diffuseColor.rgb *= 1. - .10*exp(-pow((lane-.75)*2.6,2.))*(.6+.8*a2.r);                          // polished wheel tracks
+    diffuseColor.rgb *= 1. - .13*exp(-pow(lane*2.2,2.))*smoothstep(.35,.7,a3.b);                      // oil down the lane centre
+    // Repairs: rectangles of newer, darker asphalt with sealed edges, different on every stretch.
+    float cell = floor(s/46.), h1 = fract(sin(cell*91.7)*4375.5), h2 = fract(h1*57.3), h3 = fract(h2*91.1);
+    vec2 c = vec2((h1-.5)*hw*1.3, 46.*(.25+.5*h2)), half_ = vec2(.5+1.0*h3, 1.2+6.*h1*h1); vec2 q = abs(vec2(u,s-cell*46.)-c)-half_-.03*(a1.b-.5); float bx = max(q.x,q.y);
+    if (h3 > .35) { float in_ = 1.-smoothstep(-.02,.02,bx); diffuseColor.rgb *= 1.-.13*in_; seam = max(seam, (1.-smoothstep(.006,.022,abs(bx)))*.55); }
+    float jw = .05*(a2.r-.5)+.02*(a1.b-.5); seam = max(seam, (1.-smoothstep(.006,.02,abs(u-hw*.02-jw)))*smoothstep(.4,.6,a3.g+a3.b*.4)*.6);
+    float cc = floor(s/19.), k1 = fract(sin(cc*37.3)*9371.7); seam = max(seam, (1.-smoothstep(.004,.018,abs(s-cc*19.-19.*k1-.35*sin(u*.9+k1*9.)-.22*(a2.b-.5)-.07*(a1.b-.5))))*step(.55,fract(k1*13.))*.75);
+    vec2 mh = vec2(u-(h2-.5)*hw, mod(s,92.)-46.*h1-20.); float rr = length(mh); if (rr < .42) { float ring = smoothstep(.34,.325,rr); diffuseColor.rgb = mix(diffuseColor.rgb*.72, vec3(.085,.08,.075)*(.7+.6*step(.5,fract((mh.x+mh.y)*14.))*step(.5,fract((mh.x-mh.y)*14.))+.3), ring); }
+    float gut = smoothstep(hw-.75,hw,abs(u)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.20,.165,.11), gut*smoothstep(.45,.75,a1.b*.5+a2.r*.6)*.55);     // sand and leaves by the kerb
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045), seam*.62);
+  roadBump = ((a4.g-.5)*.0032 + (a1.g-.5)*.0022)*close - seam*.0015*close;
 `;
 /** Painted lines are drawn in the shader, so they stay sharp up close and never flicker against the tarmac. */
 const lines = /* glsl */ `
-  float u = vRoad.x, au = abs(u), fw = fwidth(u)+.002, wear = smoothstep(.22,.5,a1.g*.5+a2.b*.6);
+  float u = vRoad.x, au = abs(u), fw = fwidth(u)+.002, wear = smoothstep(.26,.50,a1.g*.35+a4.g*.25+a2.b*.55);
   #define STRIPE(c,w) (1.-smoothstep(w,w+fw,abs(c)))
   float yel = max(STRIPE(u-.13,.055), STRIPE(u+.13,.055))*vRoad.z, wht = STRIPE(au-(hw-.45),.06)*vRoad.z;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62,.40,.06), yel*wear*.9);
@@ -42,7 +58,8 @@ export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: 
   m.onBeforeCompile = (s) => {
     s.uniforms.noiseMap = { value: noise }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 road; varying vec3 vRoad, vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = road; vWorld = position;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len;").replace("#include <map_fragment>", asphalt + (marked ? lines : ""));
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len; float roadBump;").replace("#include <map_fragment>", asphalt + (marked ? lines : ""))
+      .replace("#include <normal_fragment_maps>", "{ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1); normal=normalize(abs(det)*normal-sign(det)*(dFdx(roadBump)*r1+dFdy(roadBump)*r2)); }");
   };
   m.customProgramCacheKey = () => (marked ? "road-m" : "road");
   return m;

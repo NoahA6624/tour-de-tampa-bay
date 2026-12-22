@@ -127,7 +127,7 @@ export function spectator(kind: number): THREE.BufferGeometry {
   const g = sculpt(S, [-0.36, -0.02, -0.2], [0.36, 1.82, 0.24], 0.034), p = g.attributes.position, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2), pants = new THREE.Color([0x2f3b52, 0x8a8f96, 0x5a4b3c][kind]), hair = new THREE.Color([0x1c5d6b, 0x4a2f1c, 0x7a7672][kind]), skin = new THREE.Color(0xc08a68);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), s = x > 0 ? 0 : 1, a = Math.min(...arms[s].map((q) => q(x, y, z))) < Math.min(...torso.map((q) => q(x, y, z)), short[s](x, y, z)) - 0.004; uv[i * 2] = a ? 2 : 0;
-    const col = a ? (y > 1.2 ? null : skin) : y > 1.47 ? (y > 1.70 || (z < -0.005 && y > 1.56) || (f && z < -0.03) || (kind === 0 && y > 1.695) ? hair : skin) : y > 0.96 ? null : y > 0.52 ? pants : y < 0.1 ? new THREE.Color(0xe2e2e0) : skin;
+    const col = a ? (y > 1.2 ? null : skin) : y > 1.47 ? (y > 1.70 || (z < 0.02 && y > 1.60) || (z < -0.03 && y > 1.54) || (f && z < -0.03) || (kind === 0 && y > 1.695) ? hair : skin) : y > 0.96 ? null : y > 0.52 ? pants : y < 0.1 ? new THREE.Color(0xe2e2e0) : skin;
     if (col) col.toArray(c, i * 3); else c.set([1, 1, 1], i * 3);
   }
   g.setAttribute("color", new THREE.BufferAttribute(c, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); return g;

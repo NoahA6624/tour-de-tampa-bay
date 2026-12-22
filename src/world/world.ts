@@ -6,6 +6,7 @@ import type { RiderState } from "../sim/ride";
 import { buildBuildings, type Building } from "./buildings";
 import { Cyclist } from "./cyclist";
 import { buildFurniture } from "./furniture";
+import { Grass } from "./grass";
 import { buildTerrain, buildWater, Heights, type SideRoad } from "./ground";
 import { kitById } from "./kits";
 import { noiseTexture } from "./noise";
@@ -42,7 +43,7 @@ export class World {
   view = 0; fps = 60;
   private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
   private riders = new Map<RiderState, Cyclist>(); private ticks: ((t: number, dx: number, dz: number) => void)[] = [];
-  private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private mirror: (() => void) | null = null;
+  private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private grass: Grass | null = null; private mirror: (() => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement, readonly files: CourseFiles, quality: Quality, race: boolean) {
     this.q = Q[quality];
@@ -54,6 +55,7 @@ export class World {
     const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water);
     const houses = buildBuildings(files.buildings, course, noise);
     s.add(buildTerrain(course, hts, files.aerial, files.veg, noise), water.mesh, buildRoads(course, files.roads, gaps, noise), houses, trees.group, fur.group);
+    if (quality !== "low") { const g = new Grass(course, hts, gaps, files.veg); s.add(g.mesh); this.grass = g; }
     // Layer 1 is what the water mirrors.
     for (const g of [houses, trees.group, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
     if (quality !== "low") this.mirror = () => water.reflect(r, s, this.camera);
@@ -89,7 +91,7 @@ export class World {
     this.t += dt;
     for (const [r, c] of this.riders) c.update(r, dt);
     this.placeCamera(player, course, dt); this.camera.getWorldDirection(this.dir);
-    const h = Math.hypot(this.dir.x, this.dir.z) || 1, dx = this.dir.x / h, dz = this.dir.z / h; for (const f of this.ticks) f(this.t, dx, dz);
+    const h = Math.hypot(this.dir.x, this.dir.z) || 1, dx = this.dir.x / h, dz = this.dir.z / h; for (const f of this.ticks) f(this.t, dx, dz); this.grass?.tick(this.t, player.s);
     // Shadows follow the rider in whole texel steps, so their edges do not crawl.
     const R = this.q.range, tx = (2 * R) / this.q.shadow, cx = Math.round((player.x + dx * R * 0.6) / tx) * tx, cz = Math.round((player.z + dz * R * 0.6) / tx) * tx;
     this.sun.target.position.set(cx, player.pose.y, cz); this.sun.position.set(cx, player.pose.y, cz).addScaledVector(SUN, 200);

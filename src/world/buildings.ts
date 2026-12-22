@@ -39,7 +39,7 @@ const facade = /* glsl */ `
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.85,.82)*(st>1.5?.8:1.), frame*.8);
       vec3 room = mix(vec3(.03,.05,.065), vec3(.34,.31,.26), step(.72,rnd)*.75);
       room *= mix(1.,.45,smoothstep(hi.y-.14,hi.y,f.y));                    // shadow under the lintel
-      diffuseColor.rgb = mix(diffuseColor.rgb, room, glass);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(room, vec3(.36,.42,.45), .55), glass);
     }
     if (st > .5) diffuseColor.rgb *= 1.-.16*(1.-smoothstep(.0,.05+aa.y,f.y))*rowOk;       // floor line
   }
@@ -52,7 +52,7 @@ export function buildingMaterial(noise: THREE.Texture) {
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 wall; attribute vec2 info; varying vec4 vWall; varying vec2 vInfo;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWall = wall; vInfo = info;");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vWall; varying vec2 vInfo; uniform sampler2D noiseMap;")
       .replace("#include <map_fragment>", facade).replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, .06, glass);")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = glass*.55;");
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = glass*.72;");
   };
   return m;
 }
