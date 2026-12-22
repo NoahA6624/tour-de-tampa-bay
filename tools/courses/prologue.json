@@ -1,0 +1,76 @@
+{
+  "id": "prologue",
+  "name": "Prologue: St. Pete Waterfront",
+  "stage": "Prologue",
+  "rwgpsId": "36417786",
+  "bbox": [
+    -82.644,
+    27.76,
+    -82.614,
+    27.795
+  ],
+  "aerialGrid": [
+    4,
+    6
+  ],
+  "closedLoop": true,
+  "roadHalfWidth": 5.5,
+  "segments": [
+    {
+      "type": "sprint",
+      "name": "North Shore Sprint",
+      "atKm": 2.4,
+      "lengthM": 350
+    },
+    {
+      "type": "kom",
+      "name": "Côte de Beach Drive",
+      "atKm": 3.93,
+      "lengthM": 900
+    }
+  ],
+  "avenues": [
+    [
+      0,
+      0.46,
+      1,
+      16
+    ],
+    [
+      0.7,
+      1.0,
+      1,
+      18
+    ],
+    [
+      1.2,
+      2.6,
+      1,
+      17
+    ],
+    [
+      2.65,
+      4.15,
+      0,
+      19
+    ],
+    [
+      4.15,
+      4.85,
+      1,
+      20
+    ],
+    [
+      4.95,
+      5.5,
+      0,
+      22
+    ],
+    [
+      5.6,
+      6.88,
+      1,
+      17
+    ]
+  ]
+}

@@ -1,0 +1,182 @@
+import { bikeById, type Bike } from "./bikes";
+import type { Course, Pose, Segment } from "./course";
+import { draftFor, type Wake } from "./draft";
+import { powerFor, riderCdA, stepSpeed, type Env, type RiderSpec } from "./physics";
+
+export interface RiderState extends RiderSpec {
+  id: number; name: string; bike: Bike; cda: number;
+  /** Total distance since the start, metres. */
+  s: number; v: number; power: number; cadence: number;
+  /** Offset from the road centre in metres, positive to the right. */
+  lateral: number; lateralGoal: number;
+  draft: number; grade: number; pose: Pose; x: number; z: number; braking: boolean;
+}
+export interface RideOptions {
+  cornerBraking: boolean;
+  /** Race mode hides sprint and KOM points that do not belong in this stage. */
+  mode: "free" | "race";
+}
+export interface SegmentResult { segment: Segment; seconds: number; lap: number }
+
+export function makeRider(id: number, name: string, spec: RiderSpec, bikeId: string): RiderState {
+  const bike = bikeById(bikeId);
+  return {
+    id, name, ...spec, bike, cda: riderCdA(spec, bike), s: 0, v: 0, power: 0, cadence: 0, lateral: 0, lateralGoal: 0,
+    draft: 0, grade: 0, pose: {} as Pose, x: 0, z: 0, braking: false,
+  };
+}
+
+const COMFORT_GAP = 2.3;      // centre to centre: about 60 cm between wheels
+
+/** Pace partners take turns on the front at a target power and otherwise hold the wheel ahead. */
+class Partner {
+  constructor(readonly r: RiderState, readonly slot: number) {}
+}
+
+export class Ride {
+  readonly riders: RiderState[] = [];
+  readonly player: RiderState;
+  time = 0;
+  elevationGain = 0;
+  readonly laps: number[] = [];
+  readonly results: SegmentResult[] = [];
+  /** Player's manual steering, -1 to 1. */
+  steer = 0;
+  private partners: Partner[] = [];
+  private order: number[] = [];
+  private pull = 0;
+  private lapStart = 0;
+  private segStart = new Map<number, number>();
+  private manualUntil = 0;
+  private near: Wake[] = [];
+
+  constructor(readonly course: Course, readonly env: Env, player: RiderState, readonly opt: RideOptions) {
+    this.player = player;
+    this.riders.push(player);
+    this.place();
+  }
+
+  addPartners(list: RiderState[]) {
+    list.forEach((r, i) => {
+      r.s = this.player.s + 6 + (list.length - 1 - i) * COMFORT_GAP;
+      this.riders.push(r);
+      this.partners.push(new Partner(r, i));
+      this.order.push(i);
+    });
+    this.place();
+  }
+  /** Group pace the partners share, in watts on the front. */
+  partnerPower = 200;
+
+  get lap() { return Math.floor(this.player.s / this.course.length); }
+  get lapTime() { return this.time - this.lapStart; }
+  get activeSegments(): { segment: Segment; index: number }[] {
+    return this.opt.mode === "race" ? [] : this.course.d.segments.map((segment, index) => ({ segment, index }));
+  }
+  segmentRunning(i: number) { const t = this.segStart.get(i); return t === undefined ? null : this.time - t; }
+
+  step(dt: number) {
+    this.drivePartners(dt);
+    const before = this.player.s, y0 = this.player.pose.y;
+    for (const r of this.riders) this.advance(r, dt);
+    this.place();
+    this.time += dt;
+    this.elevationGain += Math.max(0, this.player.pose.y - y0);
+    this.checkLines(before, this.player.s, dt);
+  }
+
+  private advance(r: RiderState, dt: number) {
+    const p = r.pose;
+    const along = this.env.windX * p.tx + this.env.windZ * p.tz;
+    const across = -this.env.windX * p.tz + this.env.windZ * p.tx;
+    this.near.length = 0;
+    if (r.bike.drafts) for (const o of this.riders) if (o !== r && Math.abs(o.s - r.s) < 20) this.near.push(o);
+    const target = this.near.length ? draftFor(r.x, r.z, r.v, p.tx, p.tz, this.env.windX, this.env.windZ, this.near) : 0;
+    r.draft += (target - r.draft) * Math.min(1, dt * 4);
+    const limit = this.opt.cornerBraking ? this.course.limit(r.s) : Infinity;
+    r.braking = r.v > limit + 0.15;
+    r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit }, dt);
+    r.s += r.v * dt;
+    r.grade = p.grade;
+    this.steerRider(r, dt);
+  }
+
+  private steerRider(r: RiderState, dt: number) {
+    const max = this.course.d.roadHalfWidth - 0.7;
+    if (r === this.player) {
+      if (this.steer !== 0) { r.lateralGoal += this.steer * 2.6 * dt; this.manualUntil = this.time + 6; }
+      else if (this.time > this.manualUntil) {
+        // Like Zwift, drift onto the wheel ahead when there is one; otherwise ride the racing line.
+        const w = this.wheelAhead(r, 9);
+        r.lateralGoal = w ? w.lateral + this.wakeOffset(r, w.s - r.s) : r.pose.line;
+      }
+    }
+    r.lateralGoal = Math.max(-max, Math.min(max, r.lateralGoal));
+    const rate = Math.min(2.2, 0.25 * r.v);
+    const d = r.lateralGoal - r.lateral;
+    r.lateral += Math.sign(d) * Math.min(Math.abs(d) * Math.min(1, dt * 1.8), rate * dt);
+  }
+
+  /** Where the wake of a rider `gap` metres ahead has drifted to, limited to a sensible echelon step. */
+  private wakeOffset(r: RiderState, gap: number) {
+    const p = r.pose, across = -this.env.windX * p.tz + this.env.windZ * p.tx;
+    const along = this.env.windX * p.tx + this.env.windZ * p.tz;
+    return Math.max(-0.8, Math.min(0.8, (gap * across) / Math.max(4, r.v - along)));
+  }
+
+  wheelAhead(r: RiderState, reach: number): RiderState | null {
+    let best: RiderState | null = null, d = reach;
+    for (const o of this.riders) { const g = o.s - r.s; if (o !== r && g > 0.8 && g < d) { d = g; best = o; } }
+    return best;
+  }
+
+  private drivePartners(dt: number) {
+    if (!this.partners.length) return;
+    this.pull += dt;
+    if (this.pull > 45 && this.order.length > 1) { this.order.push(this.order.shift()!); this.pull = 0; }
+    this.order.forEach((id, pos) => {
+      const r = this.partners[id].r;
+      const cadence = 86 + (id * 3) % 9;
+      if (pos === 0) {
+        // Easing for a rider who has been dropped would hide a real gap, so the front simply holds its pace.
+        r.power += (this.partnerPower * (1 + r.grade * 6) - r.power) * Math.min(1, dt * 1.2);
+        r.lateralGoal = r.pose.line;
+      } else {
+        const lead = this.partners[this.order[pos - 1]].r;
+        const gap = lead.s - r.s;
+        const rotating = gap < 0;                          // just finished a pull: drift back along the line
+        const along = this.env.windX * r.pose.tx + this.env.windZ * r.pose.tz;
+        const across = -this.env.windX * r.pose.tz + this.env.windZ * r.pose.tx;
+        const hold = powerFor(Math.max(3, lead.v), r.grade, r.cda, r.massKg + r.bike.massKg, this.env.rho, r.draft, along, across);
+        const want = rotating ? hold * 0.72 : hold + (gap - COMFORT_GAP) * 45 + (lead.v - r.v) * 130;
+        const max = r.massKg * 7;
+        r.power += (Math.max(0, Math.min(max, want)) - r.power) * Math.min(1, dt * 3);
+        r.lateralGoal = rotating || gap < 1.2 ? lead.lateral + 1.1 : lead.lateral + this.wakeOffset(r, gap);
+      }
+      r.cadence = r.power > 5 ? cadence : 0;
+    });
+  }
+
+  private place() {
+    for (const r of this.riders) {
+      this.course.pose(r.s, r.pose);
+      r.x = r.pose.x - r.pose.tz * r.lateral;
+      r.z = r.pose.z + r.pose.tx * r.lateral;
+    }
+  }
+
+  private checkLines(a: number, b: number, dt: number) {
+    const L = this.course.length;
+    const crossed = (at: number) => { const k = Math.floor((b - at) / L); return k >= 0 && k > Math.floor((a - at) / L); };
+    const when = (at: number) => { const k = Math.floor((b - at) / L); return this.time - dt * ((b - (at + k * L)) / Math.max(b - a, 1e-6)); };
+    this.activeSegments.forEach(({ segment, index }) => {
+      const end = segment.atKm * 1000, start = end - segment.lengthM;
+      if (crossed(end) && this.segStart.has(index)) {
+        this.results.push({ segment, seconds: when(end) - this.segStart.get(index)!, lap: this.lap + 1 });
+        this.segStart.delete(index);
+      }
+      if (crossed(start)) this.segStart.set(index, when(start));
+    });
+    if (Math.floor(b / L) > Math.floor(a / L)) { const t = when(0); this.laps.push(t - this.lapStart); this.lapStart = t; }
+  }
+}
