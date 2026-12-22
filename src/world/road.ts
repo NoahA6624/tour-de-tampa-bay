@@ -24,7 +24,7 @@ const asphalt = /* glsl */ `
   float tone = .80 + .24*a3.r + .12*a2.b;
   diffuseColor.rgb *= tone * (.74 + .5*grain);
   float crack = smoothstep(.007,.0,abs(a2.r-.5+.05*(a1.b-.5))) * smoothstep(.45,.7,a3.b);
-  diffuseColor.rgb *= 1. - .35*crack;
+  diffuseColor.rgb *= 1. - .10*crack;
 `;
 /** Painted lines are drawn in the shader, so they stay sharp up close and never flicker against the tarmac. */
 const lines = /* glsl */ `

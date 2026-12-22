@@ -43,7 +43,7 @@ function dome(map: THREE.Texture): THREE.Mesh {
 }
 
 /** The sky is drawn once into a texture, so clouds cost nothing per frame. */
-export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Mesh; environment: THREE.Texture } {
+export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Mesh; environment: THREE.Texture; map: THREE.Texture } {
   const mat = new THREE.ShaderMaterial({ uniforms: { sun: { value: SUN }, haze: { value: HAZE }, disc: { value: 1 } }, vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }", fragmentShader: frag, depthTest: false, depthWrite: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), scene = new THREE.Scene(), cam = new THREE.Camera();
   quad.frustumCulled = false; scene.add(quad);
@@ -54,8 +54,8 @@ export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Mes
     const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(old);
     return rt;
   };
-  const background = dome(draw(4096, 1).texture), small = draw(1024, 0), pm = new THREE.PMREMGenerator(renderer);
+  const map = draw(4096, 1).texture, background = dome(map), small = draw(1024, 0), pm = new THREE.PMREMGenerator(renderer);
   const environment = pm.fromEquirectangular(small.texture).texture;
   small.dispose(); pm.dispose(); mat.dispose();
-  return { background, environment };
+  return { background, environment, map };
 }

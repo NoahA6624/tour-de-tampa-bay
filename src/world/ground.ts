@@ -65,21 +65,49 @@ export function buildTerrain(course: Course, hts: Heights, aerial: THREE.Texture
   return g;
 }
 
-export function buildWater(): { mesh: THREE.Mesh; tick(t: number): void } {
-  const n = waveNormals(); n.repeat.set(900, 900);
-  const mat = new THREE.MeshStandardMaterial({ color: 0x0f3b45, roughness: 0.13, metalness: 0.0, normalMap: n, normalScale: new THREE.Vector2(0.42, 0.42), envMapIntensity: 1.25 });
-  const time = { value: 0 };
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.uTime = time;
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uTime;")
-      // two layers sliding across each other, flattening with distance so the horizon does not shimmer
-      .replace("#include <normal_fragment_maps>", `vec2 wuv = vNormalMapUv;
-        vec3 wa = texture2D(normalMap, wuv + vec2(uTime*.021, uTime*.013)).xyz*2.-1., wb = texture2D(normalMap, wuv*.37 - vec2(uTime*.011, uTime*.017)).xyz*2.-1.;
-        float calm = 1./(1.+length(vViewPosition)*.012);
-        vec3 mapN = normalize(vec3((wa.xy+wb.xy)*normalScale*calm, 1.));
-        normal = normalize(tbn * mapN);`);
+/**
+ * The bay. Ripples at three scales tilt a mirror that shows the real skyline (from a second, upside-down camera) and
+ * the painted sky; looking down you see into green, shallow water near the sea walls.
+ */
+export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun: THREE.Vector3, haze: THREE.Color) {
+  const [W, H] = course.d.terrain, [sx, sz] = course.d.size; let m = Float32Array.from(hts.cm, (v) => (v > 0 ? 1 : 0));
+  for (let pass = 0; pass < 2; pass++) for (const [st, len, lines, jump] of [[1, W, H, W], [W, H, W, 1]]) { const o = new Float32Array(m.length), R = 5; for (let l = 0; l < lines; l++) { let sum = 0; const g = (i: number) => m[l * jump + Math.max(0, Math.min(len - 1, i)) * st]; for (let i = -R; i <= R; i++) sum += g(i); for (let i = 0; i < len; i++) { o[l * jump + i * st] = sum / (2 * R + 1); sum += g(i + R + 1) - g(i - R); } } m = o; }
+  const shore = new THREE.DataTexture(Uint8Array.from(m, (v) => v * 255), W, H, THREE.RedFormat); shore.unpackAlignment = 1; shore.minFilter = shore.magFilter = THREE.LinearFilter; shore.needsUpdate = true;
+  const target = new THREE.WebGLRenderTarget(960, 540, { type: THREE.HalfFloatType }), cam = new THREE.PerspectiveCamera(), vp = new THREE.Matrix4(); cam.layers.set(1);
+  const uniforms = { waves: { value: waveNormals() }, sky: { value: sky }, shore: { value: shore }, mirror: { value: target.texture }, useMirror: { value: 0 }, vp: { value: vp }, t: { value: 0 }, sun: { value: sun }, haze: { value: haze }, size: { value: new THREE.Vector2(sx, sz) } };
+  const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: "varying vec3 w; varying vec4 q; uniform mat4 vp; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; q=vp*vec4(w,1.); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }", fragmentShader: /* glsl */ `
+    varying vec3 w; varying vec4 q; uniform sampler2D waves,sky,shore,mirror; uniform float t,useMirror; uniform vec3 sun,haze; uniform vec2 size;
+    vec2 W(vec2 p){ return texture2D(waves,p).xy*2.-1.; }
+    vec3 S(vec3 d){ return textureLod(sky, vec2(atan(d.z,d.x)*.15915494+.5, asin(clamp(d.y,.004,1.))*.31830989+.5),0.).rgb; }
+    void main(){
+      vec3 e=cameraPosition-w; float dist=length(e); vec3 v=e/dist; vec2 p=w.xz;
+      // wind sea, chop and fine ripples travelling at their own speeds; gusts leave smoother and rougher patches
+      vec2 big=W(p*.021+t*vec2(.010,.006))+W(p*.034-t*vec2(.007,.011)), mid=W(p*.11+t*vec2(-.021,.017))+W(p*.17+t*vec2(.026,.012)), fine=W(p*.61+t*vec2(.06,-.045))+W(p*.93-t*vec2(.05,.07));
+      float gust=.55+.75*smoothstep(-.25,.35,W(p*.0031+t*.0012).x), near=1./(1.+dist*.018), mdl=1./(1.+dist*.0045);
+      vec2 s=(big*.055*mix(.5,1.,mdl)+mid*.075*mdl+fine*.085*near)*gust; vec3 n=normalize(vec3(s.x,1.,s.y));
+      float nv=max(dot(n,v),.02), F=.02+.98*pow(1.-nv,5.); F=mix(F,min(F,.62),.6);
+      vec3 r=reflect(-v,n); r.y=abs(r.y); vec3 rs=S(r);
+      vec2 uv=q.xy/q.w+s*vec2(.9,1.6)*(.35+.65*near); vec4 mi=vec4(0.); if(useMirror>.5&&uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.) mi=(texture2D(mirror,uv)*2.+texture2D(mirror,uv+vec2(0.,.012))+texture2D(mirror,uv-vec2(0.,.012)))*.25;
+      vec3 refl=rs*(1.-mi.a)+mi.rgb;
+      float sh=smoothstep(.02,.62,texture2D(shore,p/size+.5).r), lit=.75+.5*s.x*3.;
+      vec3 body=mix(vec3(.010,.062,.074),vec3(.050,.128,.098),sh)*lit; body+=vec3(.012,.05,.045)*max(0.,s.x+s.y)*2.;       // light through the wave backs
+      vec3 c=mix(body,refl,F);
+      float g=max(dot(r,sun),0.); c+=vec3(1.,.86,.66)*(pow(g,900.)*22.+pow(g,120.)*.55)*(1.-mi.a);
+      float cap=smoothstep(.78,.98,texture2D(waves,p*.047+t*.006).x*.6+texture2D(waves,p*.29-t*.02).y*.5)*gust; c=mix(c,vec3(.75,.8,.8),cap*.16*mdl);
+      c=mix(haze,c,exp(-dist*dist*.00022*.00022)); gl_FragColor=vec4(c,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }` });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(24000, 24000).rotateX(-Math.PI / 2), mat), up = new THREE.Vector3(), look = new THREE.Vector3(), clear = new THREE.Color(); let odd = false;
+  const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  return {
+    mesh, tick: (t: number) => { uniforms.t.value = t; },
+    /** Draws the upside-down view on every second frame; ripples hide the difference. */
+    reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, c: THREE.PerspectiveCamera) {
+      odd = !odd; if (!odd && uniforms.useMirror.value) return; uniforms.useMirror.value = 1;
+      cam.fov = c.fov; cam.aspect = c.aspect; cam.near = 1; cam.far = 3500; cam.updateProjectionMatrix(); c.getWorldDirection(look); cam.position.copy(c.position).setY(-c.position.y); up.set(0, 1, 0).applyQuaternion(c.quaternion); cam.up.set(up.x, -up.y, up.z); look.y *= -1; cam.lookAt(look.add(cam.position)); cam.updateMatrixWorld();
+      vp.multiplyMatrices(bias, cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+      const old = r.getRenderTarget(), a = r.getClearAlpha(), sh = r.shadowMap.autoUpdate, env = r.toneMapping; r.getClearColor(clear); r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(target); r.setClearColor(0, 0); r.clear(); r.render(scene, cam); r.setRenderTarget(old); r.setClearColor(clear, a); r.shadowMap.autoUpdate = sh; r.toneMapping = env;
+    },
   };
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), mat);
-  mesh.position.y = 0; mesh.receiveShadow = false;
-  return { mesh, tick: (t) => { time.value = t; } };
 }

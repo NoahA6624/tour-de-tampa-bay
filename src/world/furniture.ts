@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Course } from "../sim/course";
 import { rng } from "../sim/profiles";
 import type { Heights } from "./ground";
+import { spectator } from "./human";
 import { at, Scatter, Shape, type Spot } from "./instances";
 import { SPONSORS } from "./sponsors";
 
@@ -70,9 +71,15 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   const shirts = [0xd94f3d, 0xf2c230, 0x1b7fa6, 0xf2f2f2, 0x2a2f45, 0x0a9396, 0xe98a2b, 0x7fb069, 0xe56b8a, 0x5a5f69, 0xffffff];
   for (const k of [0, 1] as const) {
     const side = k ? 1 : -1; let run = 0;
+    // Walk along the edge itself, so each barrier starts exactly where the last one ended, in corners too.
+    const edge = (q: number) => { const p = course.pose(q), o = side * (hw - 0.12); return [p.x - p.tz * o, p.y, p.z + p.tx * o]; };
+    let from = edge(0);
+    for (let q = 0.2; q < d.length; q += 0.2) {
+      const to = edge(q), dx = to[0] - from[0], dz = to[2] - from[2]; if (dx * dx + dz * dz < LEN * LEN) continue;
+      if (zones.barrier[k][Math.floor((q - LEN / 2) / d.step + n) % n]) spots.push({ x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2, z: (from[2] + to[2]) / 2, rot: Math.atan2(-dz, dx) + (k ? Math.PI : 0), sx: 1, sy: 1, seed: 0, frame: Math.floor(run++ / 4) % ROWS }); from = to;
+    }
     for (let s = 0; s < d.length; s += LEN) {
-      const i = Math.floor(s / d.step) % n, p = course.pose(s + LEN / 2), o = hw - 0.12;
-      if (zones.barrier[k][i]) spots.push({ x: p.x - p.tz * side * o, y: p.y, z: p.z + p.tx * side * o, rot: Math.atan2(-p.tz, p.tx) + (k ? Math.PI : 0), sx: 1, sy: 1, seed: 0, frame: Math.floor(run++ / 4) % ROWS });
+      const i = Math.floor(s / d.step) % n;
       const want = zones.crowd[k][i] * LEN; let count = Math.floor(want) + (r() < want % 1 ? 1 : 0);
       while (count-- > 0) {
         const q = course.pose(s + r() * LEN), u = side * (hw + 0.55 + (zones.crowd[k][i] > 0.5 ? r() * 1.9 : 0.8 + r() * 1.6)), x = q.x - q.tz * u, z = q.z + q.tx * u;
@@ -96,9 +103,9 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;")
       // Only shirts take the instance colour (white parts); keen fans bounce and wave.
       .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .32 + .95*fract(aInst.x*7.3);")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (uv.x > 1.5) { float up = keen*step(.62, aInst.x); float yy = position.y - 1.42, zz = position.z; float a = up*(2.5+.35*sin(ph*1.7+sign(position.x))); transformed.y = mix(transformed.y, transformed.y - yy + yy*cos(a) + zz*sin(a), up); transformed.z = mix(zz, zz*cos(a) - yy*sin(a), up); } transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (uv.x > 1.5) { float up = keen*step(.62, aInst.x); float yy = position.y - 1.395, zz = position.z; float a = up*(2.5+.35*sin(ph*1.7+sign(position.x))); transformed.y = mix(transformed.y, transformed.y - yy + yy*cos(a) + zz*sin(a), up); transformed.z = mix(zz, zz*cos(a) - yy*sin(a), up); } transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
   };
-  const crowd = new Scatter(fans, person(true), person(false), fanMat, 38, 260, { shadow: true, maxNear: 420, maxFar: 1100 });
+  const crowds = [0, 1, 2].map((v) => new Scatter(fans.filter((f) => Math.floor(f.seed * 97) % 3 === v), spectator(v), person(false), fanMat, 34, 260, { shadow: true, maxNear: 90, maxFar: 420 }));
 
   // ---- gantries
   const truss = (x: number, y0: number, y1: number, z: number, s: Shape) => { for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) s.add(new THREE.BoxGeometry(0.06, y1 - y0, 0.06), 0xffffff, at(x + a, (y0 + y1) / 2, z + b)); for (let y = y0 + 0.3; y < y1; y += 0.5) s.add(new THREE.BoxGeometry(0.44, 0.035, 0.44), 0xffffff, at(x, y, z)); };
@@ -143,6 +150,6 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   for (const p of water.piers) for (let i = 0; i + 3 < p.length; i += 2) { const [x, z, X, Z] = p.slice(i, i + 4), l = Math.hypot(X - x, Z - z); if (l < 0.3) continue; const a = (-(Z - z) / l) * 0.9, b = ((X - x) / l) * 0.9, k = planks.length / 3, y = 0.75; planks.push(x - a, y, z - b, x + a, y, z + b, X - a, y, Z - b, X + a, y, Z + b); pi.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
   if (pi.length) { const q = new THREE.BufferGeometry(); q.setAttribute("position", new THREE.Float32BufferAttribute(planks, 3)); q.setIndex(pi); q.computeVertexNormals(); g.add(new THREE.Mesh(q, std({ color: 0xa79a86, roughness: 0.9, side: THREE.DoubleSide }))); }
 
-  const all = [...fences, crowd, ...lamps, fleet]; all.forEach((s) => s.addTo(g));
+  const all = [...fences, ...crowds, ...lamps, fleet]; all.forEach((s) => s.addTo(g));
   return { group: g, tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of all) s.update(cam, dx, dz, k); } };
 }

@@ -15,9 +15,9 @@ import { buildTrees } from "./trees";
 
 export type Quality = "low" | "medium" | "high";
 const Q = {
-  low: { ratio: 0.75, shadow: 1024, range: 45, post: false, ao: false, view: 0.6 },
-  medium: { ratio: 1, shadow: 2048, range: 60, post: true, ao: false, view: 0.85 },
-  high: { ratio: 1.25, shadow: 4096, range: 75, post: true, ao: true, view: 1.15 },
+  low: { lines: 720, shadow: 1024, range: 45, post: false, ao: false, view: 0.6 },
+  medium: { lines: 900, shadow: 2048, range: 60, post: true, ao: false, view: 0.85 },
+  high: { lines: 1080, shadow: 4096, range: 75, post: true, ao: true, view: 1.15 },
 };
 export const CAMERAS = ["Chase", "Close", "Side", "Front", "Helicopter", "First person"] as const;
 
@@ -40,19 +40,23 @@ export async function loadCourse(id: string, progress: (done: number, total: num
 export class World {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 9000);
   view = 0; fps = 60;
-  private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio: number;
+  private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
   private riders = new Map<RiderState, Cyclist>(); private ticks: ((t: number, dx: number, dz: number) => void)[] = [];
-  private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true;
+  private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private mirror: (() => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement, readonly files: CourseFiles, quality: Quality, race: boolean) {
-    this.q = Q[quality]; this.ratio = this.q.ratio;
+    this.q = Q[quality];
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.post, powerPreference: "high-performance", stencil: false }));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
     const sky = buildSky(r), s = this.scene; s.add(sky.background); s.environment = sky.environment; s.environmentIntensity = 0.62; s.fog = new THREE.FogExp2(HAZE, 0.00022);
-    const { course } = files, hts = new Heights(files.terrain, course), noise = noiseTexture(), gaps = mouths(course, files.roads), water = buildWater(), k = this.q.view;
+    const { course } = files, hts = new Heights(files.terrain, course), noise = noiseTexture(), gaps = mouths(course, files.roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
     const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water);
-    s.add(buildTerrain(course, hts, files.aerial, files.veg, noise), water.mesh, buildRoads(course, files.roads, gaps, noise), buildBuildings(files.buildings, course, noise), trees.group, fur.group);
+    const houses = buildBuildings(files.buildings, course, noise);
+    s.add(buildTerrain(course, hts, files.aerial, files.veg, noise), water.mesh, buildRoads(course, files.roads, gaps, noise), houses, trees.group, fur.group);
+    // Layer 1 is what the water mirrors.
+    for (const g of [houses, trees.group, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
+    if (quality !== "low") this.mirror = () => water.reflect(r, s, this.camera);
     this.ticks.push((t) => water.tick(t), (t, dx, dz) => trees.tick(t, this.camera.position, dx, dz, k), (t, dx, dz) => fur.tick(t, this.camera.position, dx, dz, k));
     const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target);
     if (this.q.post) {
@@ -63,7 +67,8 @@ export class World {
     this.resize(); addEventListener("resize", this.resize);
   }
   private resize = () => {
-    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * this.ratio);
+    const w = innerWidth, h = innerHeight; // Render as many pixels as a 720, 900 or 1080-line screen has, whatever the window size; High is Full HD.
+    this.renderer.setPixelRatio(Math.min(Math.max(1, devicePixelRatio), Math.sqrt((this.q.lines ** 2 * 16) / 9 / (w * h))) * this.ratio);
     if (this.composer) this.composer.setSize(w, h); else this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   };
   addRider(r: RiderState, kit: string) { const c = new Cyclist(r, kitById(kit), this.riders.size); this.riders.set(r, c); this.scene.add(c.group); }
@@ -88,10 +93,10 @@ export class World {
     // Shadows follow the rider in whole texel steps, so their edges do not crawl.
     const R = this.q.range, tx = (2 * R) / this.q.shadow, cx = Math.round((player.x + dx * R * 0.6) / tx) * tx, cz = Math.round((player.z + dz * R * 0.6) / tx) * tx;
     this.sun.target.position.set(cx, player.pose.y, cz); this.sun.position.set(cx, player.pose.y, cz).addScaledVector(SUN, 200);
-    this.renderer.info.reset(); if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
+    this.renderer.info.reset(); this.mirror?.(); if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
     // Keep the ride smooth: drop resolution when the machine cannot hold about 30 fps.
     this.fps += (1 / Math.max(wall, 0.001) - this.fps) * 0.05; this.slow = this.fps < 29 ? this.slow + wall : 0;
     if (this.slow > 4 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio * 0.85); this.slow = 0; this.resize(); }
   }
-  get stats() { const i = this.renderer.info.render; return { fps: Math.round(this.fps), calls: i.calls, triangles: i.triangles, resolution: this.renderer.getPixelRatio() }; }
+  get stats() { const i = this.renderer.info.render; return { fps: Math.round(this.fps), calls: i.calls, triangles: i.triangles, resolution: `${this.renderer.domElement.width}x${this.renderer.domElement.height}` }; }
 }

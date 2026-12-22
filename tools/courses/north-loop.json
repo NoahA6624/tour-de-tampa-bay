@@ -1,0 +1,5 @@
+{
+  "id": "north-loop", "name": "North Loop Circuit", "stage": "Stage 1", "rwgpsId": "58187452",
+  "bbox": [-82.645, 27.76, -82.595, 27.882], "aerialGrid": [5, 14], "terrainCell": 9, "aerialOut": [3, 9], "aerialPixel": 1.5,
+  "closedLoop": true, "roadHalfWidth": 5.5, "segments": [], "avenues": []
+}
