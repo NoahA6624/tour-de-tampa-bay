@@ -1,0 +1,146 @@
+import * as THREE from "three";
+import type { Course } from "../sim/course";
+import { rng } from "../sim/profiles";
+import type { Heights } from "./ground";
+import { at, Scatter, Shape, type Spot } from "./instances";
+import { SPONSORS } from "./sponsors";
+
+const ROWS = SPONSORS.length, INK = "#062b33";
+export const HEAD = "900 italic 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
+
+function fit(g: CanvasRenderingContext2D, text: string, font: string, max: number, px: number) {
+  const f = (s: number) => { const m = /^(italic )?(\d+) (.*)$/.exec(font)!; return `${m[1] ?? ""}${m[2]} ${s}px ${m[3]}`; };
+  do { g.font = f(px); px -= 2; } while (g.measureText(text).width > max && px > 10);
+}
+function boards(): THREE.CanvasTexture {
+  const c = document.createElement("canvas"), W = 1024, H = 352; c.width = W; c.height = H * ROWS;
+  const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle";
+  SPONSORS.forEach((s, i) => { g.fillStyle = s.bg; g.fillRect(0, i * H, W, H); g.fillStyle = s.fg; fit(g, s.name, s.font ?? "900 Arial, sans-serif", W * 0.88, 170); g.fillText(s.name, W / 2, (i + 0.5) * H); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function sign(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle"; draw(g, w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+/** Bay-wave stripe used on every piece of race branding. */
+function wave(g: CanvasRenderingContext2D, w: number, h: number, y: number, col: string) {
+  g.fillStyle = col; g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin((x / h) * 2.2) * h * 0.06); g.lineTo(w, h); g.fill();
+}
+
+export interface Zones { barrier: [Uint8Array, Uint8Array]; crowd: [Float32Array, Float32Array] }
+
+/** Where fences and people go: finish, sprint, climb and corners are packed, side streets are closed off, the rest is relaxed. */
+export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: boolean): Zones {
+  const { n, d } = course, st = d.step, barrier: Zones["barrier"] = [new Uint8Array(n), new Uint8Array(n)], crowd: Zones["crowd"] = [new Float32Array(n), new Float32Array(n)];
+  const add = (from: number, to: number, fence: boolean, density: number, side = 0) => { for (let s = from; s <= to; s += st) { const i = Math.floor(course.wrap(s) / st); for (const k of [0, 1]) if (!side || k === (side > 0 ? 1 : 0)) { if (fence) barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], density); } } };
+  add(0, d.length, false, 0.035);
+  add(-420, 160, true, 1.1); add(-120, 40, true, 2);
+  if (!race) for (const s of d.segments) add(s.atKm * 1000 - 170, s.atKm * 1000 + 40, true, 0.8);
+  for (let i = 0; i < n; i++) if (Math.abs(d.curv[i]) > 0.025) add(i * st - 45, i * st + 40, true, 0.55);
+  for (const k of [0, 1] as const) for (let i = 0; i < n; i++) if (gaps[k][i]) { barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], 0.3); }
+  return { barrier, crowd };
+}
+
+const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
+
+function person(detail: boolean): THREE.BufferGeometry {
+  // White parts take the shirt colour from the instance; everything else is baked darker or skin.
+  const s = new Shape(), sg = detail ? 8 : 5, cyl = (a: number, b: number, h: number) => new THREE.CylinderGeometry(a, b, h, sg, 1);
+  s.add(cyl(0.17, 0.2, 0.56), 0xffffff, at(0, 1.15, 0, 0, 0, 0, 1.15, 1, 0.72));
+  s.add(cyl(0.2, 0.15, 0.32), 0x2b3140, at(0, 0.76, 0, 0, 0, 0, 1, 1, 0.8));
+  s.add(new THREE.SphereGeometry(0.115, sg, detail ? 8 : 4), 0x9a6a4c, at(0, 1.61, 0, 0, 0, 0, 1, 1.15, 1));
+  if (detail) {
+    s.add(new THREE.SphereGeometry(0.122, 8, 5, 0, 7, 0, 1.6), 0x2a1d15, at(0, 1.64, -0.01));
+    for (const k of [-1, 1]) {
+      s.add(cyl(0.065, 0.05, 0.66), 0x9a6a4c, at(k * 0.09, 0.33, 0)); s.add(new THREE.BoxGeometry(0.09, 0.07, 0.24), 0xd8d8d8, at(k * 0.09, 0.035, 0.05));
+      s.add(cyl(0.045, 0.04, 0.3), 0xffffff, at(k * 0.29, 1.3, 0.05, 0.3, 0, k * 0.7)); s.add(cyl(0.036, 0.03, 0.3), 0x9a6a4c, at(k * 0.4, 1.48, 0.12, 0.2, 0, -k * 0.15));
+    }
+  } else for (const k of [-1, 1]) s.add(cyl(0.06, 0.05, 0.66), 0x7a5a45, at(k * 0.09, 0.33, 0));
+  return s.build();
+}
+
+export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][] }) {
+  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77);
+  const steel = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), dark = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
+
+  // ---- barriers with sponsor boards
+  const spots: Spot[] = [], fans: Spot[] = [], LEN = 2.5;
+  const shirts = [0xd94f3d, 0xf2c230, 0x1b7fa6, 0xf2f2f2, 0x2a2f45, 0x0a9396, 0xe98a2b, 0x7fb069, 0xe56b8a, 0x5a5f69, 0xffffff];
+  for (const k of [0, 1] as const) {
+    const side = k ? 1 : -1; let run = 0;
+    for (let s = 0; s < d.length; s += LEN) {
+      const i = Math.floor(s / d.step) % n, p = course.pose(s + LEN / 2), o = hw - 0.12;
+      if (zones.barrier[k][i]) spots.push({ x: p.x - p.tz * side * o, y: p.y, z: p.z + p.tx * side * o, rot: Math.atan2(-p.tz, p.tx) + (k ? Math.PI : 0), sx: 1, sy: 1, seed: 0, frame: Math.floor(run++ / 4) % ROWS });
+      const want = zones.crowd[k][i] * LEN; let count = Math.floor(want) + (r() < want % 1 ? 1 : 0);
+      while (count-- > 0) {
+        const q = course.pose(s + r() * LEN), u = side * (hw + 0.55 + (zones.crowd[k][i] > 0.5 ? r() * 1.9 : 0.8 + r() * 1.6)), x = q.x - q.tz * u, z = q.z + q.tx * u;
+        fans.push({ x, y: Math.max(hts.at(x, z), q.y) + 0.06, z, rot: Math.atan2(q.tz * side, -q.tx * side) + (r() - 0.5) * 0.9, sx: 0.92 + r() * 0.14, sy: 0.88 + r() * 0.2, seed: r(), color: new THREE.Color(shirts[Math.floor(r() * shirts.length)]).multiplyScalar(0.75 + r() * 0.3) });
+      }
+    }
+  }
+  const frame = new Shape(); frame.add(new THREE.BoxGeometry(LEN * 0.98, 0.045, 0.045), 0xffffff, at(0, 1.08, 0)).add(new THREE.BoxGeometry(LEN * 0.98, 0.04, 0.04), 0xffffff, at(0, 0.16, 0));
+  for (const x of [-1.2, 1.2]) frame.add(new THREE.BoxGeometry(0.045, 1.08, 0.045), 0xffffff, at(x, 0.54, 0)).add(new THREE.BoxGeometry(0.05, 0.03, 0.62), 0xffffff, at(x, 0.02, -0.18));
+  for (let x = -1.05; x < 1.1; x += 0.15) frame.add(new THREE.BoxGeometry(0.014, 0.9, 0.014), 0xffffff, at(x, 0.6, -0.015));
+  const farFrame = new Shape().add(new THREE.BoxGeometry(LEN * 0.98, 0.05, 0.05), 0xffffff, at(0, 1.08, 0)).build();
+  const board = new THREE.PlaneGeometry(2.38, 0.82).translate(0, 0.6, 0.026);
+  const boardMat = std({ map: boards(), roughness: 0.55, side: THREE.DoubleSide });
+  boardMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst;").replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.y = (vMapUv.y + float(${ROWS - 1}) - aInst.y) / float(${ROWS});`); };
+  const fences = [new Scatter(spots, frame.build(), farFrame, steel, 45, 260, { shadow: true, maxNear: 160, maxFar: 420 }), new Scatter(spots, board, null, boardMat, 420, 420, { maxNear: 900, maxFar: 0 })];
+
+  // ---- spectators
+  const fanMat = std({ vertexColors: true, roughness: 0.85 });
+  fanMat.onBeforeCompile = (s) => {
+    s.uniforms.uTime = time;
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;")
+      // Only shirts take the instance colour (white parts); keen fans bounce and wave.
+      .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .45 + 1.15*fract(aInst.x*7.3);")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (position.y > 1.18 && abs(position.x) > .2) transformed.y += keen*(.18+.14*sin(ph*1.7+position.x*3.)); transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
+  };
+  const crowd = new Scatter(fans, person(true), person(false), fanMat, 38, 260, { shadow: true, maxNear: 420, maxFar: 1100 });
+
+  // ---- gantries
+  const truss = (x: number, y0: number, y1: number, z: number, s: Shape) => { for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) s.add(new THREE.BoxGeometry(0.06, y1 - y0, 0.06), 0xffffff, at(x + a, (y0 + y1) / 2, z + b)); for (let y = y0 + 0.3; y < y1; y += 0.5) s.add(new THREE.BoxGeometry(0.44, 0.035, 0.44), 0xffffff, at(x, y, z)); };
+  const gantry = (s: number, tex: THREE.Texture, back: THREE.Texture, pillar: THREE.Texture, h = 1.7) => {
+    const p = course.pose(s), o = new THREE.Group(), sh = new Shape(), W = hw * 2 + 1.6; truss(-W / 2, 0, 6.6, 0, sh); truss(W / 2, 0, 6.6, 0, sh); sh.add(new THREE.BoxGeometry(W, 0.4, 0.4), 0xffffff, at(0, 6.7, 0));
+    const f = new THREE.Mesh(sh.build(), steel); f.castShadow = true; o.add(f);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, h, 0.5), [dark, dark, dark, dark, std({ map: back, roughness: 0.6 }), std({ map: tex, roughness: 0.6 })]); box.position.y = 5.6; box.castShadow = true; o.add(box);
+    for (const x of [-W / 2, W / 2]) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.75, 4.6, 0.6), std({ map: pillar, roughness: 0.6 })); c.position.set(x, 2.3, 0); c.castShadow = true; o.add(c); }
+    o.position.set(p.x, p.y, p.z); o.rotation.y = Math.atan2(p.tx, p.tz); g.add(o); return o;
+  };
+  const head = (text: string, sub: string, bg: string, fg: string, acc: string, dots?: string) => sign(2048, 272, (c, w, h) => {
+    c.fillStyle = bg; c.fillRect(0, 0, w, h); if (dots) { c.fillStyle = dots; for (let y = 0; y < 5; y++) for (let x = 0; x < 40; x++) { c.beginPath(); c.arc(x * 56 + (y % 2) * 28, y * 62 + 10, 17, 0, 7); c.fill(); } c.fillStyle = bg; c.fillRect(w * 0.16, 28, w * 0.68, h - 56); }
+    if (!dots) wave(c, w, h, h * 0.86, acc); c.fillStyle = fg; fit(c, text, HEAD, w * 0.66, 178); c.fillText(text, w / 2, h * 0.43); c.font = "700 42px Arial"; c.fillText(sub, w / 2, h * 0.8 - (dots ? 4 : 10));
+  });
+  const post = (bg: string, fg: string, t: string) => sign(128, 784, (c, w, h) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.translate(w / 2, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = fg; fit(c, t, HEAD, h * 0.86, 92); c.fillText(t, 0, 0); });
+  gantry(0.3, head("FINISH", "TOUR OF TAMPA BAY  ·  ST. PETERSBURG", "#f4c430", INK, "#0a7f8c"), head("TOUR OF TAMPA BAY", "THANK YOU, ST. PETE", "#0a7f8c", "#ffffff", "#f4c430"), post("#0a7f8c", "#ffffff", "TOUR OF TAMPA BAY"), 2);
+  if (!race) for (const s of d.segments) {
+    const green = s.type === "sprint";
+    gantry(s.atKm * 1000, green ? head("SPRINT", s.name.toUpperCase(), "#1f9d55", "#ffffff", "#ffffff") : head("KOM", s.name.toUpperCase(), "#ffffff", "#c81d25", "#c81d25", "#c81d25"), head("TOUR OF TAMPA BAY", s.name.toUpperCase(), "#0a7f8c", "#ffffff", "#f4c430"), post(green ? "#1f9d55" : "#ffffff", green ? "#ffffff" : "#c81d25", green ? "SPRINT" : "MOUNTAIN"));
+  }
+  // The red kite at one kilometre to go.
+  const kite = gantry(d.length - 1000, head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), post("#c8102e", "#ffffff", "FLAMME ROUGE")); kite.scale.y = 0.92;
+  // Distance-to-go boards on both sides.
+  const marks: [number, string][] = []; for (let k = 2; k * 1000 < d.length; k++) marks.push([k * 1000, `${k}`]); for (const m of [500, 300, 200, 150, 100, 50]) marks.push([m, `${m}`]);
+  for (const [left, label] of marks) {
+    const m = left >= 1000, p = course.pose(d.length - left), tex = sign(256, 320, (c, w, h) => { c.fillStyle = m ? "#ffffff" : "#f4c430"; c.fillRect(0, 0, w, h); c.fillStyle = INK; fit(c, label, HEAD, w * 0.84, 190); c.fillText(label, w / 2, h * 0.42); c.font = "800 46px Arial"; c.fillText(m ? "KM TO GO" : "METRES", w / 2, h * 0.76); c.fillStyle = "#0a7f8c"; c.fillRect(0, h - 26, w, 26); });
+    for (const side of [-1, 1]) { const u = side * (hw + 0.35), b = new THREE.Mesh(new THREE.BoxGeometry(1, 1.25, 0.06), [steel, steel, steel, steel, steel, std({ map: tex, roughness: 0.6 })]); b.position.set(p.x - p.tz * u, p.y + 2.0, p.z + p.tx * u); b.rotation.y = Math.atan2(p.tx, p.tz); const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6), steel); leg.position.y = -1.35; b.add(leg); b.castShadow = true; g.add(b); }
+  }
+
+  // ---- lamp posts with event flags
+  const lamp = new Shape(); lamp.add(new THREE.CylinderGeometry(0.055, 0.1, 6.4, 8), 0x20262a, at(0, 3.2, 0)).add(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 8), 0x20262a, at(0, 0.25, 0)).add(new THREE.SphereGeometry(0.22, 10, 8), 0xf4efe0, at(0, 6.6, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 5.65, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 3.75, 0));
+  const poles: Spot[] = []; for (let s = 20; s < d.length; s += 34) for (const side of [-1, 1]) { const i = Math.floor(s / d.step) % n; if (gaps[side > 0 ? 1 : 0][i]) continue; const p = course.pose(s), u = side * (hw + 2.0); poles.push({ x: p.x - p.tz * u, y: p.y + 0.05, z: p.z + p.tx * u, rot: Math.atan2(-p.tz, p.tx) + Math.PI / 2 + (side > 0 ? 0 : Math.PI), sx: 1, sy: 1, seed: r(), frame: poles.length % 3 }); }
+  const flag = sign(3 * 160, 384, (c, w, h) => { [["#0a7f8c", "#ffffff"], ["#f4c430", INK], ["#ef6f51", "#ffffff"]].forEach(([b, f], i) => { c.save(); c.beginPath(); c.rect(i * 160, 0, 160, h); c.clip(); c.fillStyle = b; c.fillRect(i * 160, 0, 160, h); c.translate(i * 160 + 80, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = f; fit(c, "TOUR OF", HEAD, 330, 62); c.fillText("TOUR OF", 0, -36); fit(c, "TAMPA BAY", HEAD, 340, 66); c.fillText("TAMPA BAY", 0, 30); c.restore(); }); void w; });
+  const flagMat = std({ map: flag, roughness: 0.8, side: THREE.DoubleSide });
+  flagMat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aInst.y)/3.;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.z += sin(uTime*3.+position.y*2.5+aInst.x*20.)*.06*uv.x;"); };
+  const lamps = [new Scatter(poles, lamp.build(), null, std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(poles, new THREE.PlaneGeometry(0.78, 1.85, 3, 6).translate(0.46, 4.7, 0), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
+
+  // ---- marina
+  const boat = new Shape(), hull = new THREE.CylinderGeometry(0.5, 0.36, 0.17, 12, 1).scale(1, 1, 0.32); boat.add(hull, 0xf5f5f2, at(0, 0.05, 0)).add(new THREE.BoxGeometry(0.34, 0.09, 0.17), 0xe9e9e4, at(-0.05, 0.17, 0)).add(new THREE.BoxGeometry(0.3, 0.035, 0.175), 0x26323a, at(-0.05, 0.185, 0)).add(new THREE.CylinderGeometry(0.006, 0.008, 1.25, 5), 0xd9dcdd, at(0.06, 0.75, 0)).add(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), 0x2c4a7a, at(-0.14, 0.3, 0, 0, 0, Math.PI / 2));
+  const fleet = new Scatter(water.boats.map(([x, z, len, a]) => ({ x, y: 0.02, z, rot: -a, sx: len, sy: len, seed: r() })), boat.build(), null, std({ vertexColors: true, roughness: 0.4 }), 900, 900, { shadow: true, maxNear: 260, maxFar: 0 });
+  const planks: number[] = [], pi: number[] = [];
+  for (const p of water.piers) for (let i = 0; i + 3 < p.length; i += 2) { const [x, z, X, Z] = p.slice(i, i + 4), l = Math.hypot(X - x, Z - z); if (l < 0.3) continue; const a = (-(Z - z) / l) * 0.9, b = ((X - x) / l) * 0.9, k = planks.length / 3, y = 0.75; planks.push(x - a, y, z - b, x + a, y, z + b, X - a, y, Z - b, X + a, y, Z + b); pi.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
+  if (pi.length) { const q = new THREE.BufferGeometry(); q.setAttribute("position", new THREE.Float32BufferAttribute(planks, 3)); q.setIndex(pi); q.computeVertexNormals(); g.add(new THREE.Mesh(q, std({ color: 0xa79a86, roughness: 0.9, side: THREE.DoubleSide }))); }
+
+  const all = [...fences, crowd, ...lamps, fleet]; all.forEach((s) => s.addTo(g));
+  return { group: g, tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of all) s.update(cam, dx, dz, k); } };
+}

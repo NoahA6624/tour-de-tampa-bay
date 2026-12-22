@@ -37,6 +37,18 @@ const CORNER_SCRUB = 0.007;
  */
 export const TT_KIT_ON_ROAD_BIKE = 0.78;
 
+/**
+ * Road-bike positions as a share of the casual (hoods) drag area. A rider on the front of a race is low, close to the
+ * solo tuck but not quite there: the tuck is measured (0.78 above), 0.87 is an estimate placed between the two.
+ */
+export const RACE_POSITION = 0.87;
+/** How far down a road rider gets, 0 = casual to 1 = racing tuck. Hard work in the wind means low; shelter or a slow climb means sitting up. */
+export function tuckTarget(v: number, effort: number, draft: number, grade: number): number {
+  const ramp = (x: number, a: number, b: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  const windy = 1 - 0.75 * ramp(draft, 0.1, 0.3);
+  return ramp(effort, 0.6, 0.9) * ramp(v, 6, 9) * windy * (1 - ramp(grade, 0.04, 0.07) * (1 - ramp(v, 8, 11)));
+}
+
 export interface RiderSpec {
   massKg: number; heightM: number;
   /** Personal aerodynamics: 1 is typical for the size, lower is slipperier. See profiles.ts. */

@@ -1,0 +1,152 @@
+import * as THREE from "three";
+import type { Course } from "../sim/course";
+import { rng } from "../sim/profiles";
+
+export interface Building { h: number; y: number; s: "house" | "mid" | "tower" | "garage"; p: number[]; n?: string }
+
+const WALLS: Record<Building["s"], number[]> = {
+  house: [0xe9e4d6, 0xd9e2e2, 0xf1ead2, 0xc9d6c8, 0xe6cfb8, 0xb9c8d4, 0xf4f2ec, 0xd8c7a6],
+  mid: [0xe8dfcd, 0xd9c6a8, 0xf0ebe0, 0xc9a98a, 0xd2d0c8, 0xe4d3c0, 0xb98a6a, 0xdedcd4],
+  tower: [0xeae6dc, 0xd8dcdd, 0xe3d5bf, 0xf2f0ea, 0xc4cdd2, 0xdcc9ae],
+  garage: [0xc9c5bb, 0xbdbab2],
+};
+const ROOFS = [0x6d5a4c, 0x7b7a78, 0x8e4f38, 0x5b5d60, 0x9b8a78, 0xa85f43];
+const LANDMARK: [RegExp, number][] = [[/Vinoy Resort/, 0xe3a08c], [/Vinoy/, 0xe3a08c], [/Museum of Fine Arts/, 0xf3eee2], [/Salvador Dal/, 0xbfbdb7]];
+const STYLE = { house: 0, mid: 1, tower: 2, garage: 3 };
+
+/** Windows, frames, floor lines and ground-floor glazing drawn from wall coordinates in metres. */
+const facade = /* glsl */ `
+  float st = vWall.z, seed = vWall.w, H = vInfo.x, L = vInfo.y; vec2 w = vWall.xy;
+  float glass = 0., lod = 1.-smoothstep(140., 700., length(vViewPosition));
+  vec4 wn = texture2D(noiseMap, w*.13+seed), wf = texture2D(noiseMap, w*.9);
+  diffuseColor.rgb *= .88+.14*wn.r+.08*wf.g; diffuseColor.rgb *= mix(.8,1.,smoothstep(0.,1.6,w.y));
+  if (st > -.5 && w.y > 0.) {
+    float fl = st < .5 ? 2.9 : st > 2.5 ? 3. : 3.35, bay = st < .5 ? 3.4 : st > 1.5 ? 3.1+seed*1.4 : 2.7+seed*1.2;
+    float cols = max(1., floor(L/bay)); bay = L/cols;
+    vec2 cell = vec2(w.x/bay, w.y/fl), id = floor(cell), f = fract(cell);
+    float shop = step(.5,st)*step(st,2.5)*step(w.y,fl)*step(6.5,H);
+    vec2 lo = st < .5 ? vec2(.31,.32) : st > 2.5 ? vec2(.04,.36) : vec2(.16-.10*step(.55,seed),.26-.18*step(.7,seed)), hi = st < .5 ? vec2(.69,.80) : st > 2.5 ? vec2(.96,.86) : vec2(1.-lo.x,.84);
+    if (shop > .5) { lo = vec2(.06,.08); hi = vec2(.94,.80); }
+    float rowOk = step(id.y+1., floor(H/fl)+.02), keep = st < .5 ? step(.35, fract(sin(dot(id+seed*37.,vec2(12.98,78.2)))*43758.5)) : 1.;
+    vec2 aa = fwidth(cell)+.002, in1 = smoothstep(lo-aa,lo+aa,f)*(1.-smoothstep(hi-aa,hi+aa,f));
+    glass = in1.x*in1.y*rowOk*keep;
+    vec2 fr = vec2(.035,.045)*(st<.5?1.6:1.), in2 = smoothstep(lo-fr-aa,lo-fr+aa,f)*(1.-smoothstep(hi+fr-aa,hi+fr+aa,f));
+    float frame = max(0., in2.x*in2.y*rowOk*keep-glass);
+    float rnd = fract(sin(dot(id+floor(seed*91.),vec2(41.3,289.1)))*15731.7);
+    float mull = 1.-smoothstep(.012,.012+aa.x,abs(f.x-.5)); glass *= 1.-mull*step(st,2.5);
+    if (st > 2.5) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.035), glass*lod+glass*.6*(1.-lod)); glass = 0.; }
+    else {
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.85,.82)*(st>1.5?.8:1.), frame*.8);
+      vec3 room = mix(vec3(.03,.05,.065), vec3(.34,.31,.26), step(.72,rnd)*.75);
+      room *= mix(1.,.45,smoothstep(hi.y-.14,hi.y,f.y));                    // shadow under the lintel
+      diffuseColor.rgb = mix(diffuseColor.rgb, room, glass);
+    }
+    if (st > .5) diffuseColor.rgb *= 1.-.16*(1.-smoothstep(.0,.05+aa.y,f.y))*rowOk;       // floor line
+  }
+`;
+
+export function buildingMaterial(noise: THREE.Texture) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.noiseMap = { value: noise };
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 wall; attribute vec2 info; varying vec4 vWall; varying vec2 vInfo;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWall = wall; vInfo = info;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vWall; varying vec2 vInfo; uniform sampler2D noiseMap;")
+      .replace("#include <map_fragment>", facade).replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, .06, glass);")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = glass*.55;");
+  };
+  return m;
+}
+
+class Batch {
+  pos: number[] = []; nor: number[] = []; col: number[] = []; wall: number[] = []; info: number[] = []; idx: number[] = [];
+  vert(x: number, y: number, z: number, n: number[], c: THREE.Color, w: number[], i: number[]) { this.pos.push(x, y, z); this.nor.push(...n); this.col.push(c.r, c.g, c.b); this.wall.push(...w); this.info.push(...i); return this.pos.length / 3 - 1; }
+  quad(a: number, b: number, c: number, d: number) { this.idx.push(a, b, c, c, b, d); }
+  mesh(m: THREE.Material) {
+    const g = new THREE.BufferGeometry();
+    ([["position", this.pos, 3], ["normal", this.nor, 3], ["color", this.col, 3], ["wall", this.wall, 4], ["info", this.info, 2]] as const).forEach(([k, a, n]) => g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)));
+    g.setIndex(this.idx);
+    const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o;
+  }
+}
+const PLAIN = [0, 0, -1, 0];
+
+function flat(b: Batch, pts: THREE.Vector2[], y: number, c: THREE.Color, up = 1) {
+  const base = b.pos.length / 3; for (const p of pts) b.vert(p.x, y, p.y, [0, up, 0], c, PLAIN, [0, 0]);
+  for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(pts, [])) {
+    // Orientation differs by footprint, so check each triangle against the wanted normal.
+    const A = pts[i], B = pts[j], C = pts[k], cw = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x) > 0;
+    if (cw === up < 0) b.idx.push(base + i, base + j, base + k); else b.idx.push(base + i, base + k, base + j);
+  }
+}
+/** Outline pushed outwards by `o` metres (negative = inwards), mitred. */
+function offset(p: THREE.Vector2[], o: number): THREE.Vector2[] {
+  const n = p.length;
+  return p.map((q, i) => {
+    const a = p[(i - 1 + n) % n], c = p[(i + 1) % n], u = q.clone().sub(a).normalize(), v = c.clone().sub(q).normalize();
+    const nx = u.y + v.y, ny = -u.x - v.x, k = Math.max(0.35, 1 + u.dot(v));
+    return new THREE.Vector2(q.x + (nx * o) / k, q.y + (ny * o) / k);
+  });
+}
+function walls(b: Batch, p: THREE.Vector2[], y0: number, y1: number, c: THREE.Color, st: number, seed: number, foot = 1.5, H = y1 - y0, open = false) {
+  for (let i = 0; i < p.length - (open ? 1 : 0); i++) {
+    const a = p[i], d = p[(i + 1) % p.length], L = a.distanceTo(d); if (L < 0.05) continue;
+    const n = [(d.y - a.y) / L, 0, -(d.x - a.x) / L], s = L < 1.6 ? -1 : st, info = [H, L];
+    const q = [[a, 0, y0 - foot, -foot], [d, L, y0 - foot, -foot], [a, 0, y1, H], [d, L, y1, H]] as const;
+    const v = q.map(([t, u, y, h]) => b.vert(t.x, y, t.y, n, c, [u, h, s, seed], info));
+    b.quad(v[0], v[2], v[1], v[3]);
+  }
+}
+
+export function buildBuildings(list: Building[], course: Course, noise: THREE.Texture): THREE.Group {
+  const g = new THREE.Group(), mat = buildingMaterial(noise), tiles = new Map<string, Batch>(), white = new THREE.Color(0xf1efe8), rail = new THREE.Color(0xdfe3e4);
+  const near = (x: number, z: number) => { let m = 1e9; for (let i = 0; i < course.n; i += 10) m = Math.min(m, Math.hypot(course.d.x[i] - x, course.d.z[i] - z)); return m; };
+  list.forEach((bd, id) => {
+    const r = rng(id * 7 + 3), pts: THREE.Vector2[] = []; for (let i = 0; i < bd.p.length; i += 2) pts.push(new THREE.Vector2(bd.p[i], bd.p[i + 1]));
+    const key = `${Math.floor(pts[0].x / 400)},${Math.floor(pts[0].y / 400)}`, b = tiles.get(key) ?? tiles.set(key, new Batch()).get(key)!;
+    const pal = WALLS[bd.s], mark = bd.n && LANDMARK.find(([re]) => re.test(bd.n!)), c = new THREE.Color(mark ? mark[1] : pal[Math.floor(r() * pal.length)]), seed = r(), st = STYLE[bd.s], y0 = bd.y;
+    if (bd.s === "house") {
+      const h = Math.max(2.9, Math.min(bd.h * 0.72, 6.5)), roof = new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)]);
+      walls(b, pts, y0, y0 + h, c, st, seed);
+      const eave = offset(pts, 0.55), cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cz = pts.reduce((a, p) => a + p.y, 0) / pts.length, rise = Math.max(1, bd.h - h), top = eave.map((p) => new THREE.Vector2(cx + (p.x - cx) * 0.3, cz + (p.y - cz) * 0.3));
+      flat(b, eave, y0 + h - 0.05, white, -1);
+      for (let i = 0; i < eave.length; i++) {
+        const j = (i + 1) % eave.length, A = eave[i], B = eave[j], L = A.distanceTo(B) || 1, run = Math.hypot(A.x - top[i].x, A.y - top[i].y) || 1, k = Math.hypot(rise, run), n = [((B.y - A.y) / L) * (rise / k), run / k, (-(B.x - A.x) / L) * (rise / k)];
+        const v = [b.vert(A.x, y0 + h, A.y, n, roof, PLAIN, [0, 0]), b.vert(B.x, y0 + h, B.y, n, roof, PLAIN, [0, 0]), b.vert(top[i].x, y0 + h + rise, top[i].y, n, roof, PLAIN, [0, 0]), b.vert(top[j].x, y0 + h + rise, top[j].y, n, roof, PLAIN, [0, 0])];
+        b.quad(v[0], v[2], v[1], v[3]);
+      }
+      flat(b, top, y0 + h + rise, roof);
+      return;
+    }
+    const dist = near(pts[0].x, pts[0].y), roof = new THREE.Color(0xb9b6ae).multiplyScalar(0.8 + r() * 0.3);
+    walls(b, pts, y0, y0 + bd.h, c, st, seed);
+    if (dist < 500 && pts.length < 40) {                   // parapet with a visible inner edge and rooftop plant
+      const inner = offset(pts, -0.35), P = 0.9;
+      walls(b, pts, y0 + bd.h, y0 + bd.h + P, c, -1, seed, 0); walls(b, inner.slice().reverse(), y0 + bd.h, y0 + bd.h + P, c, -1, seed, 0);
+      for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length, y = y0 + bd.h + P, v = [pts[i], pts[j], inner[i], inner[j]].map((q) => b.vert(q.x, y, q.y, [0, 1, 0], white, PLAIN, [0, 0])); b.quad(v[0], v[2], v[1], v[3]); }
+    }
+    flat(b, pts, y0 + bd.h, roof);
+    // Real balconies on the taller residential blocks near the course: slab, then a pale railing.
+    if (bd.h > 15 && dist < 420 && pts.length < 30 && (seed < 0.72 || bd.s === "tower") && !mark && bd.s !== "garage") {
+      const o = offset(pts, 1.25), floors = Math.floor(bd.h / 3.35);
+      for (let i = 0; i < pts.length; i++) {
+        const j = (i + 1) % pts.length, L = pts[i].distanceTo(pts[j]); if (L < 7 || (Math.floor(seed * 1000) + i) % 3 === 0) continue;
+        const A = pts[i].clone().lerp(pts[j], 1.2 / L), B = pts[j].clone().lerp(pts[i], 1.2 / L), n2 = new THREE.Vector2((pts[j].y - pts[i].y) / L, -(pts[j].x - pts[i].x) / L), O = o[i] && n2.multiplyScalar(1.3);
+        const ring = [A, B, B.clone().add(O), A.clone().add(O)], edge = [A, ring[3], ring[2], B];
+        for (let f = 1; f < floors; f++) {
+          const y = y0 + f * 3.35;
+          flat(b, ring, y + 0.02, white); flat(b, ring, y - 0.2, c, -1); walls(b, edge, y - 0.2, y + 0.02, white, -1, 0, 0, 0.2, true);
+          walls(b, edge, y + 0.02, y + 1.02, rail, -1, 0, 0, 1, true);
+        }
+      }
+    }
+  });
+  for (const b of tiles.values()) g.add(b.mesh(mat));
+  // The Dalí's glass "Enigma" bubble wraps the bay side of its concrete box.
+  const dali = list.find((x) => x.n && /Salvador Dal/.test(x.n));
+  if (dali) {
+    const xs = dali.p.filter((_, i) => !(i % 2)), zs = dali.p.filter((_, i) => i % 2), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+    const glass = new THREE.MeshStandardMaterial({ color: 0x3f6470, roughness: 0.05, metalness: 0.7, flatShading: true }), wire = new THREE.MeshStandardMaterial({ color: 0xe8eef0, wireframe: true });
+    for (const [ox, oz, s, h] of [[13, -9, 9, 13], [15, 5, 7, 9]]) for (const m of [glass, wire]) { const o = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), m); o.scale.set(s, h, s).multiplyScalar(m === wire ? 1.004 : 1); o.position.set(cx + ox, dali.y + h * 0.75, cz + oz); g.add(o); }
+  }
+  return g;
+}

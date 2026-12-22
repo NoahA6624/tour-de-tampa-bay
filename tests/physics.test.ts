@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BIKES, bikeById } from "../src/sim/bikes";
 import { Course } from "../src/sim/course";
 import { draftFor } from "../src/sim/draft";
-import { airDensity, cornerGrip, powerFor, riderCdA, steadySpeed, stepSpeed } from "../src/sim/physics";
+import { airDensity, cornerGrip, powerFor, riderCdA, steadySpeed, stepSpeed, tuckTarget } from "../src/sim/physics";
 import { makeRider, Ride } from "../src/sim/ride";
 
 const RHO = 1.225;                               // Zwift's sea-level air
@@ -125,6 +125,19 @@ describe("real time trials", () => {
   });
 });
 
+describe("riding position", () => {
+  it("is low on the front, higher in the bunch, and upright when easy or on a slow climb", () => {
+    const front = tuckTarget(12, 1, 0, 0), bunch = tuckTarget(12, 1, 0.35, 0);
+    expect(front).toBeCloseTo(1); expect(bunch).toBeLessThan(0.4);
+    expect(tuckTarget(8.5, 0.5, 0, 0)).toBe(0); expect(tuckTarget(5, 1.1, 0, 0.08)).toBe(0);
+  });
+  it("orders casual > racing > solo TT kit > TT bike for drag", () => {
+    const spec = { massKg: 80, heightM: 1.8 }, road = makeRider(0, "", spec, "tarmac-sl8"), kit = makeRider(0, "", { ...spec, ttKit: true }, "tarmac-sl8"), tt = makeRider(0, "", spec, "p5");
+    expect(kit.cda).toBeCloseTo(0.242, 2);                 // the real time trial this is based on
+    expect(road.baseCda * 0.87).toBeGreaterThan(kit.cda); expect(kit.cda).toBeGreaterThan(tt.cda);
+  });
+});
+
 describe("ride", () => {
   const rider = () => makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac-sl8");
   const go = (r: Ride, secs: number, f?: (t: number) => void) => { for (let i = 0; i < secs * 30; i++) { f?.(i / 30); r.step(1 / 30); } };
@@ -136,7 +149,7 @@ describe("ride", () => {
     expect(r.results.map((x) => x.segment.type)).toContain("kom");
     expect(kph(min)).toBeGreaterThan(25); expect(kph(min)).toBeLessThan(36);
     const lap = course.length / r.laps[1] * 3.6;
-    expect(lap).toBeGreaterThan(35); expect(lap).toBeLessThan(41);
+    expect(lap).toBeGreaterThan(36); expect(lap).toBeLessThan(42);
   });
   it("has no sprint or KOM points in race mode", () => {
     const r = new Ride(course, calm, rider(), { cornerBraking: true, mode: "race" });

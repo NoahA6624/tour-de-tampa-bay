@@ -1,10 +1,16 @@
 import { bikeById, type Bike } from "./bikes";
 import type { Course, Pose, Segment } from "./course";
 import { draftFor, type Wake } from "./draft";
-import { cornerGrip, powerFor, riderCdA, stepSpeed, type Env, type Fit, type RiderSpec } from "./physics";
+import { cornerGrip, powerFor, RACE_POSITION, riderCdA, stepSpeed, tuckTarget, type Env, type Fit, type RiderSpec } from "./physics";
 
 export interface RiderState extends RiderSpec {
-  id: number; name: string; bike: Bike; cda: number;
+  id: number; name: string; bike: Bike;
+  /** Threshold power, used to judge how hard the rider is working. */
+  ftp: number;
+  /** Drag area right now, and in the relaxed (or fixed TT) position. */
+  cda: number; baseCda: number;
+  /** 0 = sitting up, 1 = low racing position. */
+  tuck: number;
   /** Cornering grip this rider uses, in g. */
   grip: number;
   /** Total distance since the start, metres. */
@@ -20,10 +26,10 @@ export interface RideOptions {
 }
 export interface SegmentResult { segment: Segment; seconds: number; lap: number }
 
-export function makeRider(id: number, name: string, spec: RiderSpec, bikeId: string, fit: Fit = "amateur"): RiderState {
+export function makeRider(id: number, name: string, spec: RiderSpec, bikeId: string, fit: Fit = "amateur", ftp = spec.massKg * 3.5): RiderState {
   const bike = bikeById(bikeId);
   return {
-    id, name, ...spec, bike, cda: riderCdA(spec, bike, fit), grip: cornerGrip(fit, bike), s: 0, v: 0, power: 0, cadence: 0, lateral: 0, lateralGoal: 0,
+    id, name, ...spec, bike, ftp, cda: riderCdA(spec, bike, fit), baseCda: riderCdA(spec, bike, fit), tuck: 0, grip: cornerGrip(fit, bike), s: 0, v: 0, power: 0, cadence: 0, lateral: 0, lateralGoal: 0,
     draft: 0, grade: 0, pose: {} as Pose, x: 0, z: 0, braking: false,
   };
 }
@@ -95,6 +101,11 @@ export class Ride {
     if (r.bike.drafts && !r.ttKit) for (const o of this.riders) if (o !== r && Math.abs(o.s - r.s) < 20) this.near.push(o);
     const target = this.near.length ? draftFor(r.x, r.z, r.v, p.tx, p.tz, this.env.windX, this.env.windZ, this.near) : 0;
     r.draft += (target - r.draft) * Math.min(1, dt * 4);
+    if (r.bike.kind === "tt" || r.ttKit) r.tuck = 1;
+    else {
+      r.tuck += (tuckTarget(r.v, r.power / r.ftp, r.draft, p.grade) - r.tuck) * Math.min(1, dt * 0.8);
+      r.cda = r.baseCda * (1 - (1 - RACE_POSITION) * r.tuck);
+    }
     // Away from the racing line the available radius is tighter, so the corner has to be taken slower.
     const offLine = 1 - Math.min(0.15, 0.03 * Math.max(0, Math.abs(r.lateral - p.line) - 0.8));
     const limit = this.opt.cornerBraking ? this.course.limit(r.s, r.grip) * offLine : Infinity;

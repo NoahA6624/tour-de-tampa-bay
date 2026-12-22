@@ -1,0 +1,84 @@
+import { DeviceHub } from "./devices/hub";
+import { airDensity } from "./sim/physics";
+import { aeroMultiplier, normal, rng } from "./sim/profiles";
+import { makeRider, Ride } from "./sim/ride";
+import { clock, Hud } from "./ui/hud";
+import { Recorder } from "./ui/recorder";
+import { loadSettings, type Settings } from "./ui/settings";
+import { el, showSetup } from "./ui/setup";
+import { CAMERAS, loadCourse, World } from "./world/world";
+
+const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront" }];
+const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], TEAMS = ["team", "ybor", "gulf", "skyway", "pelican"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
+const ui = document.getElementById("ui")!, canvas = document.getElementById("view") as HTMLCanvasElement, hub = new DeviceHub();
+
+function buildRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>) {
+  const from = (s.windFrom * Math.PI) / 180, env = { rho: airDensity(s.tempC, 0.65), windX: -Math.sin(from) * s.windMs, windZ: Math.cos(from) * s.windMs };
+  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, ttKit: s.ttKit }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, mode: s.mode });
+  if (s.mode === "free" && s.partners) {
+    const r = rng(2026); ride.addPartners(Array.from({ length: s.partners }, (_, i) => { const m = 72 + normal(r) * 6; return makeRider(i + 1, NAMES[i], { massKg: m, heightM: 1.79 + normal(r) * 0.05 + (m - 72) * 0.004, aero: aeroMultiplier("rouleur", 0, r) }, GROUP_BIKES[i % GROUP_BIKES.length]); }));
+    ride.partnerPower = s.partnerWkg * 72;
+  }
+  return ride;
+}
+
+async function main() {
+  const s = await loadSettings(), auto = new URLSearchParams(location.search);
+  // ?auto=250 skips the setup page and rides at that power; used for testing.
+  if (auto.has("auto")) for (const k of ["quality", "bike", "mode", "course"] as const) { const v = auto.get(k); if (v) (s as unknown as Record<string, string>)[k] = v; }
+  if (!auto.has("auto")) await showSetup(ui, s, hub, COURSES, Recorder.unfinished());
+  hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
+  const bar = el("i"), load = el("div", { className: "load" }, el("h1", { textContent: "Closing the roads" }), el("div", { className: "bar" }, bar)); ui.append(load);
+  let files, world: World;
+  try { files = await loadCourse(s.course, (a, b) => { bar.style.width = `${(a / b) * 100}%`; }); await new Promise((r) => setTimeout(r, 30)); world = new World(canvas, files, s.quality, s.mode === "race"); }
+  catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
+  const ride = buildRide(s, files), p = ride.player, rec = new Recorder(); ride.riders.forEach((r, i) => world.addRider(r, i ? TEAMS[i % TEAMS.length] : s.kit)); load.remove();
+
+  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, begun = sim > 0; const held = new Set<string>();
+  const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };
+  const pause = () => { if (over) return; paused = !paused; hud.toast(paused ? "Paused" : "Riding", paused ? "Press P to carry on" : "", paused ? 1e6 : 1); };
+  const hud = new Hud(ui, ride, s, keyboard ? "keyboard" : "trainer", { camera, pause, end: () => finish("Ride complete") });
+  if (!begun) hud.toast("Start pedalling", keyboard ? "Press the up arrow to add power" : "The clock starts with your first pedal stroke", 1e6);
+  addEventListener("keydown", (e) => {
+    if (over || e.target instanceof HTMLInputElement) return; const k = e.key;
+    if (k.startsWith("Arrow") || k === " ") e.preventDefault(); held.add(k);
+    if (keyboard && k === "ArrowUp") sim = Math.min(1500, sim + (e.shiftKey ? 50 : 10)); if (keyboard && k === "ArrowDown") sim = Math.max(0, sim - (e.shiftKey ? 50 : 10));
+    if (keyboard && k === " ") sprint = true; if (e.repeat) return; if (k === "c" || k === "C") camera(); if (k === "p" || k === "P") pause(); if (k === "h" || k === "H") document.body.classList.toggle("bare");
+  });
+  addEventListener("keyup", (e) => { held.delete(e.key); if (e.key === " ") sprint = false; }); addEventListener("blur", () => { held.clear(); sprint = false; });
+  addEventListener("beforeunload", (e) => { if (!over && rec.samples.length > 60) e.preventDefault(); });
+  const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
+
+  function finish(title: string) {
+    if (over) return; over = true; const U = s.imperial ? 1609.344 : 1000, item = (k: string, v: string) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v })), save = el("button", { className: "go", textContent: "Save ride file" }), again = el("button", { textContent: "Back to setup" }), note = el("p", { textContent: "Upload the file at strava.com/upload/select or in Garmin Connect under Import Data. Strava files it as a Virtual Ride." });
+    save.disabled = rec.samples.length < 2; save.onclick = () => { rec.save(ride); save.textContent = "Saved to Downloads"; }; again.onclick = () => { location.href = location.pathname; };
+    const t = s.mode === "race" && ride.laps.length >= s.laps ? ride.laps.reduce((a, b) => a + b, 0) : ride.time;
+    ui.append(el("div", { className: "end" }, el("h1", { textContent: title }), el("dl", {}, item("Time", clock(t, true)), item(s.imperial ? "Miles" : "Kilometres", (p.s / U).toFixed(2)), item(s.imperial ? "Average mph" : "Average km/h", t ? ((p.s / t) * 3600 / U).toFixed(1) : "0"), item("Average watts", `${Math.round(rec.averagePower)}`)), el("div", { className: "acts" }, save, again), note));
+  }
+
+  let last = performance.now();
+  const advance = (dt: number) => {
+    const live = hub.power, w = keyboard ? sim + (sprint ? s.ftp * 2 : 0) : live ?? 0;
+    if (!begun) { if (w <= 0) return; begun = true; hud.toast("Go!", COURSES.find((c) => c.id === s.course)!.name, 2); }
+    if (paused || over) return;
+    ride.steer = (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0);
+    for (let left = dt; left > 1e-6; ) {
+      const h = Math.min(left, 1 / 30); left -= h;
+      // Power readings arrive in steps about once a second; ease between them so speed stays smooth.
+      p.power += (w - p.power) * Math.min(1, h * (keyboard ? 3 : 6)); if (w === 0 && p.power < 2) p.power = 0; p.cadence = hub.cadence ?? (p.power > 5 ? Math.min(112, 82 + (p.power / s.ftp) * 8) : 0);
+      ride.step(h); rec.tick(ride, hub.hr, hub.cadence);
+    }
+    const q = p.pose; hub.update({ gradePct: p.grade * 100, headwindMs: -(ride.env.windX * q.tx + ride.env.windZ * q.tz), cda: p.cda, rho: ride.env.rho, draft: p.draft, totalKg: p.massKg + p.bike.massKg });
+    if (s.mode === "race" && ride.laps.length >= s.laps) finish("You finished");
+  };
+  const frame = (now: number) => {
+    const wall = Math.max(0, (now - last) / 1000), dt = Math.min(wall, 0.25); last = now; advance(dt);
+    world.render(p, ride.course, paused || over ? 0 : dt, wall); hud.update(hub.hr, hub.cadence ?? (keyboard && p.power > 5 ? p.cadence : null)); if (!document.hidden) requestAnimationFrame(frame);
+  };
+  // The ride carries on in a hidden tab, where the browser stops drawing but still runs timers.
+  setInterval(() => { if (document.hidden) { const now = performance.now(); advance(Math.min((now - last) / 1000, 65)); last = now; } }, 500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } });
+  requestAnimationFrame((t) => { last = t; frame(t); });
+  if (import.meta.env.DEV) Object.assign(window, { dbg: { ride, world, hub, rec, step: advance, jump: (km: number) => { p.s = km * 1000; ride.step(0.001); world.setView(world.view); }, draw: () => frame(performance.now()) } });
+}
+main();

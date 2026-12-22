@@ -1,0 +1,104 @@
+import * as THREE from "three";
+import type { Course } from "../sim/course";
+import type { SideRoad } from "./ground";
+
+/** For each station and side: is there a side street here? Kerbs stop and barriers close it off. */
+export function mouths(course: Course, roads: SideRoad[]): [Uint8Array, Uint8Array] {
+  const { d, n } = course, hw = d.roadHalfWidth, out: [Uint8Array, Uint8Array] = [new Uint8Array(n), new Uint8Array(n)];
+  const cell = 16, grid = new Map<string, [number, number, number][]>();
+  for (const r of roads) for (let i = 0; i < r.p.length; i += 3) { const k = `${Math.floor(r.p[i] / cell)},${Math.floor(r.p[i + 1] / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push([r.p[i], r.p[i + 1], r.w]); }
+  for (let i = 0; i < n; i++) {
+    const p = course.pose(i * d.step);
+    [-1, 1].forEach((side, s) => {
+      const x = p.x - p.tz * side * (hw + 1.5), z = p.z + p.tx * side * (hw + 1.5), a = Math.floor(x / cell), b = Math.floor(z / cell);
+      for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++)
+        for (const q of grid.get(`${u},${v}`) ?? []) if (Math.hypot(q[0] - x, q[1] - z) < q[2] / 2 + 1.6) out[s][i] = 1;
+    });
+  }
+  return out;
+}
+
+const asphalt = /* glsl */ `
+  vec4 a1 = texture2D(noiseMap, vWorld.xz*1.7), a2 = texture2D(noiseMap, vWorld.xz*.19), a3 = texture2D(noiseMap, vWorld.xz*.021);
+  float grain = a1.g*.55 + texture2D(noiseMap, vWorld.xz*5.3).g*.45;
+  float tone = .80 + .24*a3.r + .12*a2.b;
+  diffuseColor.rgb *= tone * (.70 + .58*grain);
+  float crack = smoothstep(.017,.0,abs(a2.r-.5+.05*(a1.b-.5))) * smoothstep(.45,.7,a3.b);
+  diffuseColor.rgb *= 1. - .55*crack;
+`;
+/** Painted lines are drawn in the shader, so they stay sharp up close and never flicker against the tarmac. */
+const lines = /* glsl */ `
+  float u = vRoad.x, au = abs(u), fw = fwidth(u)+.002, wear = smoothstep(.22,.5,a1.g*.5+a2.b*.6);
+  #define STRIPE(c,w) (1.-smoothstep(w,w+fw,abs(c)))
+  float yel = max(STRIPE(u-.13,.055), STRIPE(u+.13,.055))*vRoad.z, wht = STRIPE(au-(hw-.45),.06)*vRoad.z;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62,.40,.06), yel*wear*.9);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.70), wht*wear*.9);
+  float fs = min(vRoad.y, len-vRoad.y);
+  if (fs < 2.2) { vec2 sq = floor(vec2(u, vRoad.y < 50. ? vRoad.y : vRoad.y-len)/.55); diffuseColor.rgb = mix(vec3(.02), vec3(.82), mod(sq.x+sq.y,2.)); }
+`;
+
+export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: number; len: number } | null): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: marked ? -4 : -2, polygonOffsetUnits: marked ? -4 : -2 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.noiseMap = { value: noise }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 road; varying vec3 vRoad, vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = road; vWorld = position;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len;").replace("#include <map_fragment>", asphalt + (marked ? lines : ""));
+  };
+  m.customProgramCacheKey = () => (marked ? "road-m" : "road");
+  return m;
+}
+
+function geometry(pos: number[], road: number[], idx: number[], color?: number[]) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("road", new THREE.Float32BufferAttribute(road, 3));
+  if (color) g.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
+export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture): THREE.Group {
+  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth;
+  const poses = Array.from({ length: n + 1 }, (_, i) => course.pose(i * d.step));
+  const CH = 100;                                         // stations per chunk (200 m)
+  const top = roadMaterial(noise, 0x85817b, { hw, len: d.length });
+  const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  for (let c = 0; c < n; c += CH) {
+    const e = Math.min(n, c + CH), pos: number[] = [], rd: number[] = [], idx: number[] = [];
+    const kp: number[] = [], kr: number[] = [], kc: number[] = [], ki: number[] = [];
+    for (let i = c; i <= e; i++) {
+      const p = poses[i], k = i % n, cross = gaps[0][k] && gaps[1][k] ? 0 : 1;
+      for (const u of [-hw, -hw / 2, 0, hw / 2, hw]) {
+        pos.push(p.x - p.tz * u, p.y + 0.03 * (1 - (u / hw) ** 2), p.z + p.tx * u); rd.push(u, i * d.step, cross);
+      }
+      if (i > c) { const a = ((i - c - 1) * 5), b = a + 5; for (let q = 0; q < 4; q++) idx.push(a + q, a + q + 1, b + q, b + q, a + q + 1, b + q + 1); }
+    }
+    const m = new THREE.Mesh(geometry(pos, rd, idx), top); m.receiveShadow = true; g.add(m);
+    // Kerb, verge and pavement, broken wherever a street joins.
+    [-1, 1].forEach((side, s) => {
+      const prof: [number, number, number][] = [[0, 0, 0.55], [0.02, 0.13, 0.6], [0.26, 0.14, 0.6], [0.28, 0.09, 0.0], [2.2, 0.08, 0.0], [2.22, 0.1, 0.52], [3.9, 0.1, 0.52], [3.95, -0.1, 0.4]];
+      for (let i = c; i < e; i++) {
+        if (gaps[s][i % n] || gaps[s][(i + 1) % n]) continue;
+        const base = kp.length / 3;
+        for (const p of [poses[i], poses[i + 1]]) for (const [o, y, grey] of prof) {
+          const u = side * (hw + o); kp.push(p.x - p.tz * u, p.y + y, p.z + p.tx * u); kr.push(u, 0, 0);
+          const t = 0.92 + 0.16 * ((i * 7919) % 13) / 13; if (grey) kc.push(grey * t, grey * 0.985 * t, grey * 0.94 * t); else kc.push(0.13 * t, 0.17 * t, 0.06 * t);
+        }
+        for (let q = 0; q < prof.length - 1; q++) { const a = base + q, b = a + prof.length; if (side > 0) ki.push(a, a + 1, b, b, a + 1, b + 1); else ki.push(a, b, a + 1, a + 1, b, b + 1); }
+      }
+    });
+    if (ki.length) { const k = new THREE.Mesh(geometry(kp, kr, ki, kc), kerb); k.receiveShadow = true; g.add(k); }
+  }
+  // Side streets, grouped into 300 m tiles.
+  const side = roadMaterial(noise, 0x7d7974, null), tiles = new Map<string, { p: number[]; r: number[]; i: number[] }>();
+  for (const r of roads) {
+    const key = `${Math.floor(r.p[0] / 300)},${Math.floor(r.p[1] / 300)}`, t = tiles.get(key) ?? tiles.set(key, { p: [], r: [], i: [] }).get(key)!;
+    const m = r.p.length / 3, lift = 0.05 + (r.w > 9 ? 0.012 : 0);
+    for (let i = 0; i < m; i++) {
+      const a = Math.max(0, i - 1) * 3, b = Math.min(m - 1, i + 1) * 3, tx = r.p[b] - r.p[a], tz = r.p[b + 1] - r.p[a + 1], l = Math.hypot(tx, tz) || 1, o = i * 3, base = t.p.length / 3;
+      for (const u of [-r.w / 2, r.w / 2]) { t.p.push(r.p[o] - (tz / l) * u, r.p[o + 2] + lift, r.p[o + 1] + (tx / l) * u); t.r.push(u, 0, 0); }
+      if (i) t.i.push(base - 2, base - 1, base, base, base - 1, base + 1);
+    }
+  }
+  for (const t of tiles.values()) { const m = new THREE.Mesh(geometry(t.p, t.r, t.i), side); m.receiveShadow = true; g.add(m); }
+  return g;
+}
