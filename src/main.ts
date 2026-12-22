@@ -32,7 +32,7 @@ async function main() {
   let files, world: World;
   try { files = await loadCourse(s.course, (a, b) => { bar.style.width = `${(a / b) * 100}%`; }); await new Promise((r) => setTimeout(r, 30)); world = new World(canvas, files, s.quality, s.mode === "race"); }
   catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
-  const ride = buildRide(s, files), p = ride.player, rec = new Recorder(); ride.riders.forEach((r, i) => world.addRider(r, i ? TEAMS[i % TEAMS.length] : s.kit)); load.remove();
+  const ride = buildRide(s, files), p = ride.player, rec = new Recorder(!auto.has("auto")); ride.riders.forEach((r, i) => world.addRider(r, i ? TEAMS[i % TEAMS.length] : s.kit)); load.remove();
 
   const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, begun = sim > 0; const held = new Set<string>();
   const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };

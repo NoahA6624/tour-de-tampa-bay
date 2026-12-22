@@ -116,7 +116,7 @@ export function handGeometry(): THREE.BufferGeometry {
 
 /** Standing spectator, one blended mesh. uv.x = 2 tags arms so the shader can wave them; colours mark the clothes. */
 export function spectator(kind: number): THREE.BufferGeometry {
-  const f = kind === 1, hip = f ? 0.105 : 0.098, sh = f ? 0.165 : 0.195, belly = kind === 2 ? 0.06 : 0;
+  const f = kind === 1, hip = f ? 0.105 : 0.098, sh = f ? 0.165 : 0.195, belly = kind === 2 ? 0.018 : 0;
   const torso: Sdf[] = [cone([0, 0.93, -0.005], [0, 1.12, 0], f ? 0.112 : 0.106, f ? 0.088 : 0.1, 0.72), cone([0, 1.12, 0], [0, 1.33, -0.005], f ? 0.088 : 0.1, 0.108, 0.72), cone([-sh + 0.03, 1.40, -0.01], [sh - 0.03, 1.40, -0.01], 0.056, 0.056), egg([0, 1.10, 0.03 + belly], [0.11 + belly, 0.13, 0.09 + belly * 0.7])];
   if (f) torso.push(...[1, -1].map((x) => ball([x * 0.065, 1.285, 0.062], 0.062)));
   const head: Sdf[] = [egg([0, 1.665, -0.005], [0.076, 0.105, 0.094]), egg([0, 1.605, 0.028], [0.055, 0.065, 0.055]), ball([0, 1.618, 0.095], 0.012), cone([0, 1.42, -0.01], [0, 1.58, 0], 0.056, 0.05)];
@@ -124,10 +124,10 @@ export function spectator(kind: number): THREE.BufferGeometry {
   const legs = [1, -1].map((x) => [cone([x * hip * 0.9, 0.9, 0], [x * 0.1, 0.5, 0.012], 0.088, 0.056), cone([x * 0.1, 0.5, 0.0], [x * 0.105, 0.1, -0.015], 0.053, 0.034), egg([x * 0.1, 0.36, -0.016], [0.05, 0.12, 0.052]), egg([x * 0.112, 0.045, 0.045], [0.044, 0.045, 0.125])]), short = [1, -1].map((x) => cone([x * hip * 0.85, 0.9, 0], [x * 0.105, 0.55, 0.006], 0.105, 0.085));
   const arms = [1, -1].map((x) => [cone([x * sh, 1.395, -0.01], [x * (sh + 0.06), 1.12, -0.015], 0.05, 0.037), cone([x * (sh + 0.06), 1.12, -0.015], [x * (sh + 0.075), 0.87, 0.07], 0.036, 0.026), egg([x * (sh + 0.078), 0.80, 0.09], [0.022, 0.05, 0.036])]);
   const S: Sdf = (x, y, z) => { const i = x > 0 ? 0 : 1; let d = torso[0](x, y, z); for (let k = 1; k < torso.length; k++) d = smin(d, torso[k](x, y, z), 0.05); let h = head[0](x, y, z); for (let k = 1; k < head.length; k++) h = smin(h, head[k](x, y, z), 0.025); d = smin(d, h, 0.03); let l = 1; for (const q of legs[i]) l = smin(l, q(x, y, z), 0.03); d = smin(smin(d, short[i](x, y, z), 0.03), l, 0.02); let a = 1; for (const q of arms[i]) a = smin(a, q(x, y, z), 0.025); return smin(d, a, 0.03); };
-  const g = sculpt(S, [-0.36, -0.02, -0.2], [0.36, 1.82, 0.24], 0.034), p = g.attributes.position, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2), pants = new THREE.Color([0x2f3b52, 0x8a8f96, 0x5a4b3c][kind]), hair = new THREE.Color([0x1c5d6b, 0x4a2f1c, 0x7a7672][kind]), skin = new THREE.Color(0xc08a68);
+  const g = sculpt(S, [-0.36, -0.02, -0.2], [0.36, 1.82, 0.24], 0.027), p = g.attributes.position, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2), pants = new THREE.Color([0x2f3b52, 0x8a8f96, 0x5a4b3c][kind]), hair = new THREE.Color([0x1c5d6b, 0x4a2f1c, 0x7a7672][kind]), skin = new THREE.Color(0xc08a68), shades = new THREE.Color(0x15171a);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), s = x > 0 ? 0 : 1, a = Math.min(...arms[s].map((q) => q(x, y, z))) < Math.min(...torso.map((q) => q(x, y, z)), short[s](x, y, z)) - 0.004; uv[i * 2] = a ? 2 : 0;
-    const col = a ? (y > 1.2 ? null : skin) : y > 1.47 ? (y > 1.70 || (z < 0.02 && y > 1.60) || (z < -0.03 && y > 1.54) || (f && z < -0.03) || (kind === 0 && y > 1.695) ? hair : skin) : y > 0.96 ? null : y > 0.52 ? pants : y < 0.1 ? new THREE.Color(0xe2e2e0) : skin;
+    const col = a ? (y > 1.2 ? null : skin) : y > 1.47 ? (kind !== 1 && z > 0.055 && y > 1.648 && y < 1.688 ? shades : y > 1.70 || (z < 0.02 && y > 1.60) || (z < -0.03 && y > 1.54) || (f && z < -0.03) || (kind === 0 && y > 1.695) ? hair : skin) : y > 0.96 ? null : y > 0.52 ? pants : y < 0.1 ? new THREE.Color(0xe2e2e0) : skin;
     if (col) col.toArray(c, i * 3); else c.set([1, 1, 1], i * 3);
   }
   g.setAttribute("color", new THREE.BufferAttribute(c, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); return g;

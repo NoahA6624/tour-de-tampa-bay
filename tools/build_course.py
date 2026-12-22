@@ -40,10 +40,18 @@ def sample(grid, x, z, order=1):
 
 
 # ---------------------------------------------------------------- rasters
-nx, ny = cfg["aerialGrid"]
-aerial = np.vstack([np.hstack([np.array(Image.open(RAW / f"naip_{i}_{j}.tif")) for i in range(nx)])
-                    for j in reversed(range(ny))])
+COLOUR_ONLY = cfg.get("aerialSource") == "cache"
+if COLOUR_ONLY:                                            # about 2 m per pixel: enlarge so the tree filters keep their scale
+    photo = Image.open(RAW / "aerial.png").convert("RGB")
+    aerial = np.array(photo.resize((photo.width * 2, photo.height * 2), Image.BICUBIC))
+else:
+    nx, ny = cfg["aerialGrid"]
+    aerial = np.vstack([np.hstack([np.array(Image.open(RAW / f"naip_{i}_{j}.tif")) for i in range(nx)])
+                        for j in reversed(range(ny))])
 dem = np.array(Image.open(RAW / "dem.tif")).astype(np.float32)
+_bad = ~(np.abs(dem) < 60)                                # NaN, infinite or absurd: nothing here is above 60 m
+if _bad.any():
+    dem = dem[tuple(ndimage.distance_transform_edt(_bad, return_distances=False, return_indices=True))]
 elements = json.loads((RAW / "osm.json").read_text(encoding="utf8"))["elements"]
 dem_water = ndimage.binary_opening(dem < 0.12, iterations=2)
 
@@ -51,6 +59,9 @@ dem_water = ndimage.binary_opening(dem < 0.12, iterations=2)
 route = json.loads((RAW / "route.json").read_text(encoding="utf8"))
 route = route.get("route", route)
 P = np.column_stack(to_xz([p["x"] for p in route["track_points"]], [p["y"] for p in route["track_points"]]))
+_dist = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))]) / 1000
+for km0, km1 in cfg.get("cut", []):                        # planner artefacts nobody would race, in km along the original route
+    P, _dist = P[(_dist <= km0) | (_dist >= km1)], _dist[(_dist <= km0) | (_dist >= km1)]
 
 
 def despike(p):
@@ -111,7 +122,19 @@ def split_carriageways(p, shift):
         off[i] = max(0, shift - max(gap, 0)) / 2 if gap >= 0 else (shift - gap) / 2
     off = ndimage.gaussian_filter1d(off, 4, mode="wrap")
     print(f"shared road split into two carriageways: {mask.sum() * st / 1000:.1f} km")
-    return q + np.column_stack([-t[:, 1], t[:, 0]]) * off[:, None]
+    q = q + np.column_stack([-t[:, 1], t[:, 0]]) * off[:, None]
+    # Ease kinks where a turning loop joins its approach: nothing tighter than about 8 m on the centre line.
+    q, _ = resample(np.vstack([q, q[:1]]), 2.0)
+    for _ in range(400):
+        a, c = np.roll(q, 2, 0), np.roll(q, -2, 0)
+        turn = np.abs((q - a)[:, 0] * (c - q)[:, 1] - (q - a)[:, 1] * (c - q)[:, 0])
+        k = 2 * turn / np.maximum(np.hypot(*(q - a).T) * np.hypot(*(c - q).T) * np.hypot(*(c - a).T), 1e-6)
+        back = np.einsum("ij,ij->i", q - a, c - q) < 0
+        tight = ndimage.binary_dilation((k > 1 / 8) | back, iterations=4)
+        if not ((k > 1 / 8) | back).any():
+            break
+        q[tight] = (q * .5 + (np.roll(q, 1, 0) + np.roll(q, -1, 0)) * .25)[tight]
+    return q
 
 
 def resample(line, step):
@@ -206,7 +229,7 @@ np.round(ground * 100).astype("<i2").tofile(OUT / "terrain.bin")
 course["terrain"] = [GW, GH]
 
 # ---------------------------------------------------------------- aerial tiles and vegetation mask
-rgb = Image.fromarray(aerial[..., :3])
+rgb = photo.resize((3072, round(3072 * photo.height / photo.width)), Image.BICUBIC) if COLOUR_ONLY else Image.fromarray(aerial[..., :3])
 rgb = ImageEnhance.Color(ImageEnhance.Contrast(rgb).enhance(1.05)).enhance(1.25)
 TX, TZ = cfg.get("aerialOut", [2, 3])
 tw, th = rgb.width // TX, rgb.height // TZ
@@ -214,8 +237,15 @@ for j in range(TZ):
     for i_ in range(TX):
         rgb.crop((i_ * tw, j * th, (i_ + 1) * tw, (j + 1) * th)).save(OUT / f"aerial_{i_}_{j}.jpg", quality=80)
 course["aerial"] = [TX, TZ]
-r, g, bl, nir = [aerial[..., n].astype(np.float32) for n in range(4)]
-ndvi = (nir - r) / (nir + r + 1)
+r, g, bl = [aerial[..., n].astype(np.float32) for n in range(3)]
+if COLOUR_ONLY:
+    # No infrared: use greenness instead, scaled so .12 is again the edge of vegetation. Against real infrared on two
+    # tiles of this course, about 75 % of what it marks is vegetation and it finds 57-74 % of what there is.
+    ndvi = .12 + ((2 * g - r - bl) / (r + g + bl + 3) - .045) * 3
+    ndvi[(r + g + bl) / 3 > 175] = 0
+else:
+    nir = aerial[..., 3].astype(np.float32)
+    ndvi = (nir - r) / (nir + r + 1)
 veg = np.clip((ndimage.gaussian_filter(ndvi, 1) - .05) / .15, 0, 1)
 Image.fromarray((veg * 255).astype(np.uint8)).resize((1024, round(1024 * SIZE_Z / SIZE_X)), Image.BILINEAR).save(OUT / "veg.png")
 
@@ -311,7 +341,7 @@ for e in elements:
 # ---------------------------------------------------------------- trees from the near-infrared band
 lum = (r + g + bl) / 3
 rough = np.sqrt(np.maximum(ndimage.uniform_filter(lum ** 2, 7) - ndimage.uniform_filter(lum, 7) ** 2, 0))
-canopy = (ndvi > .12) & (lum < 105) & (rough > 9)          # tree crowns are dark and mottled, turf is smooth
+canopy = (ndvi > .12) & (lum < (120 if COLOUR_ONLY else 105)) & (rough > (6 if COLOUR_ONLY else 9))          # tree crowns are dark and mottled, turf is smooth
 canopy = ndimage.binary_opening(canopy[::2, ::2])
 canopy &= ~np.array(blocked)[:canopy.shape[0], :canopy.shape[1]]
 m = SIZE_X / canopy.shape[1]
@@ -346,7 +376,12 @@ avenue = np.array(avenue).reshape(-1, 4)
 if len(avenue):
     trees = trees[cKDTree(avenue[:, :2]).query(trees[:, :2])[0] > 4]
 trees = np.vstack([trees, avenue])
-np.round(trees * [10, 10, 10, 1]).astype("<i2").tofile(OUT / "trees.bin")
+# 16-bit positions: decimetres reach 3.2 km from the centre, so larger courses use a coarser unit.
+unit = .1 if max(SIZE_X, SIZE_Z) < 6500 else .25
+packed = np.round(trees * [1 / unit, 1 / unit, 10, 1])
+assert np.abs(packed).max() < 32767, "tree positions do not fit"
+packed.astype("<i2").tofile(OUT / "trees.bin")
+course["treeUnit"] = unit
 
 # ---------------------------------------------------------------- waterfront: moored boats and piers
 dw = np.array(Image.fromarray(dem_water).resize((AW, AH), Image.NEAREST))

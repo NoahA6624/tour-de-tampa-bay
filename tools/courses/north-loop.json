@@ -9,10 +9,6 @@
     -82.595,
     27.882
   ],
-  "aerialGrid": [
-    3,
-    9
-  ],
   "terrainCell": 9,
   "aerialOut": [
     3,
@@ -68,6 +64,13 @@
       6.7,
       1,
       26
+    ]
+  ],
+  "aerialSource": "cache",
+  "cut": [
+    [
+      27.19,
+      27.56
     ]
   ]
 }

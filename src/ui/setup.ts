@@ -10,7 +10,7 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
   return new Promise((go) => {
     const page = el("div", { className: "setup" }), draw = () => {
       page.replaceChildren();
-      const row = (label: string, input: HTMLElement) => el("label", { className: "row" }, label, input);
+      const row = (label: string, input: HTMLElement, wide = false) => el("label", { className: wide ? "row wide" : "row" }, label, input);
       const save = () => saveSettings(s);
       const num = (get: () => number, set: (v: number) => void, min: number, max: number, _step: number) => { const i = document.createElement("input"); i.type = "number"; i.min = `${min}`; i.max = `${max}`; i.step = "any"; i.value = `${+get().toFixed(1)}`; i.onchange = () => { const v = Number(i.value); if (i.value !== "" && Number.isFinite(v)) set(Math.min(max, Math.max(min, v))); i.value = `${+get().toFixed(1)}`; save(); }; return i; };
       const pick = <K extends keyof Settings>(k: K, opts: [Settings[K], string][], redraw = false) => { const x: HTMLSelectElement = document.createElement("select"); opts.forEach(([v, t], i) => x.append(el("option", { value: `${i}`, textContent: t, selected: v === s[k] }))); x.onchange = () => { s[k] = opts[+x.value][0]; save(); if (redraw) draw(); }; return x; };
@@ -23,15 +23,15 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
         row("Threshold power (W)", num(() => s.ftp, (v) => { s.ftp = v; }, 60, 550, 5)),
         row("Jersey", pick("kit", KITS.map((k) => [k.id, k.name]))));
       const kinds = { "all-round": "All-round", aero: "Aero", climbing: "Climbing", tt: "Time trial" };
-      const bike = el("section", {}, el("h2", { textContent: "Bike" }), row("Bike", pick("bike", BIKES.map((b) => [b.id, `${kinds[b.kind]}: ${b.brand} ${b.model}`]), true)),
+      const bike = el("section", {}, el("h2", { textContent: "Bike" }), row("Bike", pick("bike", BIKES.map((b) => [b.id, `${kinds[b.kind]}: ${b.brand} ${b.model}`]), true), true),
         tt ? row("TT position", pick("fit", [["amateur", "Typical amateur"], ["pro", "Wind-tunnel pro"]])) : row("Aero suit and TT helmet", tick("ttKit")),
         el("p", { className: "note", textContent: tt ? "Time-trial bikes get no draft, and corner a little slower." : "You sit up when it is easy or sheltered, and get low when you are working in the wind. With the aero suit you hold a full tuck, but get no draft." }));
       const dir: [number, string][] = [[0, "North"], [45, "North-east"], [60, "East-north-east"], [90, "East"], [135, "South-east"], [180, "South"], [225, "South-west"], [270, "West"], [315, "North-west"]];
-      const ride = el("section", {}, el("h2", { textContent: "Ride" }), row("Course", pick("course", courses.map((c) => [c.id, c.name]))),
-        row("Mode", pick("mode", [["free", "Free ride with a group"], ["race", "Time trial, alone"]], true)),
+      const ride = el("section", {}, el("h2", { textContent: "Ride" }), row("Course", pick("course", courses.map((c) => [c.id, c.name])), true),
+        row("Mode", pick("mode", [["free", "Free ride with a group"], ["race", "Time trial, alone"]], true), true),
         ...(s.mode === "race" ? [row("Laps", num(() => s.laps, (v) => { s.laps = Math.round(v); }, 1, 20, 1))] : [row("Riders with you", num(() => s.partners, (v) => { s.partners = Math.round(v); }, 0, 9, 1)), row("Their effort (W/kg)", num(() => s.partnerWkg, (v) => { s.partnerWkg = v; }, 1, 6, 0.1))]),
         row(`Wind (${imp ? "mph" : "km/h"})`, num(() => s.windMs * (imp ? 2.23694 : 3.6), (v) => { s.windMs = v / (imp ? 2.23694 : 3.6); }, 0, imp ? 30 : 50, 1)), row("Wind from", pick("windFrom", dir)),
-        row("Brake for corners", tick("cornerBraking")), row("Graphics", pick("quality", [["low", "Low"], ["medium", "Medium"], ["high", "High"]])));
+        row("Brake for corners", tick("cornerBraking")), row("Graphics", pick("quality", [["low", "Low (720p)"], ["medium", "Medium (900p)"], ["high", "High (Full HD)"]])));
       const dev = el("section", {}, el("h2", { textContent: "Sensors and trainer" }));
       if (!DeviceHub.supported) dev.append(el("p", { className: "note", textContent: "This browser has no Bluetooth. Open the app in Chrome or Edge to pair your KICKR and sensors. You can still ride with the keyboard." }));
       else {

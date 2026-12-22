@@ -7,6 +7,7 @@ interface Saved { start: number; ascent: number; laps: LapMark[]; rows: (number 
 /** One sample a second. A copy goes to browser storage every 20 s, so a crash or closed tab does not lose the ride. */
 export class Recorder {
   readonly samples: Sample[] = []; readonly start = Date.now(); private next = 0;
+  constructor(readonly backup = true) {}
   tick(ride: Ride, hr: number | null, cadence: number | null) {
     if (ride.time < this.next) return;
     const p = ride.player, [lat, lon] = ride.course.latLon(p.x, p.z);
@@ -14,7 +15,7 @@ export class Recorder {
     this.next = Math.floor(ride.time) + 1; if (this.samples.length % 20 === 0) this.keep(ride);
   }
   private laps(ride: Ride): LapMark[] { let t = 0; const out = ride.laps.map((l) => ({ start: t, end: (t += l) })); const end = this.samples.at(-1)?.t ?? 0; if (end - t >= 1) out.push({ start: t, end }); return out; }
-  private keep(ride: Ride) { try { localStorage.setItem(KEY, JSON.stringify({ start: this.start, ascent: ride.elevationGain, laps: this.laps(ride), rows: this.samples.map((s) => [s.t, +s.lat.toFixed(6), +s.lon.toFixed(6), +s.alt.toFixed(1), +s.dist.toFixed(1), +s.speed.toFixed(2), s.power, s.cadence, s.hr]) } satisfies Saved)); } catch (e) { console.warn("Backup copy not saved", e); } }
+  private keep(ride: Ride) { if (this.backup) try { localStorage.setItem(KEY, JSON.stringify({ start: this.start, ascent: ride.elevationGain, laps: this.laps(ride), rows: this.samples.map((s) => [s.t, +s.lat.toFixed(6), +s.lon.toFixed(6), +s.alt.toFixed(1), +s.dist.toFixed(1), +s.speed.toFixed(2), s.power, s.cadence, s.hr]) } satisfies Saved)); } catch (e) { console.warn("Backup copy not saved", e); } }
   save(ride: Ride) { download(encodeFit(this.samples, this.laps(ride), this.start, ride.elevationGain), this.start); Recorder.clear(); }
   get averagePower() { return this.samples.length ? this.samples.reduce((a, s) => a + s.power, 0) / this.samples.length : 0; }
   static clear() { localStorage.removeItem(KEY); }

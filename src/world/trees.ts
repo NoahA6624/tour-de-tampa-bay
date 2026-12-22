@@ -72,7 +72,7 @@ function palm(fronds: number, crown: number, droop: number, thick: number, seg: 
 export function buildTrees(raw: Int16Array, hts: Heights) {
   const map = atlas(), time = { value: 0 }, kinds: Spot[][] = [[], [], []];
   for (let i = 0; i < raw.length; i += 4) {
-    const x = raw[i] / 10, z = raw[i + 1] / 10, size = raw[i + 2] / 10, k = raw[i + 3], r = rng(i + 1), y = hts.at(x, z) - 0.05;
+    const x = raw[i] * hts.course.d.treeUnit, z = raw[i + 1] * hts.course.d.treeUnit, size = raw[i + 2] / 10, k = raw[i + 3], r = rng(i + 1), y = hts.at(x, z) - 0.05;
     const v = 0.8 + r() * 0.4, color = new THREE.Color(v * (0.92 + r() * 0.2), v, v * (0.85 + r() * 0.15));
     const h = k === 0 ? size * (0.95 + r() * 0.3) : k === 1 ? 6 + r() * 4 : 13 + r() * 6.5;
     kinds[k].push({ x, y, z, rot: r() * 6.28, sx: k === 0 ? size : h, sy: h, color, seed: r() });

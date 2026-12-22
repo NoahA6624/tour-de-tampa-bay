@@ -14,6 +14,7 @@ from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage"
 DEM = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+CACHE = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile"
 TILE_W = 1024  # heights are derived: the service widens the area unless pixels are square in degrees
 
 
@@ -42,6 +43,39 @@ def naip(b, w, h, depth=0):
     return np.vstack([np.hstack([a, b_]), np.hstack([c, d])])
 
 
+def cached_aerial(bbox, width=2560, zoom=16):
+    """Aerial photo from the pre-rendered USGS tiles: colour only, about 2 m per pixel, but quick and dependable."""
+    x0, y0, x1, y1 = bbox
+    n = 2 ** zoom
+    merc = lambda lat: (1 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2 * n
+    tx0, tx1 = (x0 + 180) / 360 * n, (x1 + 180) / 360 * n
+    ty0, ty1 = merc(y1), merc(y0)
+    xs, ys = range(int(tx0), int(tx1) + 1), range(int(ty0), int(ty1) + 1)
+
+    def one(p):
+        for attempt in range(3):
+            try:
+                return np.array(Image.open(io.BytesIO(get(f"{CACHE}/{zoom}/{p[1]}/{p[0]}", timeout=20))).convert("RGB"))
+            except Exception:
+                if attempt == 2:
+                    raise
+    with ThreadPoolExecutor(6) as ex:
+        tiles = list(ex.map(one, [(x, y) for y in ys for x in xs]))
+    k = len(xs)
+    big = np.vstack([np.hstack(tiles[i:i + k]) for i in range(0, len(tiles), k)])
+    height = round(width * (y1 - y0) / (x1 - x0))
+    # Rows of a web map are not evenly spaced in latitude: look each output row up.
+    row = (merc(y1 - (np.arange(height) + .5) / height * (y1 - y0)) - ys[0]) * 256 - .5
+    col = ((tx0 + (np.arange(width) + .5) / width * (tx1 - tx0)) - xs[0]) * 256 - .5
+    r0, c0 = np.clip(row.astype(int), 0, big.shape[0] - 2), np.clip(col.astype(int), 0, big.shape[1] - 2)
+    fr, fc = (row - r0)[:, None, None], (col - c0)[None, :, None]
+    g = lambda a, b: big[r0 + a][:, c0 + b].astype(np.float32)
+    out = (g(0, 0) * (1 - fr) + g(1, 0) * fr) * (1 - fc) + (g(0, 1) * (1 - fr) + g(1, 1) * fr) * fc
+    buf = io.BytesIO()
+    Image.fromarray(out.clip(0, 255).astype(np.uint8)).save(buf, "PNG")
+    return buf.getvalue()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("course")
@@ -67,8 +101,10 @@ def main():
     dem = urllib.parse.urlencode(dict(bbox=f"{x0},{y0},{x1},{y1}", bboxSR=4326, imageSR=4326, size=f"1024,{round(1024 * (y1 - y0) / (x1 - x0))}",
                                       format="tiff", pixelType="F32", interpolation="RSP_BilinearInterpolation", f="image"))
     job("dem.tif", lambda: get(f"{DEM}?{dem}", timeout=60))
-    nx, ny = cfg["aerialGrid"]
-    dx, dy = (x1 - x0) / nx, (y1 - y0) / ny
+    if cfg.get("aerialSource") == "cache":
+        job("aerial.png", lambda: cached_aerial(cfg["bbox"]))
+    nx, ny = cfg.get("aerialGrid", (0, 0)) if cfg.get("aerialSource") != "cache" else (1, 0)
+    dx, dy = (x1 - x0) / nx, (y1 - y0) / max(ny, 1)
     for j in range(ny):
         for i in range(nx):
             b = (x0 + i * dx, y0 + j * dy, x0 + (i + 1) * dx, y0 + (j + 1) * dy)

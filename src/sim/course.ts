@@ -6,6 +6,8 @@ export interface CourseData {
   origin: { lon: number; lat: number; mx: number; my: number }; size: [number, number];
   segments: Segment[]; x: number[]; z: number[]; y: number[]; line: number[]; curv: number[];
   terrain: [number, number]; aerial: [number, number];
+  /** Metres per unit of the tree positions. */
+  treeUnit: number;
   /** First and last station of every bridge. */
   bridges?: [number, number][];
 }
