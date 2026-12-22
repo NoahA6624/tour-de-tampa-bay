@@ -395,6 +395,8 @@ course["treeUnit"] = unit
 dw = np.array(Image.fromarray(dem_water).resize((AW, AH), Image.NEAREST))
 lab, cnt = ndimage.label(ndimage.binary_closing(dw & (lum > 135)))
 boats, m1 = [], SIZE_X / AW
+# Pale sand, sea walls and docks along the shore look like hulls from above: keep only boats that float clear of land.
+afloat = ndimage.distance_transform_edt(ground < -.4) * SIZE_X / (GW - 1)
 for k_, sl in enumerate(ndimage.find_objects(lab), 1):
     if max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) > 60:
         continue
@@ -407,10 +409,12 @@ for k_, sl in enumerate(ndimage.find_objects(lab), 1):
     if length < 5 or length / max(beam, .5) < 1.7:
         continue
     bx, bz = x.mean() - SIZE_X / 2, z.mean() - SIZE_Z / 2
-    if tree_c.query([bx, bz])[0] < 900:
+    length = min(length, 18)
+    if length / 2 + 14 < tree_c.query([bx, bz])[0] < 900 and sample(afloat, [bx], [bz])[0] > beam / 2 + 1 \
+            and sample(ground, [bx], [bz])[0] < -.1:
         boats.append([round(bx, 1), round(bz, 1), round(min(length, 18), 1), round(math.atan2(v_[1, 1], v_[0, 1]), 2)])
 piers = [np.round(geom(e), 1).ravel().tolist() for e in elements
-         if e["type"] == "way" and e.get("tags", {}).get("man_made") == "pier" and tree_c.query(geom(e))[0].min() < 700
+         if e["type"] == "way" and e.get("tags", {}).get("man_made") == "pier" and hw + 3 < tree_c.query(geom(e))[0].min() < 700
          and np.hypot(*(geom(e)[0] - geom(e)[-1])) > 2]
 (OUT / "water.json").write_text(json.dumps(dict(boats=boats, piers=piers), separators=(",", ":")), encoding="utf8")
 print(f"boats {len(boats)}, piers {len(piers)}")

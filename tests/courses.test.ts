@@ -18,10 +18,13 @@ describe.each(ids)("course %s", (id) => {
     return m;
   };
 
-  it("has no tree or building in the road", () => {
+  it("has no tree, building, boat or pier in the road, and no boat on land", () => {
     const t = i16("trees.bin"), bad: string[] = [];
     for (let i = 0; i < t.length; i += 4) { const g = gap(t[i] * d.treeUnit, t[i + 1] * d.treeUnit); if (g < hw + 1.8) bad.push(`tree ${g.toFixed(1)} m`); }
     for (const b of json("buildings.json") as { p: number[] }[]) for (let i = 0; i < b.p.length; i += 2) if (gap(b.p[i], b.p[i + 1]) < hw) bad.push("building");
+    const w = json("water.json") as { boats: number[][]; piers: number[][] };
+    for (const [x, z, len] of w.boats) { if (gap(x, z) < len / 2 + hw + 3) bad.push("boat"); if (hts.at(x, z) > 0) bad.push("boat on land"); }
+    for (const p of w.piers) for (let i = 0; i < p.length; i += 2) if (gap(p[i], p[i + 1]) < hw + 2) bad.push("pier");
     expect(bad).toEqual([]);
   });
   it("keeps the ground below the road and within sane heights", () => {
