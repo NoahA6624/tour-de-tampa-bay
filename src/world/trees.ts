@@ -8,9 +8,9 @@ function atlas(): THREE.CanvasTexture {
   const S = 512, c = document.createElement("canvas"); c.width = S * 3; c.height = S;
   const g = c.getContext("2d")!, r = rng(21);
   const leaf = (x: number, y: number, a: number, l: number, w: number, col: string) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = col; g.beginPath(); g.ellipse(l / 2, 0, l / 2, w / 2, 0, 0, 7); g.fill(); g.restore(); };
-  for (let i = 0; i < 620; i++) {
-    const a = r() * 7, d = Math.pow(r(), 0.6) * S * 0.43, t = i / 620, v = 38 + t * 62 + r() * 26;
-    leaf(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, r() * 7, 26 + r() * 20, 9 + r() * 7, `rgb(${v * 0.72 | 0},${v * 1.02 | 0},${v * 0.36 | 0})`);
+  for (let i = 0; i < 2300; i++) {
+    const a = r() * 7, d = Math.pow(r(), 0.6) * S * 0.43, t = i / 2300, v = 34 + t * 60 + r() * 34;
+    leaf(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, r() * 7, 12 + r() * 11, 5 + r() * 4.5, `rgb(${v * 0.72 | 0},${v * 1.02 | 0},${v * 0.36 | 0})`);
   }
   g.lineCap = "round";
   for (let i = 0; i < 74; i++) for (const s of [-1, 1]) {

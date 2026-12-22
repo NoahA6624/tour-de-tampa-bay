@@ -49,7 +49,7 @@ export class World {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.post, powerPreference: "high-performance", stencil: false }));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
-    const sky = buildSky(r), s = this.scene; s.background = sky.background; s.environment = sky.environment; s.environmentIntensity = 0.62; s.fog = new THREE.FogExp2(HAZE, 0.00022);
+    const sky = buildSky(r), s = this.scene; s.add(sky.background); s.environment = sky.environment; s.environmentIntensity = 0.62; s.fog = new THREE.FogExp2(HAZE, 0.00022);
     const { course } = files, hts = new Heights(files.terrain, course), noise = noiseTexture(), gaps = mouths(course, files.roads), water = buildWater(), k = this.q.view;
     const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water);
     s.add(buildTerrain(course, hts, files.aerial, files.veg, noise), water.mesh, buildRoads(course, files.roads, gaps, noise), buildBuildings(files.buildings, course, noise), trees.group, fur.group);

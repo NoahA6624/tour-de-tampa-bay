@@ -121,13 +121,13 @@ export class Cyclist {
       this.limbs["shin" + s] = add(once("shin", () => limbGeo([0.045, 0.053, 0.058, 0.055, 0.044, 0.035, 0.03])), skin);
       this.limbs["sock" + s] = add(once("sock", () => limbGeo([0.0385, 0.034, 0.034])), sock);
       this.limbs["shoe" + s] = add(once("shoe", () => { const g = new THREE.SphereGeometry(1, 14, 8); g.scale(0.043, 0.037, 0.135); return g; }), shoe);
-      this.limbs["upper" + s] = add(once("upper", () => limbGeo([0.05, 0.056, 0.05, 0.044, 0.038])), sleeve);
+      this.limbs["upper" + s] = add(once("upper", () => limbGeo([0.047, 0.05, 0.045, 0.04, 0.035])), sleeve);
       this.limbs["fore" + s] = add(once("fore", () => limbGeo([0.036, 0.04, 0.036, 0.029, 0.024])), long ? sleeve : skin);
       this.limbs["hand" + s] = add(once("hand", () => { const g = new THREE.SphereGeometry(1, 10, 8); g.scale(0.034, 0.03, 0.05); return g; }), cloth("#1c1e21"));
-      this.limbs["shoulder" + s] = add(once("shoulder", () => new THREE.SphereGeometry(0.066, 12, 10)), sleeve);
+      this.limbs["shoulder" + s] = add(once("shoulder", () => new THREE.SphereGeometry(0.056, 12, 10)), sleeve);
     }
     for (const [n, m] of Object.entries(this.limbs)) if (/thigh|upper|shoulder/.test(n)) m.userData.w = w;
-    this.torso = add(once("torso", () => { const g = limbGeo([0.1, 0.135, 0.13, 0.136, 0.152, 0.158, 0.135, 0.085, 0.05], 20); g.scale(1.12, 1, 0.8); return g; }), jersey); this.torso.userData.w = w;
+    this.torso = add(once("torso", () => { const g = limbGeo([0.1, 0.135, 0.13, 0.136, 0.152, 0.163, 0.155, 0.11, 0.05], 20); g.scale(1.12, 1, 0.8); return g; }), jersey); this.torso.userData.w = w;
     this.hips = add(once("hips", () => { const g = new THREE.SphereGeometry(1, 16, 12); g.scale(0.155, 0.115, 0.135); return g; }), shorts); this.hips.scale.x = w;
     // head
     const face = add(once("face", () => { const g = new THREE.SphereGeometry(0.095, 16, 12); g.scale(0.84, 1.15, 1); return g; }), skin, this.head); void face;
@@ -188,7 +188,7 @@ export class Cyclist {
       const kd = knee.clone().sub(H).normalize(); this.limb("knee" + n, knee.clone().addScaledVector(kd, -0.075), knee.clone().addScaledVector(kd, 0.05));
       this.limb("sock" + n, ankle.clone().lerp(knee, 0.32), ankle.clone().add(V(0, -0.02, 0.01)));
       const shoe = this.limbs["shoe" + n]; shoe.position.copy(pedal).add(V(0, 0.045, -0.02)); shoe.rotation.x = tip * 0.9;
-      const S = sh.clone().add(V(x * 0.165, -0.012, 0));
+      const S = sh.clone().add(V(x * 0.155, -0.02, 0));
       // Hoods upright, hoods with flat forearms when low, extensions on a TT bike.
       const hand = tt ? V(x * 0.045, 1.02, 0.72) : V(x * 0.2, 0.95, 0.60);
       const elbow = this.joint(S, hand, 0.29 * k, tt ? 0.31 : 0.3, tt ? V(x * -0.35, -1, 0.1) : V(x * (0.35 + 0.2 * low), -1, -0.25));

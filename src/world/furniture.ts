@@ -6,7 +6,7 @@ import { at, Scatter, Shape, type Spot } from "./instances";
 import { SPONSORS } from "./sponsors";
 
 const ROWS = SPONSORS.length, INK = "#062b33";
-export const HEAD = "900 italic 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
+export const HEAD = "italic 900 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
 
 function fit(g: CanvasRenderingContext2D, text: string, font: string, max: number, px: number) {
   const f = (s: number) => { const m = /^(italic )?(\d+) (.*)$/.exec(font)!; return `${m[1] ?? ""}${m[2]} ${s}px ${m[3]}`; };
@@ -46,16 +46,18 @@ const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardM
 function person(detail: boolean): THREE.BufferGeometry {
   // White parts take the shirt colour from the instance; everything else is baked darker or skin.
   const s = new Shape(), sg = detail ? 8 : 5, cyl = (a: number, b: number, h: number) => new THREE.CylinderGeometry(a, b, h, sg, 1);
+  // Arms are tagged through their texture coordinates so the shader can swing them from the shoulder.
+  const arm = (a: number, b: number, h: number) => { const q = cyl(a, b, h), u = q.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, 2); return q; };
   s.add(cyl(0.17, 0.2, 0.56), 0xffffff, at(0, 1.15, 0, 0, 0, 0, 1.15, 1, 0.72));
   s.add(cyl(0.2, 0.15, 0.32), 0x2b3140, at(0, 0.76, 0, 0, 0, 0, 1, 1, 0.8));
-  s.add(new THREE.SphereGeometry(0.115, sg, detail ? 8 : 4), 0x9a6a4c, at(0, 1.61, 0, 0, 0, 0, 1, 1.15, 1));
+  s.add(new THREE.SphereGeometry(0.115, sg, detail ? 8 : 4), 0xc08a68, at(0, 1.61, 0, 0, 0, 0, 1, 1.15, 1));
   if (detail) {
     s.add(new THREE.SphereGeometry(0.122, 8, 5, 0, 7, 0, 1.6), 0x2a1d15, at(0, 1.64, -0.01));
     for (const k of [-1, 1]) {
-      s.add(cyl(0.065, 0.05, 0.66), 0x9a6a4c, at(k * 0.09, 0.33, 0)); s.add(new THREE.BoxGeometry(0.09, 0.07, 0.24), 0xd8d8d8, at(k * 0.09, 0.035, 0.05));
-      s.add(cyl(0.045, 0.04, 0.3), 0xffffff, at(k * 0.29, 1.3, 0.05, 0.3, 0, k * 0.7)); s.add(cyl(0.036, 0.03, 0.3), 0x9a6a4c, at(k * 0.4, 1.48, 0.12, 0.2, 0, -k * 0.15));
+      s.add(cyl(0.065, 0.05, 0.66), 0xc08a68, at(k * 0.09, 0.33, 0)); s.add(new THREE.BoxGeometry(0.09, 0.07, 0.24), 0xd8d8d8, at(k * 0.09, 0.035, 0.05));
+      s.add(arm(0.058, 0.044, 0.32), 0xffffff, at(k * 0.215, 1.28, 0.02, -0.2, 0, k * 0.15)); s.add(arm(0.04, 0.032, 0.3), 0xc08a68, at(k * 0.24, 1.0, 0.11, -0.5, 0, 0)); s.add(arm(0.036, 0.03, 0.09), 0xc08a68, at(k * 0.24, 0.84, 0.2, -0.5, 0, 0));
     }
-  } else for (const k of [-1, 1]) s.add(cyl(0.06, 0.05, 0.66), 0x7a5a45, at(k * 0.09, 0.33, 0));
+  } else for (const k of [-1, 1]) s.add(cyl(0.06, 0.05, 0.66), 0xb08060, at(k * 0.09, 0.33, 0));
   return s.build();
 }
 
@@ -93,8 +95,8 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
     s.uniforms.uTime = time;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;")
       // Only shirts take the instance colour (white parts); keen fans bounce and wave.
-      .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .45 + 1.15*fract(aInst.x*7.3);")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (position.y > 1.18 && abs(position.x) > .2) transformed.y += keen*(.18+.14*sin(ph*1.7+position.x*3.)); transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
+      .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .32 + .95*fract(aInst.x*7.3);")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (uv.x > 1.5) { float up = keen*step(.62, aInst.x); float yy = position.y - 1.42, zz = position.z; float a = up*(2.5+.35*sin(ph*1.7+sign(position.x))); transformed.y = mix(transformed.y, transformed.y - yy + yy*cos(a) + zz*sin(a), up); transformed.z = mix(zz, zz*cos(a) - yy*sin(a), up); } transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
   };
   const crowd = new Scatter(fans, person(true), person(false), fanMat, 38, 260, { shadow: true, maxNear: 420, maxFar: 1100 });
 
@@ -130,9 +132,9 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   const lamp = new Shape(); lamp.add(new THREE.CylinderGeometry(0.055, 0.1, 6.4, 8), 0x20262a, at(0, 3.2, 0)).add(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 8), 0x20262a, at(0, 0.25, 0)).add(new THREE.SphereGeometry(0.22, 10, 8), 0xf4efe0, at(0, 6.6, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 5.65, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 3.75, 0));
   const poles: Spot[] = []; for (let s = 20; s < d.length; s += 34) for (const side of [-1, 1]) { const i = Math.floor(s / d.step) % n; if (gaps[side > 0 ? 1 : 0][i]) continue; const p = course.pose(s), u = side * (hw + 2.0); poles.push({ x: p.x - p.tz * u, y: p.y + 0.05, z: p.z + p.tx * u, rot: Math.atan2(-p.tz, p.tx) + Math.PI / 2 + (side > 0 ? 0 : Math.PI), sx: 1, sy: 1, seed: r(), frame: poles.length % 3 }); }
   const flag = sign(3 * 160, 384, (c, w, h) => { [["#0a7f8c", "#ffffff"], ["#f4c430", INK], ["#ef6f51", "#ffffff"]].forEach(([b, f], i) => { c.save(); c.beginPath(); c.rect(i * 160, 0, 160, h); c.clip(); c.fillStyle = b; c.fillRect(i * 160, 0, 160, h); c.translate(i * 160 + 80, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = f; fit(c, "TOUR OF", HEAD, 330, 62); c.fillText("TOUR OF", 0, -36); fit(c, "TAMPA BAY", HEAD, 340, 66); c.fillText("TAMPA BAY", 0, 30); c.restore(); }); void w; });
-  const flagMat = std({ map: flag, roughness: 0.8, side: THREE.DoubleSide });
-  flagMat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aInst.y)/3.;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.z += sin(uTime*3.+position.y*2.5+aInst.x*20.)*.06*uv.x;"); };
-  const lamps = [new Scatter(poles, lamp.build(), null, std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(poles, new THREE.PlaneGeometry(0.78, 1.85, 3, 6).translate(0.46, 4.7, 0), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
+  const flagMat = std({ map: flag, roughness: 0.8 });
+  flagMat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aInst.y)/3.;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.z += sin(uTime*3.+position.y*2.5+aInst.x*20.)*.06*position.x;"); };
+  const lamps = [new Scatter(poles, lamp.build(), null, std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(poles, new Shape().add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0)).add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0, 0, Math.PI)).build(), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
 
   // ---- marina
   const boat = new Shape(), hull = new THREE.CylinderGeometry(0.5, 0.36, 0.17, 12, 1).scale(1, 1, 0.32); boat.add(hull, 0xf5f5f2, at(0, 0.05, 0)).add(new THREE.BoxGeometry(0.34, 0.09, 0.17), 0xe9e9e4, at(-0.05, 0.17, 0)).add(new THREE.BoxGeometry(0.3, 0.035, 0.175), 0x26323a, at(-0.05, 0.185, 0)).add(new THREE.CylinderGeometry(0.006, 0.008, 1.25, 5), 0xd9dcdd, at(0.06, 0.75, 0)).add(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), 0x2c4a7a, at(-0.14, 0.3, 0, 0, 0, Math.PI / 2));

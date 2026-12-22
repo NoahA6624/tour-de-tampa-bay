@@ -130,6 +130,17 @@ export class Ride {
     const rate = Math.min(2.2, 0.25 * r.v);
     const d = r.lateralGoal - r.lateral;
     r.lateral += Math.sign(d) * Math.min(Math.abs(d) * Math.min(1, dt * 1.8), rate * dt);
+    if (r !== this.player || !this.steer) this.keepApart(r, dt);
+  }
+
+  /** Riders are about 45 cm wide: ease apart when overlapping side by side. The player's own steering always wins. */
+  private keepApart(r: RiderState, dt: number) {
+    const max = this.course.d.roadHalfWidth - 0.7;
+    for (const o of this.riders) {
+      if (o === r || Math.abs(o.s - r.s) > 1.75) continue;
+      const d = r.lateral - o.lateral, need = 0.62 - Math.abs(d);
+      if (need > 0) r.lateral = Math.max(-max, Math.min(max, r.lateral + (d || r.id - o.id > 0 ? Math.sign(d || r.id - o.id) : -1) * Math.min(need, 1.6 * dt)));
+    }
   }
 
   /** Where the wake of a rider `gap` metres ahead has drifted to, limited to a sensible echelon step. */

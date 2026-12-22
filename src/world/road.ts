@@ -22,9 +22,9 @@ const asphalt = /* glsl */ `
   vec4 a1 = texture2D(noiseMap, vWorld.xz*1.7), a2 = texture2D(noiseMap, vWorld.xz*.19), a3 = texture2D(noiseMap, vWorld.xz*.021);
   float grain = a1.g*.55 + texture2D(noiseMap, vWorld.xz*5.3).g*.45;
   float tone = .80 + .24*a3.r + .12*a2.b;
-  diffuseColor.rgb *= tone * (.70 + .58*grain);
-  float crack = smoothstep(.017,.0,abs(a2.r-.5+.05*(a1.b-.5))) * smoothstep(.45,.7,a3.b);
-  diffuseColor.rgb *= 1. - .55*crack;
+  diffuseColor.rgb *= tone * (.74 + .5*grain);
+  float crack = smoothstep(.007,.0,abs(a2.r-.5+.05*(a1.b-.5))) * smoothstep(.45,.7,a3.b);
+  diffuseColor.rgb *= 1. - .35*crack;
 `;
 /** Painted lines are drawn in the shader, so they stay sharp up close and never flicker against the tarmac. */
 const lines = /* glsl */ `
@@ -60,7 +60,7 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
   const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth;
   const poses = Array.from({ length: n + 1 }, (_, i) => course.pose(i * d.step));
   const CH = 100;                                         // stations per chunk (200 m)
-  const top = roadMaterial(noise, 0x85817b, { hw, len: d.length });
+  const top = roadMaterial(noise, 0xa3a19c, { hw, len: d.length });
   const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   for (let c = 0; c < n; c += CH) {
     const e = Math.min(n, c + CH), pos: number[] = [], rd: number[] = [], idx: number[] = [];
@@ -89,7 +89,7 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
     if (ki.length) { const k = new THREE.Mesh(geometry(kp, kr, ki, kc), kerb); k.receiveShadow = true; g.add(k); }
   }
   // Side streets, grouped into 300 m tiles.
-  const side = roadMaterial(noise, 0x7d7974, null), tiles = new Map<string, { p: number[]; r: number[]; i: number[] }>();
+  const side = roadMaterial(noise, 0x9a9791, null), tiles = new Map<string, { p: number[]; r: number[]; i: number[] }>();
   for (const r of roads) {
     const key = `${Math.floor(r.p[0] / 300)},${Math.floor(r.p[1] / 300)}`, t = tiles.get(key) ?? tiles.set(key, { p: [], r: [], i: [] }).get(key)!;
     const m = r.p.length / 3, lift = 0.05 + (r.w > 9 ? 0.012 : 0);

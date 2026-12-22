@@ -6,8 +6,11 @@ export const HAZE = new THREE.Color(0.62, 0.74, 0.86);
 
 const frag = /* glsl */ `
 varying vec2 vUv; uniform vec3 sun; uniform vec3 haze; uniform float disc;
-float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+// Gradient noise on an integer hash: smooth in every direction, with no visible grid.
+vec2 h(ivec2 q){ uvec2 u=uvec2(q+40000); uint x=u.x*1597334677u^u.y*3812015801u; x=(x^(x>>15))*2246822519u; x^=x>>13; float a=float(x&65535u)*9.5873799e-5; return vec2(cos(a),sin(a)); }
+float n(vec2 p){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p),w=f*f*f*(f*(f*6.-15.)+10.);
+  float a=dot(h(i),f),b=dot(h(i+ivec2(1,0)),f-vec2(1,0)),c=dot(h(i+ivec2(0,1)),f-vec2(0,1)),d=dot(h(i+ivec2(1,1)),f-1.);
+  return .5+.8*mix(mix(a,b,w.x),mix(c,d,w.x),w.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<7;i++){ s+=a*n(p); p=mat2(1.6,1.2,-1.2,1.6)*p+7.1; a*=.5; } return s; }
 void main(){
   float th=(vUv.x-.5)*6.2831853, ph=(vUv.y-.5)*3.14159265;
@@ -18,10 +21,10 @@ void main(){
   if(d.y>.012){
     // Fair-weather cumulus: a flat deck seen in perspective, lit from the sun side.
     vec2 p=d.xz/(d.y+.09)*1.15+vec2(3.7,1.2);
-    float base=fbm(p*.9), cover=smoothstep(.50,.72,base+.10*fbm(p*3.1));
+    float base=fbm(p*.9), cover=smoothstep(.55,.70,base+.10*(fbm(p*3.1)-.2));
     float lit=clamp((base-fbm((p-sun.xz*.12)*.9))*3.2+.62,0.,1.);
     vec3 cloud=mix(vec3(.56,.62,.71),vec3(1.22,1.18,1.12),lit);
-    float wisp=smoothstep(.5,.95,fbm(p*vec2(.35,1.5)+9.))*.28;
+    float wisp=smoothstep(.52,.8,fbm(p*vec2(.35,1.1)+9.))*.22;
     float fade=smoothstep(.012,.16,d.y);
     c=mix(c,vec3(1.02,1.03,1.05),wisp*fade);
     c=mix(c,cloud,cover*fade*.94);
@@ -31,8 +34,16 @@ void main(){
   gl_FragColor=vec4(c,1.);
 }`;
 
+/** Direct lookup on a big sphere: converting the panorama to a cube map leaves visible seams in the clouds. */
+function dome(map: THREE.Texture): THREE.Mesh {
+  const m = new THREE.ShaderMaterial({ uniforms: { map: { value: map } }, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: "varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position,1.); gl_Position.z=gl_Position.w*.99999; }",
+    fragmentShader: "varying vec3 d; uniform sampler2D map;\nvoid main(){ vec3 n=normalize(d); gl_FragColor=vec4(textureLod(map, vec2(atan(n.z,n.x)*.15915494+.5, asin(clamp(n.y,-1.,1.))*.31830989+.5), 0.).rgb,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}" });
+  const o = new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), m); o.frustumCulled = false; o.renderOrder = 10; return o;
+}
+
 /** The sky is drawn once into a texture, so clouds cost nothing per frame. */
-export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Texture; environment: THREE.Texture } {
+export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Mesh; environment: THREE.Texture } {
   const mat = new THREE.ShaderMaterial({ uniforms: { sun: { value: SUN }, haze: { value: HAZE }, disc: { value: 1 } }, vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }", fragmentShader: frag, depthTest: false, depthWrite: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), scene = new THREE.Scene(), cam = new THREE.Camera();
   quad.frustumCulled = false; scene.add(quad);
@@ -43,7 +54,7 @@ export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Tex
     const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(old);
     return rt;
   };
-  const background = draw(4096, 1).texture, small = draw(1024, 0), pm = new THREE.PMREMGenerator(renderer);
+  const background = dome(draw(4096, 1).texture), small = draw(1024, 0), pm = new THREE.PMREMGenerator(renderer);
   const environment = pm.fromEquirectangular(small.texture).texture;
   small.dispose(); pm.dispose(); mat.dispose();
   return { background, environment };
