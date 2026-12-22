@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { bodyGeometry, handGeometry, headGeometry, roadHelmet, shoeGeometry, spectator, ttHelmet } from "../src/world/human";
+import { roadHelmet, shoeGeometry, spectator, ttHelmet } from "../src/world/human";
 
 describe("sculpted meshes", () => {
-  for (const [name, f] of Object.entries({ body: bodyGeometry, head: () => headGeometry(), road: roadHelmet, tt: ttHelmet, shoe: shoeGeometry, hand: handGeometry, fan: () => spectator(0) })) it(`${name} is closed, finite and outward facing`, () => {
+  for (const [name, f] of Object.entries({ road: roadHelmet, tt: ttHelmet, shoe: shoeGeometry, fan: () => spectator(0) })) it(`${name} is closed, finite and outward facing`, () => {
     const t = performance.now(), g = f(), p = g.attributes.position, n = g.attributes.normal, ix = g.index!; console.log(name, p.count, "verts", Math.round(performance.now() - t), "ms");
     expect([...(p.array as Float32Array)].every(Number.isFinite)).toBe(true);
     const edges = new Map<string, number>(); let agree = 0;

@@ -11,6 +11,10 @@ export interface RiderState extends RiderSpec {
   cda: number; baseCda: number;
   /** 0 = sitting up, 1 = low racing position. */
   tuck: number;
+  /** Speed this rider will not exceed right now, to keep off the wheel ahead. */
+  cap?: number;
+  /** 0 = fresh, 1 = finished. Only affects how the rider looks. */
+  fatigue?: number;
   /** Cornering grip this rider uses, in g. */
   grip: number;
   /** Total distance since the start, metres. */
@@ -22,7 +26,7 @@ export interface RiderState extends RiderSpec {
 export interface RideOptions {
   cornerBraking: boolean;
   /** Race mode hides sprint and KOM points that do not belong in this stage. */
-  mode: "free" | "race";
+  mode: "free" | "race" | "road";
 }
 export interface SegmentResult { segment: Segment; seconds: number; lap: number }
 
@@ -50,6 +54,9 @@ export class Ride {
   readonly results: SegmentResult[] = [];
   /** Player's manual steering, -1 to 1. */
   steer = 0;
+  /** Runs the other riders in a mass-start race. */
+  driver: { drive(dt: number): void; after(before: Float64Array, dt: number): void } | null = null;
+  private before = new Float64Array(0);
   private partners: Partner[] = [];
   private order: number[] = [];
   private pull = 0;
@@ -84,12 +91,14 @@ export class Ride {
   segmentRunning(i: number) { const t = this.segStart.get(i); return t === undefined ? null : this.time - t; }
 
   step(dt: number) {
-    this.drivePartners(dt);
+    if (this.driver) { this.driver.drive(dt); if (this.before.length !== this.riders.length) this.before = new Float64Array(this.riders.length); this.riders.forEach((r, i) => { this.before[i] = r.s; }); }
+    else this.drivePartners(dt);
     const before = this.player.s, y0 = this.player.pose.y;
     for (const r of this.riders) this.advance(r, dt);
     this.place();
     this.time += dt;
     this.elevationGain += Math.max(0, this.player.pose.y - y0);
+    this.driver?.after(this.before, dt);
     this.checkLines(before, this.player.s, dt);
   }
 
@@ -108,8 +117,8 @@ export class Ride {
     }
     // Away from the racing line the available radius is tighter, so the corner has to be taken slower.
     const offLine = 1 - Math.min(0.15, 0.03 * Math.max(0, Math.abs(r.lateral - p.line) - 0.8));
-    const limit = this.opt.cornerBraking ? this.course.limit(r.s, r.grip) * offLine : Infinity;
-    r.braking = r.v > limit + 0.15;
+    const corner = this.opt.cornerBraking ? this.course.limit(r.s, r.grip) * offLine : Infinity, limit = Math.min(corner, r.cap ?? Infinity);
+    r.braking = r.v > corner + 0.15;
     r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit, curv: p.curv }, dt);
     r.s += r.v * dt * this.course.gain(r.s, r.lateral);
     r.grade = p.grade;
@@ -183,7 +192,8 @@ export class Ride {
     });
   }
 
-  private place() {
+  /** Work out where everybody is on the map. */
+  place() {
     for (const r of this.riders) {
       this.course.pose(r.s, r.pose);
       r.x = r.pose.x - r.pose.tz * r.lateral;

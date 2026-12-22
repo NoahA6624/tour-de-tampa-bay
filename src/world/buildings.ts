@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Course } from "../sim/course";
 import { rng } from "../sim/profiles";
+import { bounds, type Piece } from "./stream";
 
 export interface Building { h: number; y: number; s: "house" | "mid" | "tower" | "garage"; p: number[]; n?: string }
 
@@ -98,13 +99,15 @@ function walls(b: Batch, p: THREE.Vector2[], y0: number, y1: number, c: THREE.Co
   }
 }
 
-export function buildBuildings(list: Building[], course: Course, noise: THREE.Texture): THREE.Group {
-  const g = new THREE.Group(), mat = buildingMaterial(noise), tiles = new Map<string, Batch>(), white = new THREE.Color(0xf1efe8), rail = new THREE.Color(0xdfe3e4);
+/** Detailed buildings in 250 m tiles, plus plain blocks for anything tall, which stand in while a tile is too far away to load. */
+export function buildBuildings(list: Building[], course: Course, noise: THREE.Texture): { skyline: THREE.Group; pieces: Piece[] } {
+  const g = new THREE.Group(), pieces: Piece[] = [], mat = buildingMaterial(noise), tiles = new Map<string, [Building, number][]>(), white = new THREE.Color(0xf1efe8), rail = new THREE.Color(0xdfe3e4);
   const near = (x: number, z: number) => { let m = 1e9; for (let i = 0; i < course.n; i += 10) m = Math.min(m, Math.hypot(course.d.x[i] - x, course.d.z[i] - z)); return m; };
-  list.forEach((bd, id) => {
-    const r = rng(id * 7 + 3), pts: THREE.Vector2[] = []; for (let i = 0; i < bd.p.length; i += 2) pts.push(new THREE.Vector2(bd.p[i], bd.p[i + 1]));
-    const key = `${Math.floor(pts[0].x / 400)},${Math.floor(pts[0].y / 400)}`, b = tiles.get(key) ?? tiles.set(key, new Batch()).get(key)!;
-    const pal = WALLS[bd.s], mark = bd.n && LANDMARK.find(([re]) => re.test(bd.n!)), c = new THREE.Color(mark ? mark[1] : pal[Math.floor(r() * pal.length)]), seed = r(), st = STYLE[bd.s], y0 = bd.y;
+  const outline = (bd: Building) => { const pts: THREE.Vector2[] = []; for (let i = 0; i < bd.p.length; i += 2) pts.push(new THREE.Vector2(bd.p[i], bd.p[i + 1])); return pts; };
+  const paint = (bd: Building, r: () => number) => { const pal = WALLS[bd.s], mark = bd.n && LANDMARK.find(([re]) => re.test(bd.n!)); return { mark, c: new THREE.Color(mark ? mark[1] : pal[Math.floor(r() * pal.length)]), seed: r() }; };
+  list.forEach((bd, id) => { const key = `${Math.floor(bd.p[0] / 250)},${Math.floor(bd.p[1] / 250)}`; (tiles.get(key) ?? tiles.set(key, []).get(key)!).push([bd, id]); });
+  const detail = (tile: [Building, number][]) => { const b = new Batch(); tile.forEach(([bd, id]) => {
+    const r = rng(id * 7 + 3), pts = outline(bd), { mark, c, seed } = paint(bd, r), st = STYLE[bd.s], y0 = bd.y;
     if (bd.s === "house") {
       const h = Math.max(3.05, Math.min(bd.h * 0.72, 6.5)), roof = new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)]);
       walls(b, pts, y0, y0 + h, c, st, seed);
@@ -140,8 +143,13 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
         }
       }
     }
-  });
-  for (const b of tiles.values()) g.add(b.mesh(mat));
+  }); return b.mesh(mat); };
+  for (const tile of tiles.values()) {
+    const tall = tile.filter(([bd]) => bd.h > 12), plain = new Batch(); let stand: THREE.Mesh | null = null;
+    for (const [bd, id] of tall) { const pts = outline(bd), { c, seed } = paint(bd, rng(id * 7 + 3)); walls(plain, pts, bd.y, bd.y + bd.h, c, STYLE[bd.s], seed); flat(plain, pts, bd.y + bd.h, white); }
+    if (tall.length) { stand = plain.mesh(mat); stand.castShadow = false; g.add(stand); }
+    pieces.push({ ...bounds(tile.map(([bd]) => bd.p), 2), mirror: true, make: () => detail(tile), shown: (on) => { if (stand) stand.visible = !on; } });
+  }
   // The Dalí's glass "Enigma" bubble wraps the bay side of its concrete box.
   const dali = list.find((x) => x.n && /Salvador Dal/.test(x.n));
   if (dali) {
@@ -149,5 +157,5 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     const glass = new THREE.MeshStandardMaterial({ color: 0x3f6470, roughness: 0.05, metalness: 0.7, flatShading: true }), wire = new THREE.MeshStandardMaterial({ color: 0xe8eef0, wireframe: true });
     for (const [ox, oz, s, h] of [[13, -9, 9, 13], [15, 5, 7, 9]]) for (const m of [glass, wire]) { const o = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), m); o.scale.set(s, h, s).multiplyScalar(m === wire ? 1.004 : 1); o.position.set(cx + ox, dali.y + h * 0.75, cz + oz); g.add(o); }
   }
-  return g;
+  return { skyline: g, pieces };
 }

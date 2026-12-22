@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import type { Course } from "../sim/course";
+import type { Course, Pose } from "../sim/course";
 import type { SideRoad } from "./ground";
+import { bounds, type Piece } from "./stream";
 
 /** For each station and side: is there a side street here? Kerbs stop and barriers close it off. */
 export const MOUTH = 1, OWN_ROAD = 2, MEDIAN = 3;
@@ -86,13 +87,13 @@ function geometry(pos: number[], road: number[], idx: number[], color?: number[]
   return g;
 }
 
-export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture): THREE.Group {
-  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth;
-  const poses = Array.from({ length: n + 1 }, (_, i) => course.pose(i * d.step));
+export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture): Piece[] {
+  const pieces: Piece[] = [], { d, n } = course, hw = d.roadHalfWidth;
   const CH = 100;                                         // stations per chunk (200 m)
   const top = roadMaterial(noise, 0xa3a19c, { hw, len: d.length });
   const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  for (let c = 0; c < n; c += CH) {
+  for (let c = 0; c < n; c += CH) { const mid = Math.min(n - 1, c + CH / 2); pieces.push({ x: d.x[mid], z: d.z[mid], r: (CH / 2) * d.step, make: () => {
+    const g = new THREE.Group(), poses: Pose[] = []; for (let i = c; i <= Math.min(n, c + CH); i++) poses[i] = course.pose(i * d.step);
     const e = Math.min(n, c + CH), pos: number[] = [], rd: number[] = [], idx: number[] = [];
     const kp: number[] = [], kr: number[] = [], kc: number[] = [], ki: number[] = [];
     for (let i = c; i <= e; i++) {
@@ -125,11 +126,13 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
       if ((i - b0) % 9 === 0 && side > 0) { const p = poses[i], w = hw + 3.4, k = kp.length / 3; for (const s of [-1, 1]) for (const [u, y] of [[-w, -1.1], [w, -1.1], [-w, -7], [w, -7]]) { kp.push(p.x - p.tz * u + p.tx * s * 0.45, p.y + y, p.z + p.tx * u + p.tz * s * 0.45); kr.push(0, 0, 0); kc.push(0.42, 0.41, 0.38); } ki.push(k, k + 1, k + 2, k + 2, k + 1, k + 3, k + 4, k + 6, k + 5, k + 5, k + 6, k + 7, k, k + 2, k + 4, k + 4, k + 2, k + 6, k + 1, k + 5, k + 3, k + 3, k + 5, k + 7); }
     }
     if (ki.length) { const k = new THREE.Mesh(geometry(kp, kr, ki, kc), kerb); k.receiveShadow = true; g.add(k); }
-  }
+    return g;
+  } }); }
   // Side streets, grouped into 300 m tiles.
-  const side = roadMaterial(noise, 0x9a9791, null), tiles = new Map<string, { p: number[]; r: number[]; i: number[] }>();
-  for (const r of roads) {
-    const key = `${Math.floor(r.p[0] / 300)},${Math.floor(r.p[1] / 300)}`, t = tiles.get(key) ?? tiles.set(key, { p: [], r: [], i: [] }).get(key)!;
+  const side = roadMaterial(noise, 0x9a9791, null), tiles = new Map<string, SideRoad[]>();
+  for (const r of roads) { const key = `${Math.floor(r.p[0] / 300)},${Math.floor(r.p[1] / 300)}`; (tiles.get(key) ?? tiles.set(key, []).get(key)!).push(r); }
+  const strip = (list: SideRoad[]) => { const t: { p: number[]; r: number[]; i: number[] } = { p: [], r: [], i: [] };
+  for (const r of list) {
     const m = r.p.length / 3, lift = 0.05 + (r.w > 9 ? 0.012 : 0);
     for (let i = 0; i < m; i++) {
       const a = Math.max(0, i - 1) * 3, b = Math.min(m - 1, i + 1) * 3, tx = r.p[b] - r.p[a], tz = r.p[b + 1] - r.p[a + 1], l = Math.hypot(tx, tz) || 1, o = i * 3, base = t.p.length / 3;
@@ -137,6 +140,7 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
       if (i) t.i.push(base - 2, base - 1, base, base, base - 1, base + 1);
     }
   }
-  for (const t of tiles.values()) { const m = new THREE.Mesh(geometry(t.p, t.r, t.i), side); m.receiveShadow = true; g.add(m); }
-  return g;
+    const o = new THREE.Mesh(geometry(t.p, t.r, t.i), side); o.receiveShadow = true; return o; };
+  for (const list of tiles.values()) pieces.push({ ...bounds(list.map((r) => r.p), 3), make: () => strip(list) });
+  return pieces;
 }

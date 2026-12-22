@@ -8,7 +8,7 @@ import { loadSettings, type Settings } from "./ui/settings";
 import { el, showSetup } from "./ui/setup";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
-const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.7 mi)" }];
+const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.2 mi)" }];
 const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], TEAMS = ["team", "ybor", "gulf", "skyway", "pelican"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
 const ui = document.getElementById("ui")!, canvas = document.getElementById("view") as HTMLCanvasElement, hub = new DeviceHub();
 
@@ -30,7 +30,7 @@ async function main() {
   hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
   const bar = el("i"), load = el("div", { className: "load" }, el("h1", { textContent: "Closing the roads" }), el("div", { className: "bar" }, bar)); ui.append(load);
   let files, world: World;
-  try { files = await loadCourse(s.course, (a, b) => { bar.style.width = `${(a / b) * 100}%`; }); await new Promise((r) => setTimeout(r, 30)); world = new World(canvas, files, s.quality, s.mode === "race"); }
+  try { files = await loadCourse(s.course, (a, b) => { bar.style.width = `${(a / b) * 60}%`; }); await new Promise((r) => setTimeout(r, 30)); world = new World(canvas, files, s.quality, s.mode === "race"); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => { bar.style.width = `${60 + a * 40}%`; }); }
   catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
   const ride = buildRide(s, files), p = ride.player, rec = new Recorder(!auto.has("auto")); ride.riders.forEach((r, i) => world.addRider(r, i ? TEAMS[i % TEAMS.length] : s.kit)); load.remove();
 

@@ -237,6 +237,7 @@ for j in range(TZ):
     for i_ in range(TX):
         rgb.crop((i_ * tw, j * th, (i_ + 1) * tw, (j + 1) * th)).save(OUT / f"aerial_{i_}_{j}.jpg", quality=80)
 course["aerial"] = [TX, TZ]
+rgb.resize((896, round(896 * rgb.height / rgb.width)), Image.LANCZOS).save(OUT / "overview.jpg", quality=82)
 r, g, bl = [aerial[..., n].astype(np.float32) for n in range(3)]
 if COLOUR_ONLY:
     # No infrared: use greenness instead, scaled so .12 is again the edge of vegetation. Against real infrared on two

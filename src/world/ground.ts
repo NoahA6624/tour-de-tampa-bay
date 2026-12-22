@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { Course } from "../sim/course";
+import type { Aerial } from "./aerial";
 import { waveNormals } from "./noise";
+import type { Piece } from "./stream";
 
 export interface SideRoad { w: number; c: string; p: number[] }
 
@@ -26,43 +28,60 @@ const detailFrag = /* glsl */ `
   diffuseColor.rgb = mix(diffuseColor.rgb * mix(1., .82+.36*n2.b, .6), mix(paved, mix(lawn, blur*1.1, .28), smoothstep(.25,.6,grass)), near);
 `;
 
-export function buildTerrain(course: Course, hts: Heights, aerial: THREE.Texture[], veg: THREE.Texture, noise: THREE.Texture): THREE.Group {
+/** Ground near the rider at full detail, in pieces, over one coarse sheet that carries on to the horizon. */
+export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overview: THREE.Texture, veg: THREE.Texture, noise: THREE.Texture): { far: THREE.Group; pieces: Piece[] } {
   const g = new THREE.Group(), [W, H] = course.d.terrain, [sx, sz] = course.d.size, [ax, az] = course.d.aerial;
-  const mats = aerial.map((map) => {
+  const mats = new Map<number, { map: THREE.Texture; mat: THREE.MeshStandardMaterial }>();
+  const material = (tile: number) => {
+    const map = aerial.get(tile)!, old = mats.get(tile); if (old?.map === map) return old.mat; old?.mat.dispose();
     const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95 });
     m.onBeforeCompile = (s) => {
       s.uniforms.veg = { value: veg }; s.uniforms.noiseMap = { value: noise }; s.uniforms.size = { value: new THREE.Vector2(sx, sz) };
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;");
       s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D veg, noiseMap; uniform vec2 size;").replace("#include <map_fragment>", "#include <map_fragment>\n" + detailFrag);
     };
-    m.customProgramCacheKey = () => "terrain";
+    m.customProgramCacheKey = () => "terrain"; mats.set(tile, { map, mat: m });
     return m;
-  });
-  const SX = ax * Math.max(1, Math.round(sx / ax / 560)), SZ = az * Math.max(1, Math.round(sz / az / 560));                                   // chunks, for view culling; each lies inside one aerial tile
-  for (let cj = 0; cj < SZ; cj++) for (let ci = 0; ci < SX; ci++) {
-    const i0 = Math.round((ci * (W - 1)) / SX), i1 = Math.round(((ci + 1) * (W - 1)) / SX), j0 = Math.round((cj * (H - 1)) / SZ), j1 = Math.round(((cj + 1) * (H - 1)) / SZ);
-    const w = i1 - i0 + 1, h = j1 - j0 + 1, pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), idx: number[] = [];
-    const ti = Math.floor((ci * ax) / SX), tj = Math.floor((cj * az) / SZ);
-    let any = false;
+  };
+  /** Grid of heights from (i0,j0) to (i1,j1), taking every `st`-th point. */
+  const sheet = (i0: number, i1: number, j0: number, j1: number, st: number, uvOf: (u: number, v: number) => [number, number]) => {
+    const cols: number[] = [], rows: number[] = []; for (let i = i0; i < i1; i += st) cols.push(i); cols.push(i1); for (let j = j0; j < j1; j += st) rows.push(j); rows.push(j1);
+    const w = cols.length, h = rows.length, pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), idx: number[] = [];
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const k = j * w + i, u = (i + i0) / (W - 1), v = (j + j0) / (H - 1), y = hts.cm[(j + j0) * W + i + i0] / 100;
-      pos.set([(u - 0.5) * sx, y, (v - 0.5) * sz], k * 3); uv.set([u * ax - ti, 1 - (v * az - tj)], k * 2);
+      const k = j * w + i, u = cols[i] / (W - 1), v = rows[j] / (H - 1), y = hts.cm[rows[j] * W + cols[i]] / 100;
+      pos.set([(u - 0.5) * sx, y, (v - 0.5) * sz], k * 3); uv.set(uvOf(u, v), k * 2);
       if (i && j) {
-        const a = k - w - 1, b = k - w, c = k - 1, ys = [a, b, c].map((q) => pos[q * 3 + 1]);
-        if (Math.max(y, ...ys) > -1.5) { idx.push(a, c, b, b, c, k); any = true; }   // open water needs no sea bed
+        const a = k - w - 1, b = k - w, c = k - 1;
+        if (Math.max(y, pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) > -1.5) idx.push(a, c, b, b, c, k);   // open water needs no sea bed
       }
     }
-    if (!any) continue;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, mats[tj * ax + ti]); mesh.receiveShadow = true; g.add(mesh);
+    if (!idx.length) return null;
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals(); return geo;
+  };
+  const SX = ax * Math.max(1, Math.round(sx / ax / 400)), SZ = az * Math.max(1, Math.round(sz / az / 400));      // each piece lies inside one aerial photo
+  const have = new Uint8Array(SX * SZ), mask = new THREE.DataTexture(have, SX, SZ, THREE.RedFormat); mask.unpackAlignment = 1; mask.needsUpdate = true;
+  const pieces: Piece[] = [];
+  for (let cj = 0; cj < SZ; cj++) for (let ci = 0; ci < SX; ci++) {
+    const i0 = Math.round((ci * (W - 1)) / SX), i1 = Math.round(((ci + 1) * (W - 1)) / SX), j0 = Math.round((cj * (H - 1)) / SZ), j1 = Math.round(((cj + 1) * (H - 1)) / SZ), ti = Math.floor((ci * ax) / SX), tj = Math.floor((cj * az) / SZ), tile = tj * ax + ti;
+    pieces.push({
+      x: ((ci + 0.5) / SX - 0.5) * sx, z: ((cj + 0.5) / SZ - 0.5) * sz, r: Math.hypot(sx / SX, sz / SZ) / 2, ready: () => !!aerial.get(tile),
+      make: () => { const geo = sheet(i0, i1, j0, j1, 1, (u, v) => [u * ax - ti, 1 - (v * az - tj)]); if (!geo) return null; const m = new THREE.Mesh(geo, material(tile)); m.receiveShadow = true; return m; },
+      shown: (on) => { have[cj * SX + ci] = on ? 255 : 0; mask.needsUpdate = true; },
+    });
+  }
+  const coarse = sheet(0, W - 1, 0, H - 1, 6, (u, v) => [u, 1 - v]);
+  if (coarse) {
+    const m = new THREE.MeshStandardMaterial({ map: overview, roughness: 0.95 });
+    // The coarse sheet steps aside wherever the detailed ground is loaded.
+    m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D mask;").replace("#include <map_fragment>", "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
+    g.add(new THREE.Mesh(coarse, m));
   }
   // The mainland carries on beyond the mapped area.
   const far = new THREE.MeshStandardMaterial({ color: 0x4d5a3c, roughness: 1 });
   for (const [x, z, w, d] of [[-sx / 2 - 3000, 0, 6000, sz + 9000], [-sx / 4, sz / 2 + 2500, sx / 2, 5000], [-sx / 8, -sz / 2 - 2500, sx * 0.75, 5000]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4, d), far); m.position.set(x, 0.4, z); g.add(m);
   }
-  return g;
+  return { far: g, pieces };
 }
 
 /**

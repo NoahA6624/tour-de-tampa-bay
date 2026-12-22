@@ -3,15 +3,18 @@ import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMa
 import * as THREE from "three";
 import { Course, type CourseData } from "../sim/course";
 import type { RiderState } from "../sim/ride";
+import { Aerial } from "./aerial";
 import { buildBuildings, type Building } from "./buildings";
 import { Cyclist } from "./cyclist";
 import { buildFurniture } from "./furniture";
 import { Grass } from "./grass";
 import { buildTerrain, buildWater, Heights, type SideRoad } from "./ground";
 import { kitById } from "./kits";
+import { loadRiders } from "./rider";
 import { noiseTexture } from "./noise";
 import { buildRoads, mouths } from "./road";
 import { buildSky, HAZE, SUN } from "./sky";
+import { NEAR, Stream } from "./stream";
 import { buildTrees } from "./trees";
 
 export type Quality = "low" | "medium" | "high";
@@ -22,20 +25,21 @@ const Q = {
 };
 export const CAMERAS = ["Chase", "Close", "Side", "Front", "Helicopter", "First person"] as const;
 
-export interface CourseFiles { course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; aerial: THREE.Texture[]; veg: THREE.Texture }
+export interface CourseFiles { course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; base: string; overview: THREE.Texture; veg: THREE.Texture }
 
 export async function loadCourse(id: string, progress: (done: number, total: number) => void): Promise<CourseFiles> {
-  const base = `courses/${id}/`; let done = 0, total = 6;
+  const base = `courses/${id}/`; let done = 0, total = 8;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
-  const course = new Course((await (await get("course.json")).json()) as CourseData), [ax, az] = course.d.aerial; total += ax * az; progress(++done, total);
+  const riders = track(loadRiders());
+  const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
-  const [buildings, roads, water, terrain, trees, veg, ...aerial] = await Promise.all([
+  const [buildings, roads, water, terrain, trees, veg, overview] = await Promise.all([
     track(get("buildings.json").then((r) => r.json())), track(get("roads.json").then((r) => r.json())), track(get("water.json").then((r) => r.json())),
-    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), tex("veg.png", false, false),
-    ...Array.from({ length: ax * az }, (_, i) => track(tex(`aerial_${i % ax}_${Math.floor(i / ax)}.jpg`, true, true))),
+    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
   ]);
-  return { course, buildings, roads, water, terrain, trees, veg, aerial };
+  await riders;
+  return { course, buildings, roads, water, terrain, trees, veg, overview, base };
 }
 
 export class World {
@@ -43,7 +47,8 @@ export class World {
   view = 0; fps = 60;
   private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
   private riders = new Map<RiderState, Cyclist>(); private ticks: ((t: number, dx: number, dz: number) => void)[] = [];
-  private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private grass: Grass | null = null; private mirror: (() => void) | null = null;
+  private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise: THREE.Texture; private grass: Grass | null = null; private mirror: (() => void) | null = null;
+  readonly stream: Stream; private aerial: Aerial;
 
   constructor(canvas: HTMLCanvasElement, readonly files: CourseFiles, quality: Quality, race: boolean) {
     this.q = Q[quality];
@@ -51,13 +56,16 @@ export class World {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
     const sky = buildSky(r), s = this.scene; s.add(sky.background); s.environment = sky.environment; s.environmentIntensity = 0.62; s.fog = new THREE.FogExp2(HAZE, 0.00022);
-    const { course } = files, hts = new Heights(files.terrain, course), noise = noiseTexture(), gaps = mouths(course, files.roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
+    const { course } = files, hts = new Heights(files.terrain, course), noise = (this.noise = noiseTexture()), gaps = mouths(course, files.roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
     const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water);
     const houses = buildBuildings(files.buildings, course, noise);
-    s.add(buildTerrain(course, hts, files.aerial, files.veg, noise), water.mesh, buildRoads(course, files.roads, gaps, noise), houses, trees.group, fur.group);
+    this.aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t));
+    const land = buildTerrain(course, hts, this.aerial, files.overview, files.veg, noise);
+    this.stream = new Stream([...land.pieces, ...buildRoads(course, files.roads, gaps, noise), ...houses.pieces, ...fur.pieces]);
+    s.add(land.far, water.mesh, houses.skyline, this.stream.group, trees.group, fur.group);
     if (quality !== "low") { const g = new Grass(course, hts, gaps, files.veg); s.add(g.mesh); this.grass = g; }
     // Layer 1 is what the water mirrors.
-    for (const g of [houses, trees.group, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
+    for (const g of [houses.skyline, trees.group, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
     if (quality !== "low") this.mirror = () => water.reflect(r, s, this.camera);
     this.ticks.push((t) => water.tick(t), (t, dx, dz) => trees.tick(t, this.camera.position, dx, dz, k), (t, dx, dz) => fur.tick(t, this.camera.position, dx, dz, k));
     const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target);
@@ -67,29 +75,43 @@ export class World {
       p.addPass(new EffectPass(this.camera, new BloomEffect({ intensity: 0.35, luminanceThreshold: 1.1, mipmapBlur: true, radius: 0.6 }), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new SMAAEffect(), new VignetteEffect({ darkness: 0.35, offset: 0.3 })));
     }
     this.resize(); addEventListener("resize", this.resize);
+    // Hand the graphics memory back at once when the page goes away; browsers can otherwise hold on to it for a while.
+    addEventListener("pagehide", (e) => { if (!e.persisted) r.forceContextLoss(); });
   }
   private resize = () => {
     const w = innerWidth, h = innerHeight; // Render as many pixels as a 720, 900 or 1080-line screen has, whatever the window size; High is Full HD.
     this.renderer.setPixelRatio(Math.min(Math.max(1, devicePixelRatio), Math.sqrt((this.q.lines ** 2 * 16) / 9 / (w * h))) * this.ratio);
     if (this.composer) this.composer.setSize(w, h); else this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   };
-  addRider(r: RiderState, kit: string) { const c = new Cyclist(r, kitById(kit), this.riders.size); this.riders.set(r, c); this.scene.add(c.group); }
+  /** Loads everything around the start line before the ride begins. */
+  async prepare(x: number, z: number, progress: (part: number) => void) {
+    let most = 1; const until = performance.now() + 20000;
+    do { this.aerial.update(x, z); this.stream.update(x, z, 12); most = Math.max(most, this.stream.pending); progress(1 - this.stream.pending / most); await new Promise((r) => setTimeout(r)); } while (this.stream.pending && performance.now() < until);
+  }
+  addRider(r: RiderState, kit: string) { const c = new Cyclist(r, kitById(kit), this.riders.size, this.noise); this.riders.set(r, c); this.scene.add(c.group); }
   setView(i: number) { this.view = (i + CAMERAS.length) % CAMERAS.length; this.snap = true; }
 
   private placeCamera(r: RiderState, course: Course, dt: number) {
-    const [back, side, up, ahead, lookUp, fov] = [[-5.2, 0.25, 2.05, 9, 0.9, 58], [-2.9, 0.75, 1.5, 6, 0.95, 60], [0.35, 3.9, 1.15, 0.2, 0.92, 46], [5.4, 0.9, 1.35, 0, 1.0, 46], [-24, 5, 15, 8, 0.5, 48], [0.25, 0, 1.58, 14, 0.7, 72]][this.view];
+    const [back, side, up, ahead, lookUp, fov] = [[-5.2, 0.25, 2.05, 9, 0.9, 58], [-2.9, 0.75, 1.5, 6, 0.95, 60], [0.35, 3.9, 1.15, 0.2, 0.92, 46], [5.4, 0.9, 1.35, 0, 1.0, 46], [-24, 5, 15, 8, 0.5, 48], [0, 0, 1.5, 11, 0.2, 74]][this.view];
     this.camLat += (r.lateral - this.camLat) * (this.snap ? 1 : Math.min(1, dt * 2.5));
     const first = this.view === 5, lat = first ? r.lateral : this.camLat, max = course.d.roadHalfWidth - 0.4, u = this.view === 4 ? lat + side : Math.max(-max, Math.min(max, this.view === 2 && lat > 0 ? lat - side : lat + side));
     const a = course.pose(r.s + back), b = course.pose(r.s + ahead), cam = this.camera;
     cam.position.set(a.x - a.tz * u, Math.max(a.y, r.pose.y - 1) + up, a.z + a.tx * u);
+    if (first && this.riders.get(r)) {
+      // Sit just behind the rider's own shoulders, so forearms, hands and bars fill the bottom of the picture. The view leans half as much as the bike.
+      const c = this.riders.get(r)!, g = c.group; g.updateMatrixWorld(); cam.position.copy(c.eye.applyMatrix4(g.matrixWorld)); const e = new THREE.Vector3(b.x - b.tz * (b.line * 0.35 + r.lateral * 0.65), b.y + 0.2, b.z + b.tx * (b.line * 0.35 + r.lateral * 0.65)), side = Math.sin(g.rotation.z) * 0.5;
+      this.look.lerp(e, this.snap ? 1 : Math.min(1, dt * 10)); cam.up.set(-r.pose.tz * -side, 1, r.pose.tx * -side); cam.lookAt(this.look); cam.up.set(0, 1, 0); cam.rotateX(-0.20); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } this.snap = false; c.firstPerson = true; return;
+    }
     const v = this.view === 5 ? b.line * 0.5 + r.lateral * 0.5 : lat, target = new THREE.Vector3(b.x - b.tz * v, b.y + lookUp, b.z + b.tx * v);
     this.look.lerp(target, this.snap ? 1 : Math.min(1, dt * 14)); cam.lookAt(this.look); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } this.snap = false;
-    const own = this.riders.get(r); if (own) own.group.visible = !first;
+    const own = this.riders.get(r); if (own) own.firstPerson = first;
   }
 
   render(player: RiderState, course: Course, dt: number, wall: number) {
     this.t += dt;
-    for (const [r, c] of this.riders) c.update(r, dt);
+    // Riders out of range stay in the race; they just are not drawn.
+    for (const [r, c] of this.riders) { const far = Math.hypot(r.x - this.camera.position.x, r.z - this.camera.position.z); c.group.visible = far < NEAR; if (far < NEAR) c.update(r, dt, far); }
+    this.aerial.update(player.x, player.z); this.stream.update(player.x, player.z);
     this.placeCamera(player, course, dt); this.camera.getWorldDirection(this.dir);
     const h = Math.hypot(this.dir.x, this.dir.z) || 1, dx = this.dir.x / h, dz = this.dir.z / h; for (const f of this.ticks) f(this.t, dx, dz); this.grass?.tick(this.t, player.s);
     // Shadows follow the rider in whole texel steps, so their edges do not crawl.

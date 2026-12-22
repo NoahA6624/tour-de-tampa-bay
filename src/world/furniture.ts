@@ -6,6 +6,7 @@ import { spectator } from "./human";
 import { at, Scatter, Shape, type Spot } from "./instances";
 import { MEDIAN, MOUTH } from "./road";
 import { SPONSORS } from "./sponsors";
+import type { Piece } from "./stream";
 
 const ROWS = SPONSORS.length, INK = "#062b33";
 export const HEAD = "italic 900 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
@@ -67,7 +68,7 @@ function person(detail: boolean): THREE.BufferGeometry {
 
 export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][] }) {
   const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77);
-  const steel = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), dark = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
+  const STEEL = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), steel = STEEL, DARK = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
 
   // ---- barriers with sponsor boards
   const spots: Spot[] = [], fans: Spot[] = [], LEN = 2.5;
@@ -112,31 +113,33 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
 
   // ---- gantries
   const truss = (x: number, y0: number, y1: number, z: number, s: Shape) => { for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) s.add(new THREE.BoxGeometry(0.06, y1 - y0, 0.06), 0xffffff, at(x + a, (y0 + y1) / 2, z + b)); for (let y = y0 + 0.3; y < y1; y += 0.5) s.add(new THREE.BoxGeometry(0.44, 0.035, 0.44), 0xffffff, at(x, y, z)); };
-  const gantry = (s: number, tex: THREE.Texture, back: THREE.Texture, pillar: THREE.Texture, h = 1.7) => {
-    const p = course.pose(s), o = new THREE.Group(), sh = new Shape(), W = hw * 2 + 1.6; truss(-W / 2, 0, 6.6, 0, sh); truss(W / 2, 0, 6.6, 0, sh); sh.add(new THREE.BoxGeometry(W, 0.4, 0.4), 0xffffff, at(0, 6.7, 0));
+  const pieces: Piece[] = [], piece = (s: number, make: () => THREE.Object3D) => { const p = course.pose(s); pieces.push({ x: p.x, z: p.z, r: 10, own: true, mirror: true, make }); };
+  const gantry = (s: number, art: () => [THREE.Texture, THREE.Texture, THREE.Texture], h = 1.7) => piece(s, () => {
+    const p = course.pose(s), [tex, back, pillar] = art(), steel = STEEL.clone(), dark = DARK.clone(), o = new THREE.Group(), sh = new Shape(), W = hw * 2 + 1.6; truss(-W / 2, 0, 6.6, 0, sh); truss(W / 2, 0, 6.6, 0, sh); sh.add(new THREE.BoxGeometry(W, 0.4, 0.4), 0xffffff, at(0, 6.7, 0));
     const f = new THREE.Mesh(sh.build(), steel); f.castShadow = true; o.add(f);
     const box = new THREE.Mesh(new THREE.BoxGeometry(W + 0.2, h, 0.5), [dark, dark, dark, dark, std({ map: back, roughness: 0.6 }), std({ map: tex, roughness: 0.6 })]); box.position.y = 5.6; box.castShadow = true; o.add(box);
     for (const x of [-W / 2, W / 2]) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.75, 4.6, 0.6), std({ map: pillar, roughness: 0.6 })); c.position.set(x, 2.3, 0); c.castShadow = true; o.add(c); }
-    o.position.set(p.x, p.y, p.z); o.rotation.y = Math.atan2(p.tx, p.tz); g.add(o); return o;
-  };
+    o.position.set(p.x, p.y, p.z); o.rotation.y = Math.atan2(p.tx, p.tz); return o;
+  });
   const head = (text: string, sub: string, bg: string, fg: string, acc: string, dots?: string) => sign(2048, 272, (c, w, h) => {
     c.fillStyle = bg; c.fillRect(0, 0, w, h); if (dots) { c.fillStyle = dots; for (let y = 0; y < 5; y++) for (let x = 0; x < 40; x++) { c.beginPath(); c.arc(x * 56 + (y % 2) * 28, y * 62 + 10, 17, 0, 7); c.fill(); } c.fillStyle = bg; c.fillRect(w * 0.16, 28, w * 0.68, h - 56); }
     if (!dots) wave(c, w, h, h * 0.86, acc); c.fillStyle = fg; fit(c, text, HEAD, w * 0.66, 178); c.fillText(text, w / 2, h * 0.43); c.font = "700 42px Arial"; c.fillText(sub, w / 2, h * 0.8 - (dots ? 4 : 10));
   });
   const post = (bg: string, fg: string, t: string) => sign(128, 784, (c, w, h) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.translate(w / 2, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = fg; fit(c, t, HEAD, h * 0.86, 92); c.fillText(t, 0, 0); });
-  gantry(0.3, head("FINISH", "TOUR OF TAMPA BAY  ·  ST. PETERSBURG", "#f4c430", INK, "#0a7f8c"), head("TOUR OF TAMPA BAY", "THANK YOU, ST. PETE", "#0a7f8c", "#ffffff", "#f4c430"), post("#0a7f8c", "#ffffff", "TOUR OF TAMPA BAY"), 2);
+  gantry(0.3, () => [head("FINISH", "TOUR OF TAMPA BAY  ·  ST. PETERSBURG", "#f4c430", INK, "#0a7f8c"), head("TOUR OF TAMPA BAY", "THANK YOU, ST. PETE", "#0a7f8c", "#ffffff", "#f4c430"), post("#0a7f8c", "#ffffff", "TOUR OF TAMPA BAY")], 2);
   if (!race) for (const s of d.segments) {
     const green = s.type === "sprint";
-    gantry(s.atKm * 1000, green ? head("SPRINT", s.name.toUpperCase(), "#1f9d55", "#ffffff", "#ffffff") : head("KOM", s.name.toUpperCase(), "#ffffff", "#c81d25", "#c81d25", "#c81d25"), head("TOUR OF TAMPA BAY", s.name.toUpperCase(), "#0a7f8c", "#ffffff", "#f4c430"), post(green ? "#1f9d55" : "#ffffff", green ? "#ffffff" : "#c81d25", green ? "SPRINT" : "MOUNTAIN"));
+    gantry(s.atKm * 1000, () => [green ? head("SPRINT", s.name.toUpperCase(), "#1f9d55", "#ffffff", "#ffffff") : head("KOM", s.name.toUpperCase(), "#ffffff", "#c81d25", "#c81d25", "#c81d25"), head("TOUR OF TAMPA BAY", s.name.toUpperCase(), "#0a7f8c", "#ffffff", "#f4c430"), post(green ? "#1f9d55" : "#ffffff", green ? "#ffffff" : "#c81d25", green ? "SPRINT" : "MOUNTAIN")]);
   }
   // The red kite at one kilometre to go.
-  const kite = gantry(d.length - 1000, head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), post("#c8102e", "#ffffff", "FLAMME ROUGE")); kite.scale.y = 0.92;
+  gantry(d.length - 1000, () => [head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), post("#c8102e", "#ffffff", "FLAMME ROUGE")]);
   // Distance-to-go boards on both sides.
   const marks: [number, string][] = []; for (let k = 2; k * 1000 < d.length; k++) marks.push([k * 1000, `${k}`]); for (const m of [500, 300, 200, 150, 100, 50]) marks.push([m, `${m}`]);
-  for (const [left, label] of marks) {
-    const m = left >= 1000, p = course.pose(d.length - left), tex = sign(256, 320, (c, w, h) => { c.fillStyle = m ? "#ffffff" : "#f4c430"; c.fillRect(0, 0, w, h); c.fillStyle = INK; fit(c, label, HEAD, w * 0.84, 190); c.fillText(label, w / 2, h * 0.42); c.font = "800 46px Arial"; c.fillText(m ? "KM TO GO" : "METRES", w / 2, h * 0.76); c.fillStyle = "#0a7f8c"; c.fillRect(0, h - 26, w, 26); });
+  for (const [left, label] of marks) piece(d.length - left, () => {
+    const g = new THREE.Group(), steel = STEEL.clone(), m = left >= 1000, p = course.pose(d.length - left), tex = sign(256, 320, (c, w, h) => { c.fillStyle = m ? "#ffffff" : "#f4c430"; c.fillRect(0, 0, w, h); c.fillStyle = INK; fit(c, label, HEAD, w * 0.84, 190); c.fillText(label, w / 2, h * 0.42); c.font = "800 46px Arial"; c.fillText(m ? "KM TO GO" : "METRES", w / 2, h * 0.76); c.fillStyle = "#0a7f8c"; c.fillRect(0, h - 26, w, 26); });
     for (const side of [-1, 1]) { const u = side * (hw + 0.35), b = new THREE.Mesh(new THREE.BoxGeometry(1, 1.25, 0.06), [steel, steel, steel, steel, steel, std({ map: tex, roughness: 0.6 })]); b.position.set(p.x - p.tz * u, p.y + 2.0, p.z + p.tx * u); b.rotation.y = Math.atan2(p.tx, p.tz); const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6), steel); leg.position.y = -1.35; b.add(leg); b.castShadow = true; g.add(b); }
-  }
+    return g;
+  });
 
   // ---- lamp posts with event flags
   const lamp = new Shape(); lamp.add(new THREE.CylinderGeometry(0.055, 0.1, 6.4, 8), 0x20262a, at(0, 3.2, 0)).add(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 8), 0x20262a, at(0, 0.25, 0)).add(new THREE.SphereGeometry(0.22, 10, 8), 0xf4efe0, at(0, 6.6, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 5.65, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 3.75, 0));
@@ -154,5 +157,5 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   if (pi.length) { const q = new THREE.BufferGeometry(); q.setAttribute("position", new THREE.Float32BufferAttribute(planks, 3)); q.setIndex(pi); q.computeVertexNormals(); g.add(new THREE.Mesh(q, std({ color: 0xa79a86, roughness: 0.9, side: THREE.DoubleSide }))); }
 
   const all = [...fences, ...crowds, ...lamps, fleet]; all.forEach((s) => s.addTo(g));
-  return { group: g, tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of all) s.update(cam, dx, dz, k); } };
+  return { group: g, pieces, tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of all) s.update(cam, dx, dz, k); } };
 }
