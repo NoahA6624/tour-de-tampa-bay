@@ -1,10 +1,12 @@
 import { bikeById, type Bike } from "./bikes";
 import type { Course, Pose, Segment } from "./course";
 import { draftFor, type Wake } from "./draft";
-import { powerFor, riderCdA, stepSpeed, type Env, type RiderSpec } from "./physics";
+import { cornerGrip, powerFor, riderCdA, stepSpeed, type Env, type Fit, type RiderSpec } from "./physics";
 
 export interface RiderState extends RiderSpec {
   id: number; name: string; bike: Bike; cda: number;
+  /** Cornering grip this rider uses, in g. */
+  grip: number;
   /** Total distance since the start, metres. */
   s: number; v: number; power: number; cadence: number;
   /** Offset from the road centre in metres, positive to the right. */
@@ -18,10 +20,10 @@ export interface RideOptions {
 }
 export interface SegmentResult { segment: Segment; seconds: number; lap: number }
 
-export function makeRider(id: number, name: string, spec: RiderSpec, bikeId: string): RiderState {
+export function makeRider(id: number, name: string, spec: RiderSpec, bikeId: string, fit: Fit = "amateur"): RiderState {
   const bike = bikeById(bikeId);
   return {
-    id, name, ...spec, bike, cda: riderCdA(spec, bike), s: 0, v: 0, power: 0, cadence: 0, lateral: 0, lateralGoal: 0,
+    id, name, ...spec, bike, cda: riderCdA(spec, bike, fit), grip: cornerGrip(fit, bike), s: 0, v: 0, power: 0, cadence: 0, lateral: 0, lateralGoal: 0,
     draft: 0, grade: 0, pose: {} as Pose, x: 0, z: 0, braking: false,
   };
 }
@@ -90,13 +92,15 @@ export class Ride {
     const along = this.env.windX * p.tx + this.env.windZ * p.tz;
     const across = -this.env.windX * p.tz + this.env.windZ * p.tx;
     this.near.length = 0;
-    if (r.bike.drafts) for (const o of this.riders) if (o !== r && Math.abs(o.s - r.s) < 20) this.near.push(o);
+    if (r.bike.drafts && !r.ttKit) for (const o of this.riders) if (o !== r && Math.abs(o.s - r.s) < 20) this.near.push(o);
     const target = this.near.length ? draftFor(r.x, r.z, r.v, p.tx, p.tz, this.env.windX, this.env.windZ, this.near) : 0;
     r.draft += (target - r.draft) * Math.min(1, dt * 4);
-    const limit = this.opt.cornerBraking ? this.course.limit(r.s) : Infinity;
+    // Away from the racing line the available radius is tighter, so the corner has to be taken slower.
+    const offLine = 1 - Math.min(0.15, 0.03 * Math.max(0, Math.abs(r.lateral - p.line) - 0.8));
+    const limit = this.opt.cornerBraking ? this.course.limit(r.s, r.grip) * offLine : Infinity;
     r.braking = r.v > limit + 0.15;
-    r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit }, dt);
-    r.s += r.v * dt;
+    r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit, curv: p.curv }, dt);
+    r.s += r.v * dt * this.course.gain(r.s, r.lateral);
     r.grade = p.grade;
     this.steerRider(r, dt);
   }

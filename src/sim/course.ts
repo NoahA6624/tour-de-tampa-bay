@@ -12,10 +12,22 @@ export interface Pose { x: number; y: number; z: number; tx: number; tz: number;
 /** The closed centreline, addressed by distance in metres. */
 export class Course {
   readonly n: number;
-  readonly limits: Float32Array;
+  /** Curvature of the road centre (1/m, positive to the right), used to convert distance on other lines. */
+  private readonly centre: Float32Array;
+  private readonly limitCache = new Map<number, Float32Array>();
   constructor(readonly d: CourseData) {
-    this.n = d.x.length;
-    this.limits = cornerLimits(d.curv, d.step, d.closedLoop);
+    const n = (this.n = d.x.length);
+    this.centre = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = (i - 2 + n) % n, b = (i + 2) % n;
+      const ux = d.x[i] - d.x[a], uz = d.z[i] - d.z[a], vx = d.x[b] - d.x[i], vz = d.z[b] - d.z[i];
+      this.centre[i] = Math.asin(Math.max(-1, Math.min(1, (ux * vz - uz * vx) / (Math.hypot(ux, uz) * Math.hypot(vx, vz))))) / (2 * d.step);
+    }
+  }
+  limits(grip: number): Float32Array {
+    let l = this.limitCache.get(grip);
+    if (!l) this.limitCache.set(grip, (l = cornerLimits(this.d.curv, this.d.step, this.d.closedLoop, grip)));
+    return l;
   }
   get length() { return this.d.length; }
   wrap(s: number) { const L = this.d.length; return ((s % L) + L) % L; }
@@ -36,10 +48,13 @@ export class Course {
     out.grade = (((d.y[j] - d.y[h]) * (1 - t) + (d.y[k] - d.y[i]) * t)) / (2 * d.step);
     return out;
   }
-  limit(s: number) {
+  private lerp(a: ArrayLike<number>, s: number) {
     const f = this.wrap(s) / this.d.step, i = Math.floor(f) % this.n;
-    return this.limits[i] + (this.limits[(i + 1) % this.n] - this.limits[i]) * (f - Math.floor(f));
+    return a[i] + (a[(i + 1) % this.n] - a[i]) * (f - Math.floor(f));
   }
+  limit(s: number, grip: number) { return this.lerp(this.limits(grip), s); }
+  /** Course metres gained per metre ridden: more than 1 on the inside of a bend, less on the outside. */
+  gain(s: number, lateral: number) { return 1 / Math.max(0.5, 1 - this.lerp(this.centre, s) * lateral); }
   latLon(x: number, z: number): [number, number] {
     const o = this.d.origin;
     return [o.lat - z / o.my, o.lon + x / o.mx];

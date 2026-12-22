@@ -271,6 +271,30 @@ if len(avenue):
 trees = np.vstack([trees, avenue])
 np.round(trees * [10, 10, 10, 1]).astype("<i2").tofile(OUT / "trees.bin")
 
+# ---------------------------------------------------------------- waterfront: moored boats and piers
+dw = np.array(Image.fromarray(dem_water).resize((AW, AH), Image.NEAREST))
+lab, cnt = ndimage.label(ndimage.binary_closing(dw & (lum > 135)))
+boats, m1 = [], SIZE_X / AW
+for k_, sl in enumerate(ndimage.find_objects(lab), 1):
+    if max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) > 60:
+        continue
+    yy, xx = np.nonzero(lab[sl] == k_)
+    if not 14 < len(xx) * m1 * m1 < 170:
+        continue
+    x, z = (xx + sl[1].start) * m1, (yy + sl[0].start) * m1
+    w_, v_ = np.linalg.eigh(np.cov(x, z))
+    length, beam = 4 * math.sqrt(max(w_[1], .01)), 4 * math.sqrt(max(w_[0], .01))
+    if length < 5 or length / max(beam, .5) < 1.7:
+        continue
+    bx, bz = x.mean() - SIZE_X / 2, z.mean() - SIZE_Z / 2
+    if tree_c.query([bx, bz])[0] < 900:
+        boats.append([round(bx, 1), round(bz, 1), round(min(length, 18), 1), round(math.atan2(v_[1, 1], v_[0, 1]), 2)])
+piers = [np.round(geom(e), 1).ravel().tolist() for e in elements
+         if e["type"] == "way" and e.get("tags", {}).get("man_made") == "pier" and tree_c.query(geom(e))[0].min() < 700
+         and np.hypot(*(geom(e)[0] - geom(e)[-1])) > 2]
+(OUT / "water.json").write_text(json.dumps(dict(boats=boats, piers=piers), separators=(",", ":")), encoding="utf8")
+print(f"boats {len(boats)}, piers {len(piers)}")
+
 (OUT / "course.json").write_text(json.dumps(course, separators=(",", ":"), ensure_ascii=False), encoding="utf8")
 rmin = 1 / np.abs(curv).max()
 print(f"{cfg['name']}: {step * N:.0f} m, elevation {elev.min():.1f}-{elev.max():.1f} m, tightest racing-line radius {rmin:.1f} m")

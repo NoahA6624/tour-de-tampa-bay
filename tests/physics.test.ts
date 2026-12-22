@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BIKES, bikeById } from "../src/sim/bikes";
 import { Course } from "../src/sim/course";
 import { draftFor } from "../src/sim/draft";
-import { airDensity, cornerLimits, powerFor, riderCdA, steadySpeed, stepSpeed } from "../src/sim/physics";
+import { airDensity, cornerGrip, powerFor, riderCdA, steadySpeed, stepSpeed } from "../src/sim/physics";
 import { makeRider, Ride } from "../src/sim/ride";
 
 const RHO = 1.225;                               // Zwift's sea-level air
@@ -84,9 +84,44 @@ describe("course", () => {
     for (let s = 1; s <= course.length; s++) { const b = course.pose(s); worst = Math.max(worst, Math.hypot(b.x - a.x, b.z - a.z)); expect(Math.abs(b.grade)).toBeLessThan(0.06); a = b; }
     expect(worst).toBeLessThan(1.2);
   });
-  it("never asks for harder braking than riders have", () => {
-    const lim = cornerLimits(course.d.curv, course.d.step, true);
-    for (let i = 0; i < lim.length; i++) { const n = lim[(i + 1) % lim.length]; expect((lim[i] ** 2 - n ** 2) / (2 * course.d.step)).toBeLessThan(4.01); }
+  it("keeps braking plus turning inside the tyre's grip everywhere", () => {
+    for (const g of [0.54, 0.62, 0.75]) {
+      const lim = course.limits(g);
+      for (let i = 0; i < lim.length; i++) {
+        const n = lim[(i + 1) % lim.length], brake = Math.max(0, (lim[i] ** 2 - n ** 2) / (2 * course.d.step)), turn = lim[i] ** 2 * Math.abs(course.d.curv[i]);
+        expect(brake).toBeLessThan(4.01);
+        expect(Math.hypot(brake, turn) / 9.80665).toBeLessThan(g * 1.03);
+      }
+    }
+  });
+});
+
+describe("real time trials", () => {
+  /** Flat, straight, standing start: finishing time in seconds. Power is at the crank, so 2.5% is lost in the chain. */
+  const tt = (o: { w: number; kg: number; m: number; km: number; rho: number; fit: "pro" | "amateur"; bike: string }) => {
+    const bike = bikeById(o.bike), cda = riderCdA({ massKg: o.kg, heightM: o.m }, bike, o.fit);
+    let v = 0, s = 0, t = 0;
+    while (s < o.km * 1000) { v = stepSpeed(v, { powerW: o.w * 0.975, grade: 0, cda, bike, massKg: o.kg, rho: o.rho, along: 0, across: 0, draft: 0, limit: Infinity }, 0.05); s += v * 0.05; t += 0.05; }
+    return { t, kmh: (o.km * 3600) / t };
+  };
+  it("Lisbon 2024, McNulty 12:35 (57.2 km/h) at an estimated 500 W: within 2.5%", () => {
+    const r = tt({ w: 500, kg: 69.4, m: 1.83, km: 12, rho: airDensity(27, 0.5), fit: "pro", bike: "tt2" });
+    expect(Math.abs(r.kmh / 57.2 - 1)).toBeLessThan(0.025);
+  });
+  it("Utrecht 2015, Durbridge 50.9 km/h at a measured 445 W: within 2.5%", () => {
+    const r = tt({ w: 445, kg: 78, m: 1.87, km: 13.8, rho: airDensity(32, 0.4), fit: "amateur", bike: "speed-concept" });
+    expect(Math.abs(r.kmh / 50.9 - 1)).toBeLessThan(0.025);
+  });
+  it("a pro at 500 W averages 46-54 km/h round this twisty prologue, in line with Romandie's (47-51 km/h)", () => {
+    const r = new Ride(course, { rho: 1.18, windX: 0, windZ: 0 }, makeRider(0, "Pro", { massKg: 69.4, heightM: 1.83 }, "tt2", "pro"), { cornerBraking: true, mode: "race" });
+    while (!r.laps.length) { r.player.power = 488; r.step(1 / 30); }
+    const kmh = (course.length / r.laps[0]) * 3.6;
+    console.info(`prologue at 500 W: ${r.laps[0].toFixed(0)} s, ${kmh.toFixed(1)} km/h`);
+    expect(kmh).toBeGreaterThan(46); expect(kmh).toBeLessThan(54);
+  });
+  it("gives pros more corner speed than amateurs, and road bikes more than TT bikes", () => {
+    expect(cornerGrip("pro", bikeById("s5"))).toBeGreaterThan(cornerGrip("amateur", bikeById("s5")));
+    expect(cornerGrip("pro", bikeById("s5"))).toBeGreaterThan(cornerGrip("pro", bikeById("p5")));
   });
 });
 
