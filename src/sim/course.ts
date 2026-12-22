@@ -1,11 +1,13 @@
 import { cornerLimits } from "./physics";
 
-export interface Segment { type: "sprint" | "kom"; name: string; atKm: number; lengthM: number }
+export interface Segment { type: "sprint" | "kom"; name: string; atKm: number; lengthM: number; bonusSeconds?: number[] }
 export interface CourseData {
   id: string; name: string; stage: string; closedLoop: boolean; step: number; length: number; roadHalfWidth: number;
   origin: { lon: number; lat: number; mx: number; my: number }; size: [number, number];
   segments: Segment[]; x: number[]; z: number[]; y: number[]; line: number[]; curv: number[];
   terrain: [number, number]; aerial: [number, number];
+  /** First and last station of every bridge. */
+  bridges?: [number, number][];
 }
 export interface Pose { x: number; y: number; z: number; tx: number; tz: number; grade: number; curv: number; line: number }
 

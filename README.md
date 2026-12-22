@@ -1,0 +1,46 @@
+# Tour of Tampa Bay
+
+An indoor cycling race game on the real streets of St. Petersburg, Florida. It runs in the browser on your own computer, reads your trainer and sensors over Bluetooth, and makes a KICKR follow the road.
+
+## Ride
+
+Double-click `Tour of Tampa Bay.cmd`, or:
+
+```
+npm install
+npm start
+```
+
+Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a trainer, set the power with the up and down arrow keys.
+
+| Key | Does |
+|---|---|
+| ↑ ↓ (Shift for bigger steps) | Power, when no trainer is paired |
+| Space | Sprint, when no trainer is paired |
+| ← → | Steer; let go and you drift back to a wheel or the racing line |
+| C, P, H | Camera, pause, hide the panels |
+
+**After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the setup page offers *Save unfinished ride* next time.
+
+**Your own details:** change them on the setup page, or put defaults in `public/rider.local.json` (never committed): `{"weightKg": 75, "heightM": 1.78, "ftp": 240, "imperial": true}`
+
+## What works, and what is not tested
+
+- Tested automatically: physics, corner speeds, drafting, Bluetooth message formats, and ride files (read back with Garmin's own decoder).
+- **Not yet tested on real hardware:** pairing and controlling a KICKR. The standard trainer protocol (FTMS) follows the published specification. The fallback for older KICKR firmware uses a community-documented Wahoo protocol.
+
+## Adding a course
+
+1. Describe it in `tools/courses/<id>.json`.
+2. `python tools/fetch_data.py <id>` downloads the route, map, aerial photos and elevation.
+3. `python tools/build_course.py <id>` turns them into the files in `public/courses/<id>/`, plus a `preview.png` to check by eye.
+
+Needs Python 3.12 with numpy, scipy and Pillow.
+
+See [docs/PLAN.md](docs/PLAN.md) for the roadmap and [docs/PHYSICS.md](docs/PHYSICS.md) for the physics and its sources.
+
+## Credits
+
+Map data © OpenStreetMap contributors (ODbL). Aerial photos: USGS / USDA NAIP. Elevation: USGS 3DEP.
+
+This is a personal, unofficial project. The company and bicycle names on the boards, banners and bikes are there for local colour, in plain type. None of those companies sponsor or endorse it.

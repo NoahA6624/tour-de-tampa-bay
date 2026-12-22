@@ -4,6 +4,7 @@ import { rng } from "../sim/profiles";
 import type { Heights } from "./ground";
 import { spectator } from "./human";
 import { at, Scatter, Shape, type Spot } from "./instances";
+import { MEDIAN, MOUTH } from "./road";
 import { SPONSORS } from "./sponsors";
 
 const ROWS = SPONSORS.length, INK = "#062b33";
@@ -38,7 +39,9 @@ export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: 
   add(-420, 160, true, 1.1); add(-120, 40, true, 2);
   if (!race) for (const s of d.segments) add(s.atKm * 1000 - 170, s.atKm * 1000 + 40, true, 0.8);
   for (let i = 0; i < n; i++) if (Math.abs(d.curv[i]) > 0.025) add(i * st - 45, i * st + 40, true, 0.55);
-  for (const k of [0, 1] as const) for (let i = 0; i < n; i++) if (gaps[k][i]) { barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], 0.3); }
+  for (const k of [0, 1] as const) for (let i = 0; i < n; i++) { const g = gaps[k][i]; if (g === MOUTH) { barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], 0.3); } else if (g) { barrier[k][i] = g === MEDIAN && k === 0 ? 1 : 0; crowd[k][i] = 0; } }
+  // Nobody stands on the water beside a bridge; the railing does the fencing there.
+  for (const [a, b] of d.bridges ?? []) for (let i = a; i <= b; i++) for (const k of [0, 1] as const) { crowd[k][i] = 0; barrier[k][i] = 0; }
   return { barrier, crowd };
 }
 

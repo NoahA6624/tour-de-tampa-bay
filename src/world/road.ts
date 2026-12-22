@@ -3,16 +3,29 @@ import type { Course } from "../sim/course";
 import type { SideRoad } from "./ground";
 
 /** For each station and side: is there a side street here? Kerbs stop and barriers close it off. */
+export const MOUTH = 1, OWN_ROAD = 2, MEDIAN = 3;
 export function mouths(course: Course, roads: SideRoad[]): [Uint8Array, Uint8Array] {
   const { d, n } = course, hw = d.roadHalfWidth, out: [Uint8Array, Uint8Array] = [new Uint8Array(n), new Uint8Array(n)];
   const cell = 16, grid = new Map<string, [number, number, number][]>();
   for (const r of roads) for (let i = 0; i < r.p.length; i += 3) { const k = `${Math.floor(r.p[i] / cell)},${Math.floor(r.p[i + 1] / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push([r.p[i], r.p[i + 1], r.w]); }
+  // The course itself can pass close by a second time: a crossing must stay open, a parallel carriageway gets a median.
+  const own = new Map<string, number[]>(), ownCell = 24;
+  for (let i = 0; i < n; i++) { const k = `${Math.floor(d.x[i] / ownCell)},${Math.floor(d.z[i] / ownCell)}`; (own.get(k) ?? own.set(k, []).get(k)!).push(i); }
+  const other = (i: number, x: number, z: number, tx: number, tz: number) => {
+    let found = 0; const a = Math.floor(x / ownCell), b = Math.floor(z / ownCell);
+    for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (const j of own.get(`${u},${v}`) ?? []) {
+      const gap = Math.min(Math.abs(i - j), n - Math.abs(i - j)) * d.step; if (gap < 40 || Math.hypot(d.x[j] - x, d.z[j] - z) > hw + 3.2) continue;
+      const k = (j + 1) % n, q = Math.hypot(d.x[k] - d.x[j], d.z[k] - d.z[j]) || 1, dot = (tx * (d.x[k] - d.x[j]) + tz * (d.z[k] - d.z[j])) / q; if (Math.abs(dot) < 0.85) return OWN_ROAD; found = MEDIAN;
+    }
+    return found;
+  };
   for (let i = 0; i < n; i++) {
     const p = course.pose(i * d.step);
     [-1, 1].forEach((side, s) => {
       const x = p.x - p.tz * side * (hw + 1.5), z = p.z + p.tx * side * (hw + 1.5), a = Math.floor(x / cell), b = Math.floor(z / cell);
       for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++)
-        for (const q of grid.get(`${u},${v}`) ?? []) if (Math.hypot(q[0] - x, q[1] - z) < q[2] / 2 + 1.6) out[s][i] = 1;
+        for (const q of grid.get(`${u},${v}`) ?? []) if (Math.hypot(q[0] - x, q[1] - z) < q[2] / 2 + 1.6) out[s][i] = MOUTH;
+      out[s][i] = other(i, p.x - p.tz * side * (hw + 1), p.z + p.tx * side * (hw + 1), p.tx, p.tz) || out[s][i];
     });
   }
   return out;
@@ -103,6 +116,14 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
         for (let q = 0; q < prof.length - 1; q++) { const a = base + q, b = a + prof.length; if (side > 0) ki.push(a, a + 1, b, b, a + 1, b + 1); else ki.push(a, b, a + 1, a + 1, b, b + 1); }
       }
     });
+    // Bridges: solid parapets, a deck edge you can see from the bank, and piers down to the water.
+    for (const [b0, b1] of d.bridges ?? []) for (let i = Math.max(c, b0 - 4); i < Math.min(e, b1 + 4); i++) for (const side of [-1, 1]) {
+      if (gaps[side > 0 ? 1 : 0][i % n] > 1) continue;
+      const prof = [[3.95, 0.1], [3.95, 1.02], [4.0, 1.08], [4.25, 1.08], [4.3, 1.0], [4.3, -1.1], [0, -1.15]], base = kp.length / 3;
+      for (const p of [poses[i], poses[i + 1]]) for (const [o, y] of prof) { const u = side * (hw + o) * (o ? 1 : 0); kp.push(p.x - p.tz * u, p.y + y, p.z + p.tx * u); kr.push(u, 0, 0); const g = y > 0.9 ? 0.6 : y < 0 ? 0.3 : 0.5; kc.push(g, g * 0.985, g * 0.94); }
+      for (let q = 0; q < prof.length - 1; q++) { const a = base + q, b = a + prof.length; if (side > 0) ki.push(a, a + 1, b, b, a + 1, b + 1); else ki.push(a, b, a + 1, a + 1, b, b + 1); }
+      if ((i - b0) % 9 === 0 && side > 0) { const p = poses[i], w = hw + 3.4, k = kp.length / 3; for (const s of [-1, 1]) for (const [u, y] of [[-w, -1.1], [w, -1.1], [-w, -7], [w, -7]]) { kp.push(p.x - p.tz * u + p.tx * s * 0.45, p.y + y, p.z + p.tx * u + p.tz * s * 0.45); kr.push(0, 0, 0); kc.push(0.42, 0.41, 0.38); } ki.push(k, k + 1, k + 2, k + 2, k + 1, k + 3, k + 4, k + 6, k + 5, k + 5, k + 6, k + 7, k, k + 2, k + 4, k + 4, k + 2, k + 6, k + 1, k + 5, k + 3, k + 3, k + 5, k + 7); }
+    }
     if (ki.length) { const k = new THREE.Mesh(geometry(kp, kr, ki, kc), kerb); k.receiveShadow = true; g.add(k); }
   }
   // Side streets, grouped into 300 m tiles.

@@ -54,26 +54,64 @@ P = np.column_stack(to_xz([p["x"] for p in route["track_points"]], [p["y"] for p
 
 
 def despike(p):
-    """Drop duplicate points and the little out-and-back spikes the route planner leaves behind."""
-    p = list(map(tuple, p))
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(p) - 1, -1, -1):
-            a, b, c = np.array(p[i - 1]), np.array(p[i]), np.array(p[(i + 1) % len(p)])
-            u, v = b - a, c - b
-            lu, lv = np.hypot(*u), np.hypot(*v)
-            if lu < 1.5 or lv < 1.5 or np.dot(u, v) / (lu * lv) < -0.5:
-                p.pop(i)
-                changed = True
-                break
+    """Drop duplicate points and short out-and-back spikes left by the route planner, but keep real turnarounds."""
+    p = [np.array(q) for q in p]
+    i = 0
+    while i < len(p) and len(p) > 3:
+        n = len(p)
+        a, b, c = p[i - 1], p[i], p[(i + 1) % n]
+        u, v = b - a, c - b
+        lu, lv = np.hypot(*u), np.hypot(*v)
+        drop = lu < 1.5
+        if not drop and lv > 0 and np.dot(u, v) / (lu * lv) < -.5:
+            # How far does the way back retrace the way out? Real turnarounds do so for a long way.
+            back, legs = 0.0, 0.0
+            for k in range(1, 40):
+                q, prev = p[(i + k) % n], p[(i + k - 1) % n]
+                legs += np.hypot(*(q - prev))
+                near = min(np.hypot(*(q - (p[i - m] + (p[i - m - 1] - p[i - m]) * t))) for m in range(0, 30) for t in (0, .25, .5, .75))
+                if near > 14 or legs > 120:
+                    break
+                back = legs
+            drop = back < 45 and legs <= 120
+        if drop:
+            p.pop(i)
+            i = max(0, i - 2)
+        else:
+            i += 1
     return np.array(p)
 
 
 P = despike(P)
-closed = np.vstack([P, P[:1]])
-seg = np.hypot(*np.diff(closed, axis=0).T)
-cum = np.concatenate([[0], np.cumsum(seg)])
+
+
+def split_carriageways(p, shift):
+    """Where the route uses one road in both directions, ride each way on its own side, as on a dual carriageway."""
+    q, st = resample(np.vstack([p, p[:1]]), 4.0)
+    n = len(q)
+    t = np.roll(q, -3, 0) - np.roll(q, 3, 0)
+    t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+    tree, mask = cKDTree(q), np.zeros(n)
+    for i, near in enumerate(tree.query_ball_point(q, 13)):
+        for j in near:
+            if min(abs(i - j), n - abs(i - j)) > 6 and np.dot(t[i], t[j]) < -.8:
+                mask[i] = 1
+                break
+    mask = ndimage.binary_closing(np.r_[mask, mask, mask] > 0, iterations=8)[n:2 * n]
+    lab, cnt = ndimage.label(mask)
+    for k in range(1, cnt + 1):                            # ignore brushes shorter than 60 m
+        if (lab == k).sum() * st < 60:
+            mask[lab == k] = False
+    # Measure from the middle of the two tracks, so roads already drawn as separate carriageways are not pushed further.
+    off = np.zeros(n)
+    for i in np.nonzero(mask)[0]:
+        nr = np.array([-t[i, 1], t[i, 0]])
+        opp = [np.dot(q[j] - q[i], nr) for j in tree.query_ball_point(q[i], 26) if np.dot(t[i], t[j]) < -.8]
+        gap = -np.median(opp) if opp else 0                # how far right of the other direction we already are
+        off[i] = max(0, shift - max(gap, 0)) / 2 if gap >= 0 else (shift - gap) / 2
+    off = ndimage.gaussian_filter1d(off, 4, mode="wrap")
+    print(f"shared road split into two carriageways: {mask.sum() * st / 1000:.1f} km")
+    return q + np.column_stack([-t[:, 1], t[:, 0]]) * off[:, None]
 
 
 def resample(line, step):
@@ -83,6 +121,13 @@ def resample(line, step):
     return np.column_stack([np.interp(s, c, line[:, 0]), np.interp(s, c, line[:, 1])]), c[-1] / n
 
 
+if cfg.get("terrainCell"):                                 # courses with out-and-back roads
+    P = split_carriageways(P, 2 * cfg["roadHalfWidth"] + 1.6)
+closed = np.vstack([P, P[:1]])
+seg = np.hypot(*np.diff(closed, axis=0).T)
+cum = np.concatenate([[0], np.cumsum(seg)])
+
+
 C, _ = resample(closed, STEP)
 C = ndimage.gaussian_filter1d(C, 2.2, axis=0, mode="wrap")
 C, step = resample(np.vstack([C, C[:1]]), STEP)
@@ -90,7 +135,33 @@ N = len(C)
 T = np.roll(C, -1, 0) - np.roll(C, 1, 0)
 T /= np.hypot(*T.T)[:, None]
 NRM = np.column_stack([-T[:, 1], T[:, 0]])           # points to the rider's right
-elev = ndimage.gaussian_filter1d(sample(dem, C[:, 0], C[:, 1]), 14, mode="wrap")
+raw_y = sample(dem, C[:, 0], C[:, 1])
+# The elevation data has bridges removed, so the road there dives to the water. Rebuild each deck as a gentle arch.
+bridge = np.zeros(N, bool)
+for e in elements:
+    t = e.get("tags", {})
+    if t.get("bridge") and t.get("highway") in ("trunk", "primary", "secondary", "tertiary", "residential", "unclassified"):
+        g = geom(e)
+        dd = [np.hypot(*(C - q_).T) for q_ in np.vstack([g[:1], g.mean(0)[None], g[-1:]])]
+        for i in np.nonzero(np.min(dd, 0) < 9)[0]:
+            if min(abs(np.dot(T[i], (g[-1] - g[0]) / max(np.hypot(*(g[-1] - g[0])), 1e-6))), 1) > .8:
+                bridge[i] = True
+bridge |= raw_y < .15
+bridge = ndimage.binary_closing(np.r_[bridge, bridge, bridge], iterations=12)[N:2 * N]
+decks = []
+lab, cnt = ndimage.label(bridge)
+for k in range(1, cnt + 1):
+    i = np.nonzero(lab == k)[0]
+    if len(i) * step < 12:
+        continue
+    a, b = max(0, i[0] - 22), min(N - 1, i[-1] + 22)      # 45 m ramps either side
+    span = np.arange(a, b + 1)
+    u = (span - a) / max(1, b - a)
+    rise = 1.0 + min(2.6, len(i) * step / 55)
+    raw_y[span] = raw_y[a] + (raw_y[b] - raw_y[a]) * u + rise * np.sin(np.pi * u) ** 1.3
+    decks.append([int(i[0]), int(i[-1])])
+    print(f"bridge at km {i[0] * step / 1000:.2f}, {len(i) * step:.0f} m long, {raw_y[span].max():.1f} m high")
+elev = ndimage.gaussian_filter1d(raw_y, 14, mode="wrap")
 elev = np.maximum(elev, 0.6)
 
 # Racing line: minimise bending inside the usable road (outside - apex - outside), as riders do.
@@ -110,13 +181,14 @@ curv = ndimage.gaussian_filter1d(2 * cross / np.maximum(la * lb * lc, 1e-6), 1.5
 
 course = dict(id=cfg["id"], name=cfg["name"], stage=cfg["stage"], closedLoop=cfg["closedLoop"], step=step, length=step * N,
               roadHalfWidth=cfg["roadHalfWidth"], origin=dict(lon=CLON, lat=CLAT, mx=MX, my=MY), size=[SIZE_X, SIZE_Z],
-              segments=cfg["segments"],
+              segments=cfg["segments"], bridges=decks,
               x=np.round(C[:, 0], 2).tolist(), z=np.round(C[:, 1], 2).tolist(), y=np.round(elev, 3).tolist(),
               line=np.round(off, 2).tolist(), curv=np.round(curv, 5).tolist())
 tree_c = cKDTree(C)
 
 # ---------------------------------------------------------------- terrain: 6 m grid, centimetres, road corridor levelled
-GW, GH = round(SIZE_X / 6) + 1, round(SIZE_Z / 6) + 1
+CELL = cfg.get("terrainCell", 6)
+GW, GH = round(SIZE_X / CELL) + 1, round(SIZE_Z / CELL) + 1
 gx, gz = np.meshgrid(np.linspace(-.5, .5, GW) * SIZE_X, np.linspace(-.5, .5, GH) * SIZE_Z)
 ground = sample(ndimage.gaussian_filter(np.where(dem_water, -2.2, np.maximum(dem, .45)), .8), gx, gz)
 d, i = tree_c.query(np.column_stack([gx.ravel(), gz.ravel()]))
@@ -124,14 +196,19 @@ d, i = d.reshape(gx.shape), i.reshape(gx.shape)
 hw = cfg["roadHalfWidth"]
 blend = np.clip((d - (hw + 7)) / 14, 0, 1)
 land = ground > 0
-ground = np.where(land | (d < hw + 7), (elev[i] - .12) * (1 - blend) + ground * blend, ground)
+on_deck = np.zeros(N, bool)
+for a_, b_ in decks:
+    on_deck[a_:b_ + 1] = True
+wide = 7 + max(0, CELL - 6)
+blend = np.clip((d - (hw + wide)) / 14, 0, 1)
+ground = np.where((land | (d < hw + wide)) & ~(on_deck[i] & ~land), (elev[i] - .12) * (1 - blend) + ground * blend, ground)
 np.round(ground * 100).astype("<i2").tofile(OUT / "terrain.bin")
 course["terrain"] = [GW, GH]
 
 # ---------------------------------------------------------------- aerial tiles and vegetation mask
 rgb = Image.fromarray(aerial[..., :3])
 rgb = ImageEnhance.Color(ImageEnhance.Contrast(rgb).enhance(1.05)).enhance(1.25)
-TX, TZ = 2, 3
+TX, TZ = cfg.get("aerialOut", [2, 3])
 tw, th = rgb.width // TX, rgb.height // TZ
 for j in range(TZ):
     for i_ in range(TX):
@@ -140,7 +217,7 @@ course["aerial"] = [TX, TZ]
 r, g, bl, nir = [aerial[..., n].astype(np.float32) for n in range(4)]
 ndvi = (nir - r) / (nir + r + 1)
 veg = np.clip((ndimage.gaussian_filter(ndvi, 1) - .05) / .15, 0, 1)
-Image.fromarray((veg * 255).astype(np.uint8)).resize((1024, 1194), Image.BILINEAR).save(OUT / "veg.png")
+Image.fromarray((veg * 255).astype(np.uint8)).resize((1024, round(1024 * SIZE_Z / SIZE_X)), Image.BILINEAR).save(OUT / "veg.png")
 
 # ---------------------------------------------------------------- buildings
 AW, AH = aerial.shape[1], aerial.shape[0]
@@ -182,7 +259,7 @@ for e in elements:
         lv = number(t.get("building:levels"))
         h = number(t.get("height")) or (lv * 3.3 if lv else 4.5 if area < 300 else 7)
         dist = tree_c.query(p)[0].min()
-        if area < 18 or dist < hw - .5 or (dist > 260 and h < 9) or (dist > 900 and h < 22):
+        if area < 18 or dist < hw + (1.5 if cfg.get("terrainCell") else -.5) or (dist > 260 and h < 9) or (dist > 900 and h < 22):
             continue
         base = float(np.percentile(sample(ground, p[:, 0], p[:, 1]), 20))
         kind = t["building"]

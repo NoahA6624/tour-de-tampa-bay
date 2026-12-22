@@ -21,7 +21,7 @@ export function bodyGeometry(): THREE.BufferGeometry {
   const J = restJoints(), sides = ["L", "R"] as const;
   const [pel, wai] = J.pelvis, che = J.chest[0], nek = J.chest[1], hd = J.neck[1], W = 0.70;
   const torso: Sdf[] = [cone(a3(pel), a3(wai), 0.103, 0.102, W), cone(a3(wai), a3(che), 0.102, 0.113, W), cone(a3(che), mix(che, nek, 0.72), 0.115, 0.088, W)];
-  const glute = [1, -1].map((x) => ball([x * 0.066, 0.985, -0.218], 0.086)), pecs = [1, -1].map((x) => egg([x * 0.07, 1.165, 0.17], [0.075, 0.05, 0.07])), lat = [1, -1].map((x) => cone([x * 0.13, 1.27, 0.14], [x * 0.085, 1.13, -0.03], 0.052, 0.05));
+  const glute = [1, -1].map((x) => ball([x * 0.066, 0.985, -0.218], 0.086)), pecs = [1, -1].map((x) => egg([x * 0.07, 1.172, 0.165], [0.08, 0.042, 0.075])), lat = [1, -1].map((x) => cone([x * 0.13, 1.27, 0.14], [x * 0.085, 1.13, -0.03], 0.052, 0.05));
   const blades = [1, -1].map((x) => cone([x * 0.075, 1.325, 0.13], [x * 0.10, 1.28, 0.06], 0.034, 0.03)), trap = [1, -1].map((x) => cone(mix(nek, hd, 0.15, x * 0.02), [x * 0.16, 1.305, 0.215], 0.042, 0.04)), neck = cone(mix(che, nek, 0.8), mix(nek, hd, 1.05), 0.06, 0.053);
   const legs = sides.map((s) => {
     const x = s === "L" ? 1 : -1, [h, k] = J[`thigh${s}`], a = J[`shin${s}`][1], up = V(0, 0.905, 0.42), back = V(0, -0.45, -0.89).multiplyScalar(-1);

@@ -8,7 +8,7 @@ import { loadSettings, type Settings } from "./ui/settings";
 import { el, showSetup } from "./ui/setup";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
-const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront" }];
+const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.7 mi)" }];
 const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], TEAMS = ["team", "ybor", "gulf", "skyway", "pelican"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
 const ui = document.getElementById("ui")!, canvas = document.getElementById("view") as HTMLCanvasElement, hub = new DeviceHub();
 

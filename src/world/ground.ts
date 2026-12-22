@@ -38,7 +38,7 @@ export function buildTerrain(course: Course, hts: Heights, aerial: THREE.Texture
     m.customProgramCacheKey = () => "terrain";
     return m;
   });
-  const SX = 6, SZ = 9;                                   // chunks, for view culling; each lies inside one aerial tile
+  const SX = ax * Math.max(1, Math.round(sx / ax / 560)), SZ = az * Math.max(1, Math.round(sz / az / 560));                                   // chunks, for view culling; each lies inside one aerial tile
   for (let cj = 0; cj < SZ; cj++) for (let ci = 0; ci < SX; ci++) {
     const i0 = Math.round((ci * (W - 1)) / SX), i1 = Math.round(((ci + 1) * (W - 1)) / SX), j0 = Math.round((cj * (H - 1)) / SZ), j1 = Math.round(((cj + 1) * (H - 1)) / SZ);
     const w = i1 - i0 + 1, h = j1 - j0 + 1, pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), idx: number[] = [];

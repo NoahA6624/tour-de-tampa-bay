@@ -1,5 +1,73 @@
 {
-  "id": "north-loop", "name": "North Loop Circuit", "stage": "Stage 1", "rwgpsId": "58187452",
-  "bbox": [-82.645, 27.76, -82.595, 27.882], "aerialGrid": [5, 14], "terrainCell": 9, "aerialOut": [3, 9], "aerialPixel": 1.5,
-  "closedLoop": true, "roadHalfWidth": 5.5, "segments": [], "avenues": []
+  "id": "north-loop",
+  "name": "North Loop Circuit",
+  "stage": "Stage 1",
+  "rwgpsId": "58187452",
+  "bbox": [
+    -82.645,
+    27.76,
+    -82.595,
+    27.882
+  ],
+  "aerialGrid": [
+    3,
+    9
+  ],
+  "terrainCell": 9,
+  "aerialOut": [
+    3,
+    9
+  ],
+  "closedLoop": true,
+  "roadHalfWidth": 5.5,
+  "segments": [
+    {
+      "type": "sprint",
+      "name": "62nd Avenue Sprint",
+      "atKm": 10.9,
+      "lengthM": 300,
+      "bonusSeconds": [
+        3,
+        2,
+        1
+      ]
+    },
+    {
+      "type": "kom",
+      "name": "San Martin Bridge",
+      "atKm": 15.67,
+      "lengthM": 130
+    },
+    {
+      "type": "sprint",
+      "name": "4th Street Sprint",
+      "atKm": 31.0,
+      "lengthM": 300,
+      "bonusSeconds": [
+        3,
+        2,
+        1
+      ]
+    }
+  ],
+  "avenues": [
+    [
+      0,
+      0.5,
+      1,
+      16
+    ],
+    [
+      1.45,
+      2.6,
+      0,
+      19
+    ],
+    [
+      2.95,
+      6.7,
+      1,
+      26
+    ]
+  ]
 }

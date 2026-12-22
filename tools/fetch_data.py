@@ -27,12 +27,12 @@ def naip(b, w, h, depth=0):
     q = urllib.parse.urlencode(dict(bbox=",".join(f"{v:.7f}" for v in b), bboxSR=4326, imageSR=4326,
                                     size=f"{w},{h}", format="tiff", bandIds="0,1,2,3", f="image"))
     try:
-        d = get(f"{NAIP}?{q}", timeout=25)
+        d = get(f"{NAIP}?{q}", timeout=75)  # about 20 s each, whatever the size
         if d[:2] == b"II":
             return np.array(Image.open(io.BytesIO(d)))
     except Exception:
         pass
-    if depth == 3:
+    if depth == 2:
         raise RuntimeError(f"aerial tile {b} is unavailable, try again later")
     x0, y0, x1, y1 = b
     xm, ym, hw, hh = (x0 + x1) / 2, (y0 + y1) / 2, w // 2, h // 2
