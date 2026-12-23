@@ -8,7 +8,7 @@ const short = <T,>(all: T[], me: (q: T) => boolean) => all.filter((q, i) => i < 
 
 export function raceTable(race: Race, all: Standing[]) {
   const best = (k: "points" | "climb") => all.reduce((a, b) => (b[k] > a[k] ? b : a)), points = best("points"), climb = best("climb");
-  const t = table(["", "Rider", "Team", "Time", "Bonus"], short(all, (q) => q.unit === race.me).map((q) => ({ me: q.unit === race.me, cells: [`${q.place}`, q.unit === race.me ? "You" : q.unit.r.name, q.team, q.place === 1 ? clock(q.time) : q.time - all[0].time < 0.5 ? "same time" : gapText(q.time - all[0].time), q.bonus ? `${q.bonus} s` : ""] })));
+  const t = table(["", "Rider", "Team", "Time", "Bonus"], short(all, (q) => q.unit === race.me).map((q) => ({ me: q.unit === race.me, cells: [`${q.place}`, q.unit === race.me ? "You" : q.unit.r.name, q.team, q.down ? `${q.down} ${q.down > 1 ? "laps" : "lap"} down` : q.place === 1 ? clock(q.time) : q.time - all[0].time < 0.5 ? "same time" : gapText(q.time - all[0].time), q.bonus ? `${q.bonus} s` : ""] })));
   const who = (q: Standing) => (q.unit === race.me ? "you" : q.unit.r.name);
   return el("div", {}, t, el("p", { textContent: `Green jersey: ${who(points)}, ${points.points} points.${climb.climb ? ` Polka dots: ${who(climb)}, ${climb.climb}.` : ""}` }));
 }

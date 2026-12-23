@@ -6,20 +6,21 @@ import { spectator } from "./human";
 import { simplify } from "./detail";
 import { at, Scatter, Shape, type Spot } from "./instances";
 import { MEDIAN, MOUTH } from "./road";
-import { SPONSORS } from "./sponsors";
+import { sponsorsFor } from "./sponsors";
+import { buildViaducts, type Viaduct } from "./viaduct";
 import type { Piece } from "./stream";
 
-const ROWS = SPONSORS.length, INK = "#062b33";
+const ROWS = sponsorsFor().length, INK = "#062b33";
 export const HEAD = "italic 900 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
 
 function fit(g: CanvasRenderingContext2D, text: string, font: string, max: number, px: number) {
   const f = (s: number) => { const m = /^(italic )?(\d+) (.*)$/.exec(font)!; return `${m[1] ?? ""}${m[2]} ${s}px ${m[3]}`; };
   do { g.font = f(px); px -= 2; } while (g.measureText(text).width > max && px > 10);
 }
-function boards(): THREE.CanvasTexture {
+function boards(where?: string): THREE.CanvasTexture {
   const c = document.createElement("canvas"), W = 1024, H = 352; c.width = W; c.height = H * ROWS;
   const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle";
-  SPONSORS.forEach((s, i) => { g.fillStyle = s.bg; g.fillRect(0, i * H, W, H); g.fillStyle = s.fg; fit(g, s.name, s.font ?? "900 Arial, sans-serif", W * 0.88, 170); g.fillText(s.name, W / 2, (i + 0.5) * H); });
+  sponsorsFor(where).forEach((s, i) => { g.fillStyle = s.bg; g.fillRect(0, i * H, W, H); g.fillStyle = s.fg; fit(g, s.name, s.font ?? "900 Arial, sans-serif", W * 0.88, 170); g.fillText(s.name, W / 2, (i + 0.5) * H); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 function sign(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
@@ -38,6 +39,8 @@ export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: 
   const { n, d } = course, st = d.step, barrier: Zones["barrier"] = [new Uint8Array(n), new Uint8Array(n)], crowd: Zones["crowd"] = [new Float32Array(n), new Float32Array(n)];
   const add = (from: number, to: number, fence: boolean, density: number, side = 0) => { for (let s = from; s <= to; s += st) { const i = Math.floor(course.wrap(s) / st); for (const k of [0, 1]) if (!side || k === (side > 0 ? 1 : 0)) { if (fence) barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], density); } } };
   add(0, d.length, false, 0.035);
+  // A downtown circuit is fenced all the way round.
+  if (d.criterium) add(0, d.length, true, 0.45);
   add(-420, 160, true, 1.1); add(-120, 40, true, 2);
   for (const km of race ? d.timeChecks : d.segments.map((s) => s.atKm)) add(km * 1000 - 170, km * 1000 + 40, true, 0.8);
   for (let i = 0; i < n; i++) if (Math.abs(d.curv[i]) > 0.025) add(i * st - 45, i * st + 40, true, 0.55);
@@ -67,8 +70,8 @@ function person(detail: boolean): THREE.BufferGeometry {
   return s.build();
 }
 
-export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][] }) {
-  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77);
+export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }) {
+  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, city = (d.city ?? "St. Petersburg").toUpperCase(), zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77);
   const STEEL = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), steel = STEEL, DARK = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
 
   // ---- barriers with sponsor boards
@@ -97,7 +100,7 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   for (let x = -1.05; x < 1.1; x += 0.15) frame.add(new THREE.BoxGeometry(0.014, 0.9, 0.014), 0xffffff, at(x, 0.6, -0.015));
   const farFrame = new Shape().add(new THREE.BoxGeometry(LEN * 0.98, 0.05, 0.05), 0xffffff, at(0, 1.08, 0)).build();
   const board = new THREE.PlaneGeometry(2.38, 0.82).translate(0, 0.6, 0.026);
-  const boardMat = std({ map: boards(), roughness: 0.55, side: THREE.DoubleSide });
+  const boardMat = std({ map: boards(d.city), roughness: 0.55, side: THREE.DoubleSide });
   boardMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst;").replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.y = (vMapUv.y + float(${ROWS - 1}) - aInst.y) / float(${ROWS});`); };
   const fences = [new Scatter(spots, frame.build(), farFrame, steel, 45, 260, { shadow: true, maxNear: 160, maxFar: 420 }), new Scatter(spots, board, null, boardMat, 420, 420, { maxNear: 900, maxFar: 0 })];
 
@@ -129,21 +132,22 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   });
   paint(0, 3, (c, w, h) => { c.fillStyle = "#f4f4f0"; c.fillRect(0, 0, w, h); c.fillStyle = "#14171a"; const q = w / 32; for (let y = 0; y < 2; y++) for (let x = 0; x < 32; x++) if ((x + y) % 2) { c.fillRect(x * q, y * q, q, q); c.fillRect(x * q, h - (y + 1) * q, q, q); } c.fillStyle = "#0a7f8c"; fit(c, "TOUR OF TAMPA BAY", HEAD, w * 0.7, 230); c.fillText("TOUR OF TAMPA BAY", w / 2, h / 2 + 8); });
   const line = (km: number, col: string) => paint(km * 1000, 0.5, (c, w, h) => { c.fillStyle = col; c.fillRect(0, 0, w, h); });
-  if (race) for (const km of d.timeChecks) line(km, "#f4c430"); else for (const s of d.segments) line(s.atKm, s.type === "sprint" ? "#1f9d55" : "#f4f4f0");
+  const onRoad = d.segments.filter((s) => s.atKm > 0); // a sprint on the finish line needs no arch of its own
+  if (race) for (const km of d.timeChecks) line(km, "#f4c430"); else for (const s of onRoad) line(s.atKm, s.type === "sprint" ? "#1f9d55" : "#f4f4f0");
   const head = (text: string, sub: string, bg: string, fg: string, acc: string, dots?: string) => sign(2048, 272, (c, w, h) => {
     c.fillStyle = bg; c.fillRect(0, 0, w, h); if (dots) { c.fillStyle = dots; for (let y = 0; y < 5; y++) for (let x = 0; x < 40; x++) { c.beginPath(); c.arc(x * 56 + (y % 2) * 28, y * 62 + 10, 17, 0, 7); c.fill(); } c.fillStyle = bg; c.fillRect(w * 0.16, 28, w * 0.68, h - 56); }
     if (!dots) wave(c, w, h, h * 0.86, acc); c.fillStyle = fg; fit(c, text, HEAD, w * 0.66, 178); c.fillText(text, w / 2, h * 0.43); c.font = "700 42px Arial"; c.fillText(sub, w / 2, h * 0.8 - (dots ? 4 : 10));
   });
   const post = (bg: string, fg: string, t: string) => sign(128, 784, (c, w, h) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.translate(w / 2, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = fg; fit(c, t, HEAD, h * 0.86, 92); c.fillText(t, 0, 0); });
-  gantry(0.3, () => [head("FINISH", "TOUR OF TAMPA BAY  ·  ST. PETERSBURG", "#f4c430", INK, "#0a7f8c"), head("TOUR OF TAMPA BAY", "THANK YOU, ST. PETE", "#0a7f8c", "#ffffff", "#f4c430"), post("#0a7f8c", "#ffffff", "TOUR OF TAMPA BAY")], 2);
-  if (!race) for (const s of d.segments) {
+  gantry(0.3, () => [head("FINISH", `TOUR OF TAMPA BAY  ·  ${city}`, "#f4c430", INK, "#0a7f8c"), head("TOUR OF TAMPA BAY", `THANK YOU, ${city === "TAMPA" ? city : "ST. PETE"}`, "#0a7f8c", "#ffffff", "#f4c430"), post("#0a7f8c", "#ffffff", "TOUR OF TAMPA BAY")], 2);
+  if (!race) for (const s of onRoad) {
     const green = s.type === "sprint";
     gantry(s.atKm * 1000, () => [green ? head("SPRINT", s.name.toUpperCase(), "#1f9d55", "#ffffff", "#ffffff") : head("KOM", s.name.toUpperCase(), "#ffffff", "#c81d25", "#c81d25", "#c81d25"), head("TOUR OF TAMPA BAY", s.name.toUpperCase(), "#0a7f8c", "#ffffff", "#f4c430"), post(green ? "#1f9d55" : "#ffffff", green ? "#ffffff" : "#c81d25", green ? "SPRINT" : "MOUNTAIN")]);
   }
   // A time trial has clocks where a road race has sprints.
-  else d.timeChecks.forEach((km, i) => gantry(km * 1000, () => [head(`TIME CHECK ${i + 1}`, "TOUR OF TAMPA BAY", INK, "#f4c430", "#0a7f8c"), head("TOUR OF TAMPA BAY", "ST. PETERSBURG", "#0a7f8c", "#ffffff", "#f4c430"), post(INK, "#f4c430", `TIME CHECK ${i + 1}`)]));
+  else d.timeChecks.forEach((km, i) => gantry(km * 1000, () => [head(`TIME CHECK ${i + 1}`, "TOUR OF TAMPA BAY", INK, "#f4c430", "#0a7f8c"), head("TOUR OF TAMPA BAY", city, "#0a7f8c", "#ffffff", "#f4c430"), post(INK, "#f4c430", `TIME CHECK ${i + 1}`)]));
   // The red kite at one kilometre to go.
-  gantry(d.length - 1000, () => [head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), post("#c8102e", "#ffffff", "FLAMME ROUGE")]);
+  if (!d.criterium) gantry(d.length - 1000, () => [head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), post("#c8102e", "#ffffff", "FLAMME ROUGE")]);
   // Distance-to-go boards on both sides.
   const marks: [number, string][] = []; for (let k = 2; k * 1000 < d.length; k++) marks.push([k * 1000, `${k}`]); for (const m of [500, 300, 200, 150, 100, 50]) marks.push([m, `${m}`]);
   for (const [left, label] of marks) piece(d.length - left, () => {
@@ -159,6 +163,9 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   const flagMat = std({ map: flag, roughness: 0.8 });
   flagMat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aInst.y)/3.;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.z += sin(uTime*3.+position.y*2.5+aInst.x*20.)*.06*position.x;"); };
   const lamps = [new Scatter(poles, lamp.build(), null, std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(poles, new Shape().add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0)).add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0, 0, Math.PI)).build(), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
+
+  // ---- elevated highways
+  pieces.push(...buildViaducts(water.viaducts ?? [], hts));
 
   // ---- marina
   const boat = new Shape(), hull = new THREE.CylinderGeometry(0.5, 0.36, 0.17, 12, 1).scale(1, 1, 0.32); boat.add(hull, 0xf5f5f2, at(0, 0.05, 0)).add(new THREE.BoxGeometry(0.34, 0.09, 0.17), 0xe9e9e4, at(-0.05, 0.17, 0)).add(new THREE.BoxGeometry(0.3, 0.035, 0.175), 0x26323a, at(-0.05, 0.185, 0)).add(new THREE.CylinderGeometry(0.006, 0.008, 1.25, 5), 0xd9dcdd, at(0.06, 0.75, 0)).add(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), 0x2c4a7a, at(-0.14, 0.3, 0, 0, 0, Math.PI / 2));

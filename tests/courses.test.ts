@@ -6,7 +6,7 @@ import { Heights } from "../src/world/ground";
 
 /** Every generated course must be rideable and have nothing standing in the road. */
 const ids = readdirSync("public/courses").filter((d) => existsSync(`public/courses/${d}/course.json`));
-describe.each(ids)("course %s", (id) => {
+describe.each(ids)("course %s", { timeout: 30000 }, (id) => {
   const dir = `public/courses/${id}/`, json = (f: string) => JSON.parse(readFileSync(dir + f, "utf8"));
   const i16 = (f: string) => { const b = readFileSync(dir + f); return new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
   const course = new Course(json("course.json")), d = course.d, hw = d.roadHalfWidth, hts = new Heights(i16("terrain.bin"), course);

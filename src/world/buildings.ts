@@ -3,17 +3,19 @@ import type { Course } from "../sim/course";
 import { rng } from "../sim/profiles";
 import { bounds, type Piece } from "./stream";
 
-export interface Building { h: number; y: number; s: "house" | "mid" | "tower" | "garage"; p: number[]; n?: string }
+export interface Building { h: number; y: number; s: "house" | "mid" | "tower" | "garage" | "glass" | "arena"; p: number[]; n?: string }
 
 const WALLS: Record<Building["s"], number[]> = {
   house: [0xe9e4d6, 0xd9e2e2, 0xf1ead2, 0xc9d6c8, 0xe6cfb8, 0xb9c8d4, 0xf4f2ec, 0xd8c7a6],
   mid: [0xe8dfcd, 0xd9c6a8, 0xf0ebe0, 0xc9a98a, 0xd2d0c8, 0xe4d3c0, 0xb98a6a, 0xdedcd4],
   tower: [0xeae6dc, 0xd8dcdd, 0xe3d5bf, 0xf2f0ea, 0xc4cdd2, 0xdcc9ae],
   garage: [0xc9c5bb, 0xbdbab2],
+  glass: [0xdfe5e8, 0xcfd8dc, 0xe8e6e0],
+  arena: [0xeceff0],
 };
 const ROOFS = [0x6d5a4c, 0x7b7a78, 0x8e4f38, 0x5b5d60, 0x9b8a78, 0xa85f43];
 const LANDMARK: [RegExp, number][] = [[/Vinoy Resort/, 0xe3a08c], [/Vinoy/, 0xe3a08c], [/Museum of Fine Arts/, 0xf3eee2], [/Salvador Dal/, 0xbfbdb7]];
-const STYLE = { house: 0, mid: 1, tower: 2, garage: 3 };
+const STYLE = { house: 0, mid: 1, tower: 2, garage: 3, glass: 4, arena: -1 };
 
 /** Windows, frames, floor lines and ground-floor glazing drawn from wall coordinates in metres. */
 const facade = /* glsl */ `
@@ -21,12 +23,13 @@ const facade = /* glsl */ `
   float glass = 0., lod = 1.-smoothstep(140., 700., length(vViewPosition));
   vec4 wn = texture2D(noiseMap, w*.13+seed), wf = texture2D(noiseMap, w*.9);
   diffuseColor.rgb *= .88+.14*wn.r+.08*wf.g; diffuseColor.rgb *= mix(.8,1.,smoothstep(0.,1.6,w.y));
+  bool car = st > 2.5 && st < 3.5, wrapped = st > 3.5;                   // parking deck; curtain wall
   if (st > -.5 && w.y > 0.) {
-    float fl = st < .5 ? 2.9 : st > 2.5 ? 3. : 3.35, bay = st < .5 ? 3.4 : st > 1.5 ? 3.1+seed*1.4 : 2.7+seed*1.2;
+    float fl = st < .5 ? 2.9 : car ? 3. : 3.35, bay = st < .5 ? 3.4 : wrapped ? 1.55 : st > 1.5 ? 3.1+seed*1.4 : 2.7+seed*1.2;
     float cols = max(1., floor(L/bay)); bay = L/cols;
     vec2 cell = vec2(w.x/bay, w.y/fl), id = floor(cell), f = fract(cell);
-    float shop = step(.5,st)*step(st,2.5)*step(w.y,fl)*max(step(6.5,H),step(.3,seed)), low = step(.5,st)*step(st,1.5)*step(H,7.6)*step(.3,seed);
-    vec2 lo = st < .5 ? vec2(.31,.32) : st > 2.5 ? vec2(.04,.36) : vec2(.16-.10*step(.55,seed),.26-.18*step(.7,seed)), hi = st < .5 ? vec2(.69,.80) : st > 2.5 ? vec2(.96,.86) : vec2(1.-lo.x,.84);
+    float shop = step(.5,st)*(car ? 0. : 1.)*step(w.y,fl)*max(step(6.5,H),step(.3,seed)), low = step(.5,st)*step(st,1.5)*step(H,7.6)*step(.3,seed);
+    vec2 lo = st < .5 ? vec2(.31,.32) : car ? vec2(.04,.36) : wrapped ? vec2(.03,.05+.17*step(.5,seed)) : vec2(.16-.10*step(.55,seed),.26-.18*step(.7,seed)), hi = st < .5 ? vec2(.69,.80) : car ? vec2(.96,.86) : wrapped ? vec2(.97,.97) : vec2(1.-lo.x,.84);
     if (shop > .5) { lo = vec2(.06,.08); hi = vec2(.94,.80); }
     float rowOk = step(id.y+1., floor(H/fl)+.02), keep = st < .5 ? step(.35, fract(sin(dot(id+seed*37.,vec2(12.98,78.2)))*43758.5)) : 1.;
     vec2 aa = fwidth(cell)+.002, in1 = smoothstep(lo-aa,lo+aa,f)*(1.-smoothstep(hi-aa,hi+aa,f));
@@ -35,13 +38,14 @@ const facade = /* glsl */ `
     float frame = max(0., in2.x*in2.y*rowOk*keep-glass);
     float rnd = fract(sin(dot(id+floor(seed*91.),vec2(41.3,289.1)))*15731.7);
     if (low > .5) { float band = smoothstep(2.95,3.0,w.y)*(1.-smoothstep(3.95,4.0,w.y)); vec3 sign = seed<.45?vec3(.42,.06,.05):seed<.6?vec3(.05,.16,.30):seed<.75?vec3(.05,.25,.17):seed<.88?vec3(.62,.36,.07):vec3(.16,.15,.15); diffuseColor.rgb = mix(diffuseColor.rgb, sign, band*.85); }
-    float mull = 1.-smoothstep(.012,.012+aa.x,abs(f.x-.5)); glass *= 1.-mull*step(st,2.5);
-    if (st > 2.5) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.035), glass*lod+glass*.6*(1.-lod)); glass = 0.; }
+    float mull = 1.-smoothstep(.012,.012+aa.x,abs(f.x-.5)); glass *= 1.-mull*(car || wrapped ? 0. : 1.);
+    if (car) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.035), glass*lod+glass*.6*(1.-lod)); glass = 0.; }
     else {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.85,.82)*(st>1.5?.8:1.), frame*.8);
       vec3 room = mix(vec3(.03,.05,.065), vec3(.34,.31,.26), step(.72,rnd)*.75);
       room *= mix(1.,.45,smoothstep(hi.y-.14,hi.y,f.y));                    // shadow under the lintel
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(room, vec3(.36,.42,.45), .55), glass);
+      if (wrapped) room = mix(room, vec3(.10,.17,.21), .7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(room, wrapped ? vec3(.22,.33,.40) : vec3(.36,.42,.45), .55), glass);
     }
     if (st > .5) diffuseColor.rgb *= 1.-.16*(1.-smoothstep(.0,.05+aa.y,f.y))*rowOk;       // floor line
   }
@@ -122,6 +126,8 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
       return;
     }
     const dist = near(pts[0].x, pts[0].y), roof = new THREE.Color(0xb9b6ae).multiplyScalar(0.8 + r() * 0.3);
+    // An arena is a glazed concourse with a plain white bowl above it.
+    if (bd.s === "arena") { walls(b, pts, y0, y0 + 13, c, STYLE.glass, 0.2); walls(b, offset(pts, 0.8), y0 + 13, y0 + bd.h, c, -1, seed, 0); flat(b, offset(pts, 0.8), y0 + 13, c, -1); flat(b, offset(pts, 0.8), y0 + bd.h, white); return; }
     walls(b, pts, y0, y0 + bd.h, c, st, seed);
     if (dist < 500 && pts.length < 40) {                   // parapet with a visible inner edge and rooftop plant
       const inner = offset(pts, -0.35), P = 0.9;
@@ -130,7 +136,7 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     }
     flat(b, pts, y0 + bd.h, roof);
     // Real balconies on the taller residential blocks near the course: slab, then a pale railing.
-    if (bd.h > 15 && dist < 420 && pts.length < 30 && (seed < 0.72 || bd.s === "tower") && !mark && bd.s !== "garage") {
+    if (bd.h > 15 && dist < 420 && pts.length < 30 && (seed < 0.72 || bd.s === "tower") && !mark && bd.s !== "garage" && bd.s !== "glass") {
       const o = offset(pts, 1.25), floors = Math.floor(bd.h / 3.35);
       for (let i = 0; i < pts.length; i++) {
         const j = (i + 1) % pts.length, L = pts[i].distanceTo(pts[j]); if (L < 7 || (Math.floor(seed * 1000) + i) % 3 === 0) continue;

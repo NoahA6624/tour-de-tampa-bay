@@ -1,6 +1,6 @@
 import { DeviceHub } from "./devices/hub";
 import { buildField, type Team } from "./sim/field";
-import { TACTICS } from "./sim/levels";
+import { CRIT_MINUTES, TACTICS } from "./sim/levels";
 import { airDensity } from "./sim/physics";
 import { aeroMultiplier, normal, rng } from "./sim/profiles";
 import { Race } from "./sim/race";
@@ -17,7 +17,7 @@ import { loadSettings, type Settings } from "./ui/settings";
 import { showSetup } from "./ui/setup";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
-const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.2 mi)" }];
+const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.2 mi)" }, { id: "tampa-crit", name: "Stage 2: Downtown Tampa Crit (0.9 mi laps)", crit: true }];
 const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], GROUP_KITS = ["team", "ybor", "gulf", "skyway", "pelican"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
 const ui = document.getElementById("ui")!, canvas = document.getElementById("view") as HTMLCanvasElement, hub = new DeviceHub();
 
@@ -26,7 +26,7 @@ const pointsCount = (s: Settings) => s.mode === "free" || (s.mode === "road" && 
 
 function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>) {
   const road = s.mode === "road", from = (s.windFrom * Math.PI) / 180, env = { rho: airDensity(s.tempC, 0.65), windX: -Math.sin(from) * s.windMs, windZ: Math.cos(from) * s.windMs };
-  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, ttKit: s.ttKit && !road }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) });
+  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, ttKit: s.ttKit && !road }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) && !(road && files.course.d.criterium) });
   if (s.mode === "free" && s.partners) {
     const r = rng(2026); ride.addPartners(Array.from({ length: s.partners }, (_, i) => { const m = 72 + normal(r) * 6; return makeRider(i + 1, NAMES[i], { massKg: m, heightM: 1.79 + normal(r) * 0.05 + (m - 72) * 0.004, aero: aeroMultiplier("rouleur", 0, r) }, GROUP_BIKES[i % GROUP_BIKES.length]); }));
     ride.partnerPower = s.partnerWkg * 72;
@@ -41,6 +41,7 @@ async function main() {
   // ?auto=250 skips the setup page and rides at that power; used for testing.
   if (testing) for (const k of ["quality", "bike", "mode", "course", "ability", "tactics", "role", "win"] as const) { const v = auto.get(k); if (v) (s as unknown as Record<string, string>)[k] = v; }
   if (!testing) await showSetup(ui, s, hub, COURSES, Recorder.unfinished());
+  const crit = !!COURSES.find((c) => c.id === s.course)?.crit; if (crit && s.mode === "race") s.mode = "road";
   if (s.mode === "road" && s.bike.startsWith("tt")) s.bike = "tarmac-sl8";
   hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
   const bar = el("i"), title = el("h1", { textContent: "Closing the roads" }), load = el("div", { className: "load" }, title, el("div", { className: "bar" }, bar)), show = (part: number) => { bar.style.width = `${part * 100}%`; }; ui.append(load);
@@ -53,7 +54,7 @@ async function main() {
   if (s.mode !== "free") {
     const teams = buildField(p, s.role, s.ability, course, seed); dress(teams, s.kit); if (s.win !== "auto") teams[0].plan = s.win;
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
-    else { if (!testing) { load.remove(); await showBriefing(ui, teams[0], p, s.role); } race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s)); race.radio.imperial = s.imperial; }
+    else { if (!testing) { load.remove(); await showBriefing(ui, teams[0], p, s.role); } race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), crit ? s.minutes || CRIT_MINUTES[s.ability] : 0); race.radio.imperial = s.imperial; }
   }
   if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, q.r === p ? s.kit : t.kit);
   else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : s.kit));

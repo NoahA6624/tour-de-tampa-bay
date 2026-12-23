@@ -35,6 +35,9 @@ export interface Tactics {
   /** Where riders open their sprint, metres from the line. */
   sprintFrom: [number, number];
 }
+/** Length of a criterium, in minutes. */
+export const CRIT_MINUTES: Record<Level, number> = { cat5: 30, cat4: 40, cat3: 45, cat2: 50, cat1: 60, pro: 60 };
+
 export const TACTICS: Record<Level, Tactics> = {
   cat5: { attacks: 36, attacksAfterBreak: 20, shut: 0.88, attackFor: [10, 20], attackAt: 2.0, order: 0.2, temperature: 0.9, leash: 16, sprintFrom: [160, 420] },
   cat4: { attacks: 38, attacksAfterBreak: 20, shut: 0.88, attackFor: [15, 30], attackAt: 1.95, order: 0.35, temperature: 0.7, leash: 17, sprintFrom: [170, 380] },

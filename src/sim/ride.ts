@@ -15,6 +15,8 @@ export interface RiderState extends RiderSpec {
   cap?: number;
   /** 0 = fresh, 1 = finished. Only affects how the rider looks. */
   fatigue?: number;
+  /** Off the course and out of sight. */
+  gone?: boolean;
   /** Cornering grip this rider uses, in g. */
   grip: number;
   /** Total distance since the start, metres. */
@@ -104,12 +106,16 @@ export class Ride {
     this.checkLines(before, this.player.s, dt);
   }
 
+  /** Metres from one rider to another along the road, counting riders on a different lap as where they are. */
+  private ahead(r: RiderState, o: RiderState) { const d = o.s - r.s; return Math.abs(d) > this.course.length / 2 ? this.course.delta(r.s, o.s) : d; }
+
   private advance(r: RiderState, dt: number) {
+    if (r.gone) return;
     const p = r.pose;
     const along = this.env.windX * p.tx + this.env.windZ * p.tz;
     const across = -this.env.windX * p.tz + this.env.windZ * p.tx;
     this.near.length = 0;
-    if (r.bike.drafts && !r.ttKit) for (const o of this.riders) if (o !== r && Math.abs(o.s - r.s) < 20) this.near.push(o);
+    if (r.bike.drafts && !r.ttKit) for (const o of this.riders) if (o !== r && !o.gone && Math.abs(this.ahead(r, o)) < 20) this.near.push(o);
     const target = this.near.length ? draftFor(r.x, r.z, r.v, p.tx, p.tz, this.env.windX, this.env.windZ, this.near) : 0;
     r.draft += (target - r.draft) * Math.min(1, dt * 4);
     if (r.bike.kind === "tt" || r.ttKit) r.tuck = 1;
@@ -134,7 +140,7 @@ export class Ride {
       else if (this.time > this.manualUntil) {
         // Like Zwift, drift onto the wheel ahead when there is one; otherwise ride the racing line.
         const w = this.wheelAhead(r, 9);
-        r.lateralGoal = w ? w.lateral + this.wakeOffset(r, w.s - r.s) : r.pose.line;
+        r.lateralGoal = w ? w.lateral + this.wakeOffset(r, this.ahead(r, w)) : r.pose.line;
       }
     }
     r.lateralGoal = Math.max(-max, Math.min(max, r.lateralGoal));
@@ -148,7 +154,7 @@ export class Ride {
   private keepApart(r: RiderState, dt: number) {
     const max = this.course.d.roadHalfWidth - 0.7;
     for (const o of this.riders) {
-      if (o === r || Math.abs(o.s - r.s) > 1.75) continue;
+      if (o === r || o.gone || Math.abs(this.ahead(r, o)) > 1.75) continue;
       const d = r.lateral - o.lateral, need = 0.62 - Math.abs(d);
       if (need > 0) r.lateral = Math.max(-max, Math.min(max, r.lateral + (d || r.id - o.id > 0 ? Math.sign(d || r.id - o.id) : -1) * Math.min(need, 1.6 * dt)));
     }
@@ -163,7 +169,7 @@ export class Ride {
 
   wheelAhead(r: RiderState, reach: number): RiderState | null {
     let best: RiderState | null = null, d = reach;
-    for (const o of this.riders) { const g = o.s - r.s; if (o !== r && g > 0.8 && g < d) { d = g; best = o; } }
+    for (const o of this.riders) { if (o.gone) continue; const g = this.ahead(r, o); if (o !== r && g > 0.8 && g < d) { d = g; best = o; } }
     return best;
   }
 

@@ -1,0 +1,50 @@
+{
+  "id": "tampa-crit",
+  "name": "Downtown Tampa Crit",
+  "stage": "Stage 2",
+  "city": "Tampa",
+  "criterium": true,
+  "rwgpsId": "37888975",
+  "bbox": [-82.4665, 27.932, -82.4365, 27.955],
+  "aerialGrid": [4, 4],
+  "closedLoop": true,
+  "roadHalfWidth": 5,
+  "timeChecks": [],
+  "segments": [
+    { "type": "sprint", "name": "Water Street Sprint", "atKm": 0, "lengthM": 150, "bonusSeconds": [3, 2, 1] }
+  ],
+  "avenues": [
+    [0.02, 0.12, 0, 13],
+    [0.16, 0.28, 1, 14],
+    [0.48, 0.94, 0, 15],
+    [0.98, 1.31, 1, 15],
+    [1.35, 1.49, 0, 13]
+  ],
+  "regrade": [[1.1, 1.3]],
+  "heights": {
+    "USF Morsani College of Medicine": 62,
+    "Cumberland Parking Garage": 18,
+    "Publix": 14,
+    "Aurora": 25,
+    "Cora": 76,
+    "Asher": 73,
+    "Heron I": 69,
+    "Heron II": 86,
+    "The Tampa EDITION": 86,
+    "JW Marriott Tampa Water Street": 88,
+    "Tampa Marriott Water Street": 99,
+    "Embassy Suites by Hilton Tampa Downtown Convention Center": 80.9
+  },
+  "styles": {
+    "ReliaQuest": "glass",
+    "The Tampa EDITION": "glass",
+    "USF Morsani College of Medicine": "glass",
+    "JW Marriott Tampa Water Street": "glass",
+    "Heron II": "glass",
+    "Benchmark International Arena": "arena"
+  },
+  "towers": [
+    ["The Towers of Channelside, east", 375, -165, 23, 14, 10, 100],
+    ["The Towers of Channelside, west", 302, -110, 19, 13, 75, 100]
+  ]
+}

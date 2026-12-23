@@ -111,7 +111,7 @@ export class World {
   render(player: RiderState, course: Course, dt: number, wall: number) {
     this.t += dt;
     // Riders out of range stay in the race; they just are not drawn.
-    for (const [r, c] of this.riders) { const away = Math.hypot(r.x - this.camera.position.x, r.z - this.camera.position.z), far = r === player ? Math.min(away, 50) : away; c.group.visible = far < NEAR; if (far < NEAR) c.update(r, dt, far); }
+    for (const [r, c] of this.riders) { const away = Math.hypot(r.x - this.camera.position.x, r.z - this.camera.position.z), far = r === player ? Math.min(away, 50) : away; const near = far < NEAR && !r.gone; c.group.visible = near; if (near) c.update(r, dt, far); }
     this.aerial.update(player.x, player.z); this.stream.update(player.x, player.z);
     this.placeCamera(player, course, dt); this.camera.getWorldDirection(this.dir);
     const h = Math.hypot(this.dir.x, this.dir.z) || 1, dx = this.dir.x / h, dz = this.dir.z / h; for (const f of this.ticks) f(this.t, dx, dz); this.grass?.tick(this.t, player.s);

@@ -13,13 +13,15 @@ export interface HudOptions { keyboard: boolean; race: Race | null; timing: Timi
 export class Hud {
   private e: Record<string, HTMLElement> = {}; private map = el("canvas", { width: MW, height: MH }); private prof = el("canvas", { width: PW, height: PH }); private mapBase = el("canvas", { width: MW, height: MH }); private profBase = el("canvas", { width: PW, height: PH });
   private toastUntil = 0; private last = 0; private power3: number[] = []; private seen = 0; private laps = 0; private yMin: number; private yMax: number; private fit: { k: number; ox: number; oz: number };
+  private goalName: HTMLElement;
   private groups = new GroupsPanel(); private radio = new RadioPanel(); readonly orders: OrdersPanel | null;
 
   constructor(root: HTMLElement, readonly ride: Ride, readonly s: Settings, readonly o: HudOptions) {
     const n = (k: string, cls = "num") => (this.e[k] = el("span", { className: cls })), box = (k: string, label: string) => el("div", {}, el("div", {}, n(k)), el("small", { textContent: label })), imp = s.imperial, others = ride.riders.length > 1;
     this.e.zone = el("i"); this.e.tank = el("i");
     const power = el("div", { className: "panel power" }, el("div", { className: "num big" }, n("w"), el("em", { textContent: "W" })), el("div", { className: "zone" }, this.e.zone), el("div", { className: "line" }, box("wkg", "W/kg"), box("hr", "bpm"), box("cad", "rpm")), el("div", { className: "state" }, n("draft", ""), n("pos", "")), ...(o.race ? [el("div", { className: "tank" }, el("small", { textContent: "Reserve" }), el("div", { className: "zone" }, this.e.tank))] : []));
-    const top = el("div", { className: "panel top" }, box("v", imp ? "mph" : "km/h"), box("d", imp ? "miles" : "km"), box("t", "time"), box("lap", "to finish line"), box("up", imp ? "ft climbed" : "m climbed"));
+    const lap = box("lap", "to finish line"); this.goalName = lap.querySelector("small")!;
+    const top = el("div", { className: "panel top" }, box("v", imp ? "mph" : "km/h"), box("d", imp ? "miles" : "km"), box("t", "time"), lap, box("up", imp ? "ft climbed" : "m climbed"));
     const key = others && !o.race ? [el("p", { className: "key", innerHTML: "<i></i>you <i class=w></i>others" })] : [];
     const right = el("div", { className: "right" }, el("div", { className: "panel map" }, this.map, ...key, n("g", "num grade")), ...(o.race ? [this.groups.node] : o.timing ? [o.timing.node] : []));
     this.e.rec = button("Record", o.record);
@@ -71,12 +73,14 @@ export class Hud {
     this.e.zone.style.width = `${Math.min(100, (w / s.ftp) * 66)}%`; this.e.zone.style.background = zoneColor(w, s.ftp);
     const fixed = p.bike.kind === "tt" || p.ttKit; this.set("draft", p.draft > 0.03 ? `Draft ${Math.round(p.draft * 100)}%` : "In the wind"); this.e.draft.classList.toggle("on", p.draft > 0.03); this.set("pos", p.braking ? "Easing for the corner" : fixed ? "TT tuck" : p.tuck > 0.5 ? "Racing tuck" : "Relaxed");
     const goal = s.mode === "free" ? (ride.lap + 1) * L : s.laps * L, gone = Math.max(0, p.s);
-    this.set("v", ((p.v * 3600) / U).toFixed(1)); this.set("d", (gone / U).toFixed(2)); this.set("t", clock(ride.time)); this.set("lap", (Math.max(0, goal - gone) / U).toFixed(1)); this.set("up", `${Math.round(ride.elevationGain * (imp ? 3.281 : 1))}`); this.set("g", `${p.grade >= 0 ? "" : "-"}${Math.abs(p.grade * 100).toFixed(1)}%`);
+    this.set("v", ((p.v * 3600) / U).toFixed(1)); this.set("d", (gone / U).toFixed(2)); this.set("t", clock(ride.time)); this.set("lap", o.race?.minutes ? (o.race.counting ? `${o.race.lapsToGo}` : clock(Math.max(0, o.race.minutes * 60 - ride.time))) : (Math.max(0, goal - gone) / U).toFixed(1)); if (o.race?.minutes) this.goalName.textContent = o.race.counting ? (o.race.lapsToGo === 1 ? "last lap" : "laps to go") : "time left"; this.set("up", `${Math.round(ride.elevationGain * (imp ? 3.281 : 1))}`); this.set("g", `${p.grade >= 0 ? "" : "-"}${Math.abs(p.grade * 100).toFixed(1)}%`);
     this.drawDots();
     const h = this.prof.getContext("2d")!; h.clearRect(0, 0, PW, PH); h.drawImage(this.profBase, 0, 0); h.fillStyle = YOU; h.fillRect((c.wrap(p.s) / L) * PW - 3, 0, 6, PH);
     if (o.race) { const left = o.race.me.energy.left; this.groups.update(o.race); this.orders!.mark(); this.radio.update(o.race.radio.log, o.race.time); this.e.tank.style.width = `${left * 100}%`; this.e.tank.style.background = left > 0.5 ? "#37b26c" : left > 0.2 ? YOU : "#e0433b"; }
     o.timing?.update();
     for (; this.seen < ride.results.length; this.seen++) { const r = ride.results[this.seen]; this.toast(clock(r.seconds, true), r.segment.name); }
-    if (ride.laps.length > this.laps) { this.laps = ride.laps.length; if (!o.timing) this.toast(clock(ride.laps[this.laps - 1], true), `Lap ${this.laps}`); }
+    if (ride.laps.length > this.laps) { this.laps = ride.laps.length; const time = clock(ride.laps[this.laps - 1], true), R = o.race; if (R?.finished || o.timing) return;
+      if (R?.minutes && R.bell > p.s && R.bell - p.s < L) this.toast("Bonus sprint", "Next time across the line: 3, 2 and 1 seconds", 7);
+      else this.toast(time, R?.minutes && R.counting ? (R.lapsToGo === 1 ? "Last lap" : `${R.lapsToGo} laps to go`) : `Lap ${this.laps}`); }
   }
 }

@@ -18,12 +18,12 @@ export interface Unit extends Racer {
   /** Takes turns on the front, at `effort` times CP. */
   worker: boolean; effort: number; turn: number; restUntil: number;
   /** Fidgeting up and down the bunch. */
-  drift: number; cracked: boolean; /** Left the bunch on purpose. */ away: boolean; /** Metres to the next rider in the formation behind. */ tailGap: number; sprintAt: number; sprintEnd: number; finish: number | null; ahead: RiderState | null; lead: RiderState | null; gap: number; slot: number; col: number; delay: number;
+  drift: number; cracked: boolean; /** Left the bunch on purpose. */ away: boolean; /** Metres to the next rider in the formation behind. */ tailGap: number; sprintAt: number; sprintEnd: number; finish: number | null; /** Laps behind the winner, and how far they had ridden when it ended. */ down: number; covered: number; ahead: RiderState | null; lead: RiderState | null; gap: number; slot: number; col: number; delay: number;
 }
 export interface Group { label: string; units: Unit[]; head: number; tail: number; /** Seconds behind the first rider on the road. */ behind: number; player: boolean; /** Danger to the player's team, 0 to 100, for groups ahead of the bunch. */ threat: number }
 interface Line { at: number; segment: Segment | null; lap: number; taken: Unit[] }
 export interface Award { segment: Segment; lap: number; riders: Unit[] }
-export interface Standing { place: number; unit: Unit; team: string; time: number; bonus: number; points: number; climb: number }
+export interface Standing { place: number; unit: Unit; team: string; time: number; down: number; bonus: number; points: number; climb: number }
 
 const FINISH_BONUS = [10, 6, 4], FINISH_POINTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], SPRINT_POINTS = [8, 6, 4, 2, 1], CLIMB_POINTS = [3, 2, 1];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -34,7 +34,13 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
  * same physics as the player's.
  */
 export class Race {
-  readonly units: Unit[]; groups: Group[] = []; readonly radio: Radio; readonly awards: Award[] = []; readonly total: number; readonly me: Unit;
+  readonly units: Unit[]; groups: Group[] = []; readonly radio: Radio; readonly awards: Award[] = []; readonly me: Unit;
+  /** Distance of the race. In a criterium it is an estimate until the lap cards come out. */
+  total: number;
+  /** Lap count is settled, so the laps can be counted down. */
+  counting = true;
+  /** Where the next bonus sprint of a criterium is, once the bell has rung for it. */
+  bell = 0;
   order: Order = "plan"; time = 0;
   /** Counts for tests: attacks made, and the longest lead a group has held. */
   readonly tally = { attacks: 0, caught: 0, bestGap: 0 };
@@ -43,17 +49,21 @@ export class Race {
   /** Effort of the chase, corrected every couple of seconds from how fast the gap is really closing. */
   private chase = 1; private gaps: number[] = []; private reactUntil = 0; private width = 4; private typicalPeak: number; private widthSince = 0;
 
-  constructor(readonly ride: Ride, readonly teams: Team[], readonly tactics: Tactics, laps: number, readonly role: Role, seed: number, segments: boolean) {
-    this.R = rng(seed ^ 0x5bd1); const L = ride.course.length; this.total = laps * L; this.passed = new Float64Array(Math.ceil(this.total / 10) + 2).fill(-1);
-    this.units = teams.flatMap((t) => t.riders).map((q) => ({ ...q, mode: "bunch", until: 0, power: 0, target: null, side: 1, worker: false, effort: 0.75, turn: 0, restUntil: 0, drift: normal(this.R) * 3, cracked: false, away: false, tailGap: 0, sprintAt: tactics.sprintFrom[0] + this.R() * (tactics.sprintFrom[1] - tactics.sprintFrom[0]), sprintEnd: 0, finish: null, ahead: null, lead: null, gap: 0, slot: 0, col: 0, delay: 0 }));
+  constructor(readonly ride: Ride, readonly teams: Team[], readonly tactics: Tactics, laps: number, readonly role: Role, seed: number, segments: boolean, /** Race for this long instead of a set number of laps. */ readonly minutes = 0) {
+    this.R = rng(seed ^ 0x5bd1); const L = ride.course.length; if (minutes) { laps = Math.max(6, Math.round((minutes * 60 * 11.5) / L)); this.counting = false; } this.total = laps * L; this.passed = new Float64Array(Math.ceil((minutes ? minutes * 60 * 18 + 8 * L : this.total) / 10) + 2).fill(-1);
+    this.units = teams.flatMap((t) => t.riders).map((q) => ({ ...q, mode: "bunch", until: 0, power: 0, target: null, side: 1, worker: false, effort: 0.75, turn: 0, restUntil: 0, drift: normal(this.R) * 3, cracked: false, away: false, tailGap: 0, sprintAt: tactics.sprintFrom[0] + this.R() * (tactics.sprintFrom[1] - tactics.sprintFrom[0]), sprintEnd: 0, finish: null, down: 0, covered: 0, ahead: null, lead: null, gap: 0, slot: 0, col: 0, delay: 0 }));
     this.typicalPeak = this.units.reduce((a, u) => a + u.energy.peak, 0) / this.units.length; this.me = this.units.find((u) => u.r === ride.player)!; this.think = teams.map(() => this.R() * 8); this.commit = teams.map(() => 0);
-    for (let lap = 0; lap < laps; lap++) if (segments) for (const segment of ride.course.d.segments) this.lines.push({ at: lap * L + segment.atKm * 1000, segment, lap: lap + 1, taken: [] });
+    for (let lap = 0; lap < laps; lap++) if (segments && !minutes) for (const segment of ride.course.d.segments) this.lines.push({ at: lap * L + segment.atKm * 1000, segment, lap: lap + 1, taken: [] });
     this.lines.push({ at: this.total, segment: null, lap: laps, taken: [] });
     // Start grid, four across. The player lines up in the second row.
     const grid = this.units.filter((u) => u !== this.me).sort(() => this.R() - 0.5); grid.splice(5, 0, this.me); grid.forEach((u, i) => { u.r.s = 32 - Math.floor(i / 4) * 2.4 - 30; u.r.lateral = u.r.lateralGoal = ((i % 4) - 1.5) * 1.3; });
     for (const u of this.units) if (u.r !== ride.player) ride.riders.push(u.r); ride.place(); ride.driver = this; this.radio = new Radio(role, teams[0], this.R); this.regroup();
   }
-  get left() { return this.total - this.ride.player.s; }
+  /** Metres the player still has to ride. A lapped rider stops with everybody else, so those laps do not count. */
+  get left() { return this.total - this.ride.player.s - this.lapsDown * this.ride.course.length; }
+  get lapsDown() { return this.minutes ? Math.max(0, Math.floor((this.lead - this.ride.player.s) / this.ride.course.length)) : 0; }
+  /** As the lap cards at the line show it. */
+  get lapsToGo() { const n = Math.max(0, Math.ceil(this.left / this.ride.course.length - 1e-6)); return this.minutes && this.counting ? Math.min(5, n) : n; }
   get finished() { return this.me.finish !== null; }
   private team(u: Unit) { return this.teams[u.team]; }
   private group(u: Unit) { return this.groups.find((g) => g.units.includes(u)); }
@@ -69,14 +79,34 @@ export class Race {
   }
   /** Called after each physics step with the distances before it. */
   after(before: Float64Array, dt: number) {
+    const L = this.ride.course.length, was = this.lead;
     this.units.forEach((u) => {
       const a = before[u.r.id], b = u.r.s; if (b > this.lead) { for (let k = Math.ceil(this.lead / 10); k * 10 <= b && k < this.passed.length; k++) this.passed[k] = this.time - dt * ((b - k * 10) / Math.max(b - a, 1e-6)) + dt; this.lead = b; }
       for (const l of this.lines) if (a < l.at && b >= l.at) this.cross(u, l, this.time - (dt * (b - l.at)) / Math.max(b - a, 1e-6));
+      // Once the winner is home, lapped riders stop the next time they reach the line.
+      if (this.minutes && this.won && u.finish === null && Math.floor(b / L) > Math.floor(a / L)) { const at = Math.floor(b / L) * L; this.home(u, this.time - (dt * (b - at)) / Math.max(b - a, 1e-6), at); }
     });
+    if (this.minutes && !this.won) { if (Math.floor(this.lead / L) > Math.floor(was / L)) this.lapCards(Math.floor(this.lead / L)); this.officials(); }
+  }
+  private won = false; private lapAt: number[] = [0]; private lastSprint = 0; private warned = 0;
+  private home(u: Unit, when: number, at: number) { u.finish = when; u.mode = "done"; u.covered = at; u.down = Math.max(0, Math.round((this.total - at) / this.ride.course.length)); }
+  /** The leader starts another lap: work out how many are left, and whether the next one ends in a bonus sprint. */
+  private lapCards(n: number) {
+    const L = this.ride.course.length; this.lapAt[n] = this.time; const k = Math.min(3, n), each = (this.time - (this.lapAt[n - k] ?? 0)) / k;
+    if (!this.counting) { const left = Math.max(5, Math.round((this.minutes * 60 - this.time) / each)); this.total = (n + left) * L; this.lines.find((l) => !l.segment)!.at = this.total; if (left === 5) this.counting = true; }
+    const next = n + 1, segment = this.ride.course.d.segments.find((s) => s.type === "sprint");
+    // About every eight minutes, never in the opening laps or the last three.
+    if (segment && next > 2 && (next - this.lastSprint) * each > 450 && this.total / L - next >= 3) { this.lastSprint = next; this.bell = next * L; this.lines.push({ at: this.bell, segment, lap: next, taken: [] }); }
+  }
+  /** Riders about to be lapped are taken off the course, except the player. */
+  private officials() {
+    const L = this.ride.course.length, me = this.me.r;
+    for (const u of this.units) if (u !== this.me && u.finish === null && !this.bunch?.units.includes(u)) { const behind = this.lead - u.r.s; if (behind < L * 0.8 || (behind < L - 60 && Math.abs(this.ride.course.delta(me.s, u.r.s)) < 130)) continue; this.home(u, this.time, u.r.s); u.down = Math.max(1, Math.ceil((this.total - u.r.s) / L)); u.r.gone = true; }
+    const down = this.lapsDown; if (down > this.warned) this.radio.lapped(); this.warned = down;
   }
   private cross(u: Unit, l: Line, when: number) {
     l.taken.push(u); if (u.mode === "sprint" && l.segment) { u.mode = "bunch"; u.restUntil = this.time + 60; }
-    if (!l.segment) { u.finish = when; u.mode = "done"; return; }
+    if (!l.segment) { if (u.finish === null) this.home(u, when, l.at); this.won = true; return; }
     if (l.taken.length === 3) { const award = { segment: l.segment, lap: l.lap, riders: [...l.taken] }; this.awards.push(award); this.radio.award(award, this.me); }
   }
 
@@ -110,7 +140,7 @@ export class Race {
     const first = line[0]; if (first.worker && !first.turn) first.turn = this.time;
     for (const u of line) if (u !== first) u.turn = 0;
     if (g.label === "P") this.strain += ((first.worker ? first.effort : 0.76) - this.strain) * (first.worker ? 0.08 : 0.03);
-    const strain = this.strain, single = clamp(line.filter((u) => u.worker && u.restUntil <= this.time).length, 1, 6), want = strain < 1.08 ? 4 : strain < 1.28 ? 3 : strain < 1.42 ? 2 : 1;
+    const strain = this.strain, single = clamp(line.filter((u) => u.worker && u.restUntil <= this.time).length, 1, 6), want = strain < 1.08 ? 4 : strain < 1.28 ? 3 : strain < 1.42 || this.minutes ? 2 : 1;
     // The bunch strings out quickly and only bunches up again after the pace has been off for a while.
     if (g.label === "P") { if (want === this.width) this.widthSince = this.time; else if (this.time - this.widthSince > (want > this.width ? 20 : 6)) { this.width += Math.sign(want - this.width); this.widthSince = this.time; } }
     const wide = line.length < 7 ? 1 : g.label === "P" ? this.width : 2;
@@ -132,7 +162,7 @@ export class Race {
     else if (!u.ahead) {                                   // on the front
       want = (u.worker ? u.effort : this.bunch?.units.includes(u) ? clamp(this.strain - 0.04, this.total - r.s < 6000 ? 0.83 + 0.23 * this.tactics.order : 0.78, 1.2) : 0.8) * cp * slope; r.lateralGoal = line;
       // Pulling is not attacking: ease when the wheel behind lets go.
-      if (u.tailGap > 4) want *= clamp(1 - (u.tailGap - 4) / 16, 0.55, 1);
+      const slack = this.minutes ? 12 : 4; if (u.tailGap > slack) want *= clamp(1 - (u.tailGap - slack) / 16, 0.55, 1);   // corners always stretch the line in a criterium
       const me = this.me.r, d = me.s - r.s;
       // Nobody gets a free gap by just riding a bit harder: the front rider takes the wheel. It takes a real attack to get clear.
       if (this.me.finish === null && d > 0.8 && d < 45 && !(this.order !== "plan" && u.team === 0)) { const sit = wheel(me, 2.3, 1); if (sit > want * 0.85) want = Math.min(sit, Math.max(want, cp * (d > 6 ? 1.3 : 1.15))); else { r.cap = Infinity; if (d < 6) r.lateralGoal = me.lateral + (me.lateral > 0 ? -1.2 : 1.2); } }
@@ -140,7 +170,7 @@ export class Race {
     } else {
       want = wheel(u.ahead, u.gap, 1); const p = r.pose, w = this.ride.env, across = -w.windX * p.tz + w.windZ * p.tx, shift = clamp((u.gap * across) / Math.max(4, r.v), -0.5, 0.5); r.lateralGoal = u.col ? line + u.col + shift : u.ahead.lateral + shift + (u.ahead.s < r.s ? 1.1 : 0);
       // Nobody burns a match to close every small gap, unless the race is being decided.
-      const cap = u.cracked ? cp * 0.94 : cp * (this.total - r.s < 6000 ? 2.4 : e.left > 0.35 && u.ahead.s - r.s > 5 && u.ahead.s - r.s < 40 ? 2.1 : 1.7); want = Math.min(want, cap);
+      const cap = u.cracked ? cp * 0.94 : cp * (this.total - r.s < 6000 ? 2.4 : this.minutes && e.left > 0.2 ? 3 :   /* short, hard and sheltered: how you leave every corner */ e.left > 0.35 && u.ahead.s - r.s > 5 && u.ahead.s - r.s < 40 ? 2.1 : 1.7); want = Math.min(want, cap);
     }
     if (r.braking) want = 0;                                // nobody pedals through a corner
     r.power += (clamp(want, 0, u.cracked ? cp : e.max) - r.power) * Math.min(1, dt * quick); r.cadence = r.power < 5 ? 0 : (u.mode === "sprint" ? 112 : 88 + (r.id % 7)) - clamp(r.grade * 200, 0, 14);
@@ -170,7 +200,8 @@ export class Race {
 
     // The bunch.
     const away = this.groups[0] !== g ? this.groups[0] : null, gap = away ? g.behind : 0, big = away ? away.units.length / this.units.length : 0;
-    const allowed = Math.max(4, (T.leash * (rest - 3000)) / 10000) * this.patience * (big > 0.25 ? 0.4 : 1), finale = rest < 5000; for (const u of us) { u.worker = false; u.effort = 0.76; }
+    // On short laps a break has to stay close: half a lap and it is out of sight, a whole one and it has lapped the field.
+    const allowed = Math.min(Math.max(4, (T.leash * (rest - 3000)) / 10000), this.minutes ? 28 : Infinity) * this.patience * (big > 0.25 ? 0.4 : 1), finale = rest < 5000; for (const u of us) { u.worker = false; u.effort = 0.76; }
     this.gaps.push(gap); if (this.gaps.length > 16) this.gaps.shift(); const closing = away && this.gaps[0] > 0 ? (this.gaps[0] - gap) / (2 * this.gaps.length) : 0, ahead = this.groups[i - 1], reacting = t < this.reactUntil && (!ahead || gap - ahead.behind < 20);
     const pickers = (team: number, n: number, keep = away ? 0.18 : 0.35) => us.filter((u) => u.team === team && this.team(u).leader.r !== u.r && u.energy.left > keep && !u.cracked).sort((a, b) => b.energy.cp - a.energy.cp).slice(0, n);
     let chasing = 0; const blockers = new Set<number>();
@@ -191,7 +222,7 @@ export class Race {
     });
     if (away && chasing) {
       // Aim to make the catch a few kilometres out, on no more riders than the job needs.
-      const time = Math.max(90, (rest - 3000 - 4000 * T.order) / 12), need = gap / time; this.chase = clamp(this.chase + clamp((need - closing) * 0.6, -0.03, 0.04), 0.9, 1.16 + 0.05 * Math.min(chasing, 7));
+      const time = Math.min(Math.max(90, (rest - 3000 - 4000 * T.order) / 12), this.minutes ? 420 : Infinity), need = gap / time; this.chase = clamp(this.chase + clamp((need - closing) * 0.6, -0.03, 0.04), 0.9, 1.16 + 0.05 * Math.min(chasing, 7));
       for (const u of us) if (u.worker) u.effort = Math.max(this.chase, finale ? u.effort : 0);
     } else this.chase = 1.1;
     // Teams that want a hard race lift the pace as soon as the road goes up.
@@ -223,7 +254,7 @@ export class Race {
   }
 
   /** A move the player has been told to go with. */
-  private nextProbe = 150;
+  private nextProbe = 150; private calledAt = -999;
   private called: { target: Unit; from: number; until: number } | null = null;
   /** The director weighs up a rival's attack: let it go, send a teammate, or send you. */
   private cover(move: Unit) {
@@ -232,7 +263,8 @@ export class Race {
     const { best, able } = pickCover(g.units.filter((u) => u.team === 0).map((u) => ({ racer: u, behind: Math.max(0, move.r.s - u.r.s), you: u === me, cracked: u.cracked, free: u.mode === "bunch", onDuty: u === me ? this.role === "attacker" || this.role === "helper" : u.specialty === "puncheur" || u.specialty === "rouleur" })), team.leader.r.id, rest, this.average);
     // Early on, the rider we are saving only goes if the move could decide the race.
     if (!best || (best.you && team.leader.r === me.r && rest > 12000 && risk < 65)) { if (inBunch) this.radio.nobody(name, risk); return; }
-    if (best.you) { this.called = { target: move, from: this.time, until: this.time + 18 }; this.radio.go(name, able.length === 1, team.leader.r === me.r); return; }
+    if (best.you && this.minutes && this.time - this.calledAt < 150) return;               // moves go every couple of minutes; nobody can cover them all
+    if (best.you) { this.calledAt = this.time; this.called = { target: move, from: this.time, until: this.time + 18 }; this.radio.go(name, able.length === 1, team.leader.r === me.r); return; }
     const c = this.units.find((u) => u.r === best.racer.r)!; c.mode = "follow"; c.target = move.r; c.until = this.time + 45; c.delay = this.time + 0.4 + this.R(); c.worker = false; if (inBunch) this.radio.covered(c.r.name, name, team.leader.r === me.r);
   }
 
@@ -273,13 +305,14 @@ export class Race {
     if (this.called) { const c = this.called, d = c.target.r.s - me.r.s; if (d < 4.5 && this.time - c.from > 4) { this.called = null; this.radio.made(); } else if (this.time > c.until || c.target.finish !== null) { this.called = null; if (d > 12) this.radio.missed(); } }
     const fresh = this.units.filter((u) => u.team === 0 && u !== me && P.units.includes(u)), ours = this.teams[0], lead = ours.leader.r === me.r, tired = P.units.reduce((a, u) => a + u.energy.left, 0) / P.units.length;
     const onFront = mine.label === "P" && mine.head - me.r.s < 1.5; this.frontSince = onFront ? this.frontSince + 1 : 0;
-    this.radio.tick({ threat: front === P ? 0 : front.threat, able: fresh.filter((u) => u.energy.left > 0.6 && !u.cracked && u.r !== ours.leader.r).map((u) => u.r.name), spent: fresh.filter((u) => u.energy.left < 0.3).map((u) => u.r.name), protected: lead, plan: ours.plan, edge: me.energy.left - tired, climbing: me.r.grade > 0.02, time: this.time, left: this.left, group: mine.label, gap: mine.behind - P.behind, breakGap: front === P ? 0 : P.behind, breakSize: front === P ? 0 : front.units.length, mates: front === P ? [] : front.units.filter((u) => u.team === 0 && u !== me).map((u) => u.r.name), reserve: me.energy.left, onFront: this.frontSince, position: P.units.indexOf(me) / P.units.length, next: this.lines.find((l) => l.segment && l.at > me.r.s) ?? null, s: me.r.s, tired: this.units.find((u) => u.team === 0 && u !== me && u.cracked)?.r.name ?? null });
+    this.radio.tick({ threat: front === P ? 0 : front.threat, able: fresh.filter((u) => u.energy.left > 0.6 && !u.cracked && u.r !== ours.leader.r).map((u) => u.r.name), spent: fresh.filter((u) => u.energy.left < 0.3).map((u) => u.r.name), protected: lead, plan: ours.plan, edge: me.energy.left - tired, climbing: me.r.grade > 0.02, time: this.time, left: this.left, group: mine.label, gap: mine.behind - P.behind, breakGap: front === P ? 0 : P.behind, breakSize: front === P ? 0 : front.units.length, mates: front === P ? [] : front.units.filter((u) => u.team === 0 && u !== me).map((u) => u.r.name), reserve: me.energy.left, onFront: this.frontSince, position: P.units.indexOf(me) / P.units.length, laps: this.minutes ? (this.counting ? this.lapsToGo : 99) : null, half: this.time > this.minutes * 30, next: this.lines.find((l) => l.segment && l.at > me.r.s) ?? null, s: me.r.s, tired: this.units.find((u) => u.team === 0 && u !== me && u.cracked)?.r.name ?? null });
   }
 
   /** Order so far. Riders within a second of the one in front get the same time, as in the UCI rules. */
   standings(): Standing[] {
-    const done = this.units.filter((u) => u.finish !== null).sort((a, b) => a.finish! - b.finish!); let time = 0, prev = -9;
-    return done.map((unit, i) => { if (unit.finish! - prev >= 1) time = unit.finish!; prev = unit.finish!; const got = (type: string, pts: number[], secs: (s: Segment) => number[] | undefined) => this.lines.reduce((a, l) => { const k = l.segment?.type === type ? l.taken.indexOf(unit) : -1; return k < 0 ? a : [a[0] + (pts[k] ?? 0), a[1] + (secs(l.segment!)?.[k] ?? 0)]; }, [0, 0]); const s = got("sprint", SPRINT_POINTS, (q) => q.bonusSeconds), c = got("kom", CLIMB_POINTS, () => undefined); return { place: i + 1, unit, team: this.team(unit).name, time, bonus: s[1] + (FINISH_BONUS[i] ?? 0), points: s[0] + (FINISH_POINTS[i] ?? 0), climb: c[0] }; });
+    const done = this.units.filter((u) => u.finish !== null).sort((a, b) => b.covered - a.covered || a.finish! - b.finish!); let time = 0, prev = -9;
+    // A rider who was lapped or taken off gets a time in proportion to how far they went.
+    return done.map((unit, i) => { if (unit.down) time = (done[0].finish! * this.total) / Math.max(unit.covered, 1); else if (unit.finish! - prev >= 1) time = unit.finish!; prev = unit.finish!; const got = (type: string, pts: number[], secs: (s: Segment) => number[] | undefined) => this.lines.reduce((a, l) => { const k = l.segment?.type === type ? l.taken.indexOf(unit) : -1; return k < 0 ? a : [a[0] + (pts[k] ?? 0), a[1] + (secs(l.segment!)?.[k] ?? 0)]; }, [0, 0]); const s = got("sprint", SPRINT_POINTS, (q) => q.bonusSeconds), c = got("kom", CLIMB_POINTS, () => undefined); return { place: i + 1, unit, team: this.team(unit).name, time, down: unit.down, bonus: s[1] + (FINISH_BONUS[i] ?? 0), points: s[0] + (FINISH_POINTS[i] ?? 0), climb: c[0] }; });
   }
   /** Run on without graphics until the last riders are home. */
   playOut(limit = 1500) { const dt = 0.1; for (let t = 0; t < limit && this.units.some((u) => u.finish === null); t += dt) { if (this.me.finish !== null) this.me.r.power = 60; this.ride.step(dt); } }

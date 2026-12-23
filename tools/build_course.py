@@ -48,8 +48,9 @@ if COLOUR_ONLY:                                            # about 2 m per pixel
     aerial = np.array(photo.resize((photo.width * 2, photo.height * 2), Image.BICUBIC))
 else:
     nx, ny = cfg["aerialGrid"]
-    aerial = np.vstack([np.hstack([np.array(Image.open(RAW / f"naip_{i}_{j}.tif")) for i in range(nx)])
-                        for j in reversed(range(ny))])
+    tiles = {(i, j): np.array(Image.open(RAW / f"naip_{i}_{j}.tif")) for i in range(nx) for j in range(ny)}
+    th_ = min(t_.shape[0] for t_ in tiles.values())        # the service can round a tile one row taller
+    aerial = np.vstack([np.hstack([tiles[i, j][:th_] for i in range(nx)]) for j in reversed(range(ny))])
 dem = np.array(Image.open(RAW / "dem.tif")).astype(np.float32)
 _bad = ~(np.abs(dem) < 60)                                # NaN, infinite or absurd: nothing here is above 60 m
 if _bad.any():
@@ -186,6 +187,9 @@ for k in range(1, cnt + 1):
     raw_y[span] = raw_y[a] + (raw_y[b] - raw_y[a]) * u + rise * np.sin(np.pi * u) ** 1.3
     decks.append([int(i[0]), int(i[-1])])
     print(f"bridge at km {i[0] * step / 1000:.2f}, {len(i) * step:.0f} m long, {raw_y[span].max():.1f} m high")
+for km0, km1 in cfg.get("regrade", []):                    # where the survey blends buildings on both sides into the street
+    a, b = int(km0 * 1000 / step), int(km1 * 1000 / step)
+    raw_y[a:b + 1] = np.linspace(raw_y[a], raw_y[b], b - a + 1)
 elev = ndimage.gaussian_filter1d(raw_y, 14, mode="wrap")
 elev = np.maximum(elev, 0.6)
 
@@ -193,7 +197,7 @@ off, curv = racing_line(C[:, 0], C[:, 1], cfg["roadHalfWidth"])
 
 course = dict(id=cfg["id"], name=cfg["name"], stage=cfg["stage"], closedLoop=cfg["closedLoop"], step=step, length=step * N,
               roadHalfWidth=cfg["roadHalfWidth"], origin=dict(lon=CLON, lat=CLAT, mx=MX, my=MY), size=[SIZE_X, SIZE_Z],
-              segments=cfg["segments"], timeChecks=cfg.get("timeChecks", []), bridges=decks,
+              criterium=cfg.get("criterium", False), city=cfg.get("city", "St. Petersburg"), segments=cfg["segments"], timeChecks=cfg.get("timeChecks", []), bridges=decks,
               x=np.round(C[:, 0], 2).tolist(), z=np.round(C[:, 1], 2).tolist(), y=np.round(elev, 3).tolist(),
               line=np.round(off, 2).tolist(), curv=np.round(curv, 5).tolist())
 tree_c = cKDTree(C)
@@ -264,7 +268,7 @@ for e in elements:                                          # nothing grows on p
 buildings = []
 for e in elements:
     t = e.get("tags", {})
-    if "building" not in t:
+    if "building" not in t or t["building"] == "roof":     # canopies would become solid blocks
         continue
     rings = [geom(e)] if e["type"] == "way" else [geom(m) for m in e["members"] if m.get("role") == "outer"]
     for p in rings:
@@ -284,6 +288,7 @@ for e in elements:
         h = h or (lv * 3.3 if lv else 4.5 if area < 300 else 5.5)
         if lv:
             h = min(max(h, lv * 2.9), lv * 4 + 3)
+        h = cfg.get("heights", {}).get(t.get("name"), h)       # looked up where the map has none
         dist = tree_c.query(p)[0].min()
         if area < 18 or dist < hw + (1.5 if cfg.get("terrainCell") else -.5) or (dist > 260 and h < 9) or (dist > 900 and h < 22):
             continue
@@ -294,10 +299,17 @@ for e in elements:
         style = ("house" if kind in ("house", "detached", "residential", "garage", "shed", "duplex") or (h < 10 and area < 330)
                  else "garage" if kind in ("parking", "garages") or "arking" in t.get("name", "")
                  else "tower" if h > 24 else "mid")
+        style = cfg.get("styles", {}).get(t.get("name"), style)
         b_ = dict(h=round(h, 1), y=round(base, 2), s=style, p=np.round(p, 1).ravel().tolist())
         if t.get("name"):
             b_["n"] = t["name"]
         buildings.append(b_)
+# Towers that stand on a lower building and are not drawn separately on the map: centre, half sizes, angle, height.
+for name, x, z, w_, d_, deg, h in cfg.get("towers", []):
+    a = np.linspace(0, 2 * np.pi, 16, endpoint=False)
+    u, v, c_, s_ = np.cos(a) * w_, np.sin(a) * d_, math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    p = np.column_stack([x + u * c_ - v * s_, z + u * s_ + v * c_])
+    buildings.append(dict(h=h, y=round(float(sample(ground, [x], [z])[0]), 2), s="tower", p=np.round(p, 1).ravel().tolist(), n=name))
 (OUT / "buildings.json").write_text(json.dumps(buildings, separators=(",", ":"), ensure_ascii=False), encoding="utf8")
 
 # ---------------------------------------------------------------- side streets
@@ -406,7 +418,36 @@ for k_, sl in enumerate(ndimage.find_objects(lab), 1):
 piers = [np.round(geom(e), 1).ravel().tolist() for e in elements
          if e["type"] == "way" and e.get("tags", {}).get("man_made") == "pier" and hw + 3 < tree_c.query(geom(e))[0].min() < 700
          and np.hypot(*(geom(e)[0] - geom(e)[-1])) > 2]
-(OUT / "water.json").write_text(json.dumps(dict(boats=boats, piers=piers), separators=(",", ":")), encoding="utf8")
+# ---------------------------------------------------------------- elevated highways beside the course
+DECK, RAMP, VIEW = 8.5, 110, 420
+spans = [(e, geom(e)) for e in elements if e["type"] == "way" and e.get("tags", {}).get("bridge")
+         and e["tags"].get("highway") in ("motorway", "motorway_link")]
+ends = [tuple(np.round(p_[k_], 1)) for _, p_ in spans for k_ in (0, -1)]
+street = cKDTree(np.vstack([np.array(rd["p"]).reshape(-1, 3)[:, :2] for rd in roads] + [C]))
+viaducts = []
+for e, p in spans:
+    c = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    s = np.linspace(0, c[-1], max(2, round(c[-1] / 8) + 1))
+    q_ = np.column_stack([np.interp(s, c, p[:, 0]), np.interp(s, c, p[:, 1])])
+    near = tree_c.query(q_)[0]
+    if near.min() > VIEW:
+        continue
+    # An end that meets no other bridge comes down to the ground.
+    up = np.ones(len(s))
+    for end, away in ((0, s), (-1, c[-1] - s)):
+        if ends.count(tuple(np.round(p[end], 1))) < 2:
+            up = np.minimum(up, np.clip(away / min(RAMP, c[-1] * .8), 0, 1))
+    floor = np.maximum(sample(ground, q_[:, 0], q_[:, 1]), .5)
+    y = floor + .2 + (DECK - .2) * up * up * (3 - 2 * up)
+    if (y - floor)[near < hw + 7].min(initial=99) < 5:
+        print(f"skipped a ramp of {e['tags'].get('name', 'the interchange')} that would block the course")
+        continue
+    lanes = number(e["tags"].get("lanes")) or 1
+    # Columns every 24 m or so, but never in a street.
+    posts = [int(k_) for k_ in range(1, len(s) - 1, 3) if y[k_] - floor[k_] > 3 and near[k_] > hw + 3.5 and street.query(q_[k_])[0] > 5]
+    viaducts.append(dict(w=round(lanes * 3.6 + 2.4, 1), p=np.round(np.column_stack([q_, y]), 2).ravel().tolist(), posts=posts))
+print(f"elevated spans {len(viaducts)}")
+(OUT / "water.json").write_text(json.dumps(dict(boats=boats, piers=piers, viaducts=viaducts), separators=(",", ":")), encoding="utf8")
 print(f"boats {len(boats)}, piers {len(piers)}")
 
 (OUT / "course.json").write_text(json.dumps(course, separators=(",", ":"), ensure_ascii=False), encoding="utf8")
@@ -424,5 +465,6 @@ for t_ in trees:
     dr.ellipse((u - 1, v - 1, u + 1, v + 1), fill=[(0, 255, 0), (255, 255, 0), (255, 0, 255)][int(t_[3])])
 for rd in roads:
     dr.line(px(np.array(rd["p"]).reshape(-1, 3)[:, :2]), fill=(120, 160, 255))
-dr.line(px(q) + px(q[:1]), fill=(255, 0, 0), width=2)
+ride_ = C + NRM * off[:, None]
+dr.line(px(ride_) + px(ride_[:1]), fill=(255, 0, 0), width=2)
 prev.save(RAW / "preview.png")

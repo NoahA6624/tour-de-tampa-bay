@@ -8,6 +8,8 @@ export interface CourseData {
   terrain: [number, number]; aerial: [number, number];
   /** Metres per unit of the tree positions. */
   treeUnit: number;
+  /** Raced against the clock on short laps. */
+  criterium?: boolean; city?: string;
   /** First and last station of every bridge. */
   bridges?: [number, number][];
 }
