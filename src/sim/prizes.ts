@@ -1,0 +1,78 @@
+import { climbing, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
+import type { Aim, Day } from "./goals";
+
+/** The jerseys a team can race for besides yellow. */
+export type Prize = "points" | "climb";
+export const PRIZE_NAME: Record<Prize, string> = { points: "Green jersey", climb: "Polka dot jersey" };
+export const PRIZES: Prize[] = ["points", "climb"];
+export const FINISH_POINTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], SPRINT_POINTS = [8, 6, 4, 2, 1], CLIMB_POINTS = [3, 2, 1], TRIAL_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+
+/** Today's rider for a jersey. `away`: more points are to be had from the break than from the bunch. */
+export interface Hunt { prize: Prize; rider: Racer; away: boolean; why: string }
+
+/** Most teams that set out after the same jersey. */
+const RIVALS = 3;
+/** Share of the points left that a rider can be behind and still be worth riding for. Estimate. */
+const HOPE = 0.5;
+/** Chance that a break is still clear when it reaches a line, a rider's chance of being first there from a small group, and what a day in front leaves for the finish. Estimates. */
+const CLEAR = 0.5, SMALL = 0.45, SPENT = 0.4;
+/** A sprinter seldom sees the front at the end of a hilly stage. */
+const HILLY_FINISH = 0.2;
+
+const score = (p: Prize) => (p === "points" ? sprintScore : climbing);
+/** Points one rider could still win on the way, and at the finish. */
+const onTheWay = (d: Day, p: Prize) => (p === "points" ? d.sprints * SPRINT_POINTS[0] : d.climbs * CLIMB_POINTS[0]);
+const atTheEnd = (d: Day, p: Prize) => (p === "climb" ? 0 : d.kind === "trial" ? TRIAL_POINTS[0] : FINISH_POINTS[0] * (d.kind === "hills" ? HILLY_FINISH : 1));
+export const onOffer = (days: Day[], p: Prize) => days.reduce((a, d) => a + onTheWay(d, p) + atTheEnd(d, p), 0);
+
+/** A player who rides as a sprinter goes for green, and a breakaway rider for polka dots. In other roles a teammate does. */
+export const suits = (role: Role, p: Prize) => (p === "points" ? role === "sprinter" : role === "attacker");
+
+interface Entry { team: number; prize: Prize; rider: Racer; have: number; /** Chance of beating the other teams' best at it. */ odds: number }
+/** Each team's best rider for a jersey: points won so far plus what they can expect from here. `busy` riders have another job. */
+function entries(teams: Team[], prize: Prize, days: Day[], role: Role, have: (id: number) => number, busy: (t: Team, q: Racer) => boolean): Entry[] {
+  const f = score(prize), top = Math.max(...teams.flatMap((t) => t.riders).map(f)), pull = (q: Racer) => Math.exp(14 * (f(q) / top - 1)), left = onOffer(days, prize), list: Entry[] = [];
+  const best = teams.map((t) => {
+    const you = t.riders.find((q) => q.r.id === 0); if (you && suits(role, prize)) return you;
+    return t.riders.filter((q) => q !== you && !busy(t, q)).sort((a, b) => have(b.r.id) + left * 0.5 * pull(b) - have(a.r.id) - left * 0.5 * pull(a))[0];
+  }), sum = best.reduce((a, q) => a + (q ? pull(q) : 0), 0);
+  best.forEach((rider, team) => { if (rider) list.push({ team, prize, rider, have: have(rider.r.id), odds: pull(rider) / sum }); }); return list;
+}
+
+/** Before the first stage: which teams go for which jersey. Sprint teams look at green, teams here for stages at either, and teams here only for the overall at neither. */
+export function choosePrizes(teams: Team[], aims: { aim: Aim; gc: number; fast: number }[], days: Day[], role: Role): { prize: Prize | null; hunters: Record<Prize, number> }[] {
+  const busy = (t: Team, q: Racer) => { const g = aims[teams.indexOf(t)]; return g.aim !== "stages" && q.r.id === g.gc && g.gc !== g.fast; }, none = () => 0, out = teams.map((): Prize | null => null);
+  if (days.length > 1) {
+    const all = PRIZES.filter((p) => onOffer(days, p) > 0).flatMap((p) => entries(teams, p, days, role, none, busy)).filter((e) => { const a = aims[e.team].aim; return a === "stages" || (a === "both" && e.prize === "points" && e.odds > 0.1); }).sort((a, b) => b.odds - a.odds);
+    for (const e of all) if (!out[e.team] && out.filter((p) => p === e.prize).length < RIVALS) out[e.team] = e.prize;
+  }
+  // The teammate for each, for days when the player has another job.
+  const mates = Object.fromEntries(PRIZES.map((p) => [p, entries(teams, p, days, "helper", none, busy)])) as Record<Prize, Entry[]>;
+  return teams.map((_, i) => ({ prize: out[i], hunters: { points: mates.points.find((e) => e.team === i)?.rider.r.id ?? 0, climb: mates.climb.find((e) => e.team === i)?.rider.r.id ?? 0 } }));
+}
+
+/** Whether the break is the better place to win points today, for a rider with this chance in a sprint against everyone. */
+export function breakPays(d: Day, p: Prize, odds: number) {
+  // In simulated races a day in front paid on Brooksville's three climbs, and not for one small bridge.
+  if (p === "climb") return d.climbs > 1;
+  const road = onTheWay(d, p), end = atTheEnd(d, p); if (!road) return false;
+  return road * CLEAR * SMALL + end * odds * SPENT > road * (1 - CLEAR) * odds + end * odds;
+}
+
+/** Each morning: who rides for which jersey today, given the points so far and what is left to win. `days` starts with today. */
+export function planHunts(teams: Team[], role: Role, o: Overall | null, days: Day[]) {
+  const have = (p: Prize) => (id: number) => o?.[p]?.get(id) ?? 0, busy = (t: Team, q: Racer) => q === t.guard && q !== t.leader, field = teams.flatMap((t) => t.riders);
+  const lists = Object.fromEntries(PRIZES.map((p) => { const left = onOffer(days, p), marks = field.map((q) => have(p)(q.r.id)).sort((a, b) => b - a); return [p, { left, top: marks[0], second: marks[1] ?? 0, third: marks[2] ?? 0, all: entries(teams, p, days, role, have(p), busy) }]; })) as Record<Prize, { left: number; top: number; second: number; third: number; all: Entry[] }>;
+  teams.forEach((t, i) => {
+    t.hunt = null; const g = t.goal; if (!g) return;
+    const entry = (p: Prize) => lists[p].all.find((e) => e.team === i), alive = (e: Entry | undefined, hope: number) => { if (!e) return false; const l = lists[e.prize]; return l.left > 0 && (l.top > 0 && e.have === l.top ? l.second + l.left >= l.top : l.top - e.have <= l.left * hope); };
+    // Our own team keeps to what the player chose for as long as it can be won. The others follow the points.
+    let e = g.prize ? entry(g.prize) : undefined; if (!alive(e, i ? HOPE : 1)) e = undefined;
+    if (!e && i && o && g.aim !== "gc") e = PRIZES.map(entry).filter((q): q is Entry => !!q && q.have > 0 && q.have >= lists[q.prize].third && alive(q, HOPE)).sort((a, b) => b.have / lists[b.prize].top - a.have / lists[a.prize].top)[0];
+    if (!e) return;
+    const l = lists[e.prize], day = days[0], you = e.rider.r.id === 0, jersey = PRIZE_NAME[e.prize].toLowerCase(), name = e.rider.r.name, away = breakPays(day, e.prize, e.odds), road = onTheWay(day, e.prize), off = l.top - e.have;
+    const now = l.top > 0 && !off ? `${you ? "You lead" : `${name} leads`} the race for the ${jersey}.` : l.top > 0 ? `${you ? "You are" : `${name} is`} ${off} point${off === 1 ? "" : "s"} off the ${jersey}.` : `${you ? "You are" : `${name} is`} our rider for the ${jersey}.`;
+    const next = !road ? (e.prize === "climb" ? "No climbs count today, so save it for later." : "All the points are at the finish today.") : away ? `The points today are up the road, so ${you ? "get in the break" : "we want them in the break"}.` : e.prize === "climb" ? `One climb today. ${you ? "Stay with the bunch and go" : "They stay with the bunch and go"} just before the top.` : `${you ? "Go" : "They go"} for the sprints on the way, then the finish.`;
+    t.hunt = { prize: e.prize, rider: e.rider, away, why: `${now} ${next}` };
+  });
+}

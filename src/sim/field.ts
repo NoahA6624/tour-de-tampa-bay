@@ -4,6 +4,7 @@ import { ABILITY, type Level } from "./levels";
 import { makeRider, type RiderState } from "./ride";
 import { HILLY, projection, type Day, type Goal } from "./goals";
 import { TEAM_KITS } from "../world/kits";
+import { planHunts, type Hunt } from "./prizes";
 import { aeroMultiplier, normal, rng, type Specialty } from "./profiles";
 
 export type Plan = "sprint" | "break" | "late" | "climb" | "save";
@@ -15,7 +16,7 @@ export const ROLE_NAME: Record<Role, string> = { leader: "Team leader", sprinter
 export const SPECIALTY_NAME: Record<Specialty, string> = { gc: "All-round leader", sprinter: "Sprinter", climber: "Climber", rouleur: "Rouleur", puncheur: "Puncheur", tt: "Time triallist" };
 
 export interface Racer { r: RiderState; team: number; specialty: Specialty; energy: Energy }
-export interface Team { name: string; kit: string; riders: Racer[]; plan: Plan; suggested: Plan; why: string; /** Who the team rides for today. */ leader: Racer; /** Best placed in the overall standings: kept out of the wind and out of early moves. */ guard?: Racer | null; /** Stage races: what the team is here for. */ goal?: Goal; /** Riding for two people today, so one helper stays with the rider for the overall. */ split?: boolean }
+export interface Team { name: string; kit: string; riders: Racer[]; plan: Plan; suggested: Plan; why: string; /** Who the team rides for today. */ leader: Racer; /** Best placed in the overall standings: kept out of the wind and out of early moves. */ guard?: Racer | null; /** Stage races: what the team is here for. */ goal?: Goal; /** Riding for two people today, so one helper stays with the rider for the overall. */ split?: boolean; /** Stage races: today's rider for the green or polka dot jersey. */ hunt?: Hunt | null }
 
 export const TEAMS: [string, string][] = TEAM_KITS.map((k) => [k.name, k.id]);
 /** Give every team its colors: the player's own first, Lakewood always, then a draw from the rest. */
@@ -72,7 +73,7 @@ export const climbing = (q: Racer) => q.energy.cp0 / q.r.massKg;
 function hilliness(course: Course) { let up = 0; for (let i = 1; i < course.n; i++) up += Math.max(0, course.d.y[i] - course.d.y[i - 1]); return up / (course.length / 1000); }
 
 /** The overall standings at the start of a stage. One-day races have none. */
-export interface Overall { /** Rider in yellow. */ leader: number; /** Seconds behind yellow, by rider, best placed first. */ gaps: Map<number, number>; /** Stages still to come after this one. */ left: number }
+export interface Overall { /** Rider in yellow. */ leader: number; /** Seconds behind yellow, by rider, best placed first. */ gaps: Map<number, number>; /** Stages still to come after this one. */ left: number; /** Points so far, by rider. */ points?: Map<number, number>; climb?: Map<number, number> }
 /** A gap that could still be closed: less as the race runs out of stages. Our estimate. */
 export const reach = (o: Pick<Overall, "left">) => 40 + 30 * o.left;
 export function bestPlaced(team: Team, o: Overall) { const racer = [...team.riders].sort((a, b) => (o.gaps.get(a.r.id) ?? 1e9) - (o.gaps.get(b.r.id) ?? 1e9) || +(b.r.id === o.leader) - +(a.r.id === o.leader))[0]; return { racer, gap: o.gaps.get(racer.r.id) ?? 1e9 }; }
@@ -80,7 +81,7 @@ export function bestPlaced(team: Team, o: Overall) { const racer = [...team.ride
 /** Every director's plan for the day. `days` are the stages of a stage race still to ride, today's first. */
 export function planAll(teams: Team[], course: Course, role: Role, overall: Overall | null = null, days: Day[] | null = null) {
   const plans = teams.map((t) => (overall || days ? forTheTour(t, teams, course, role, overall, days ?? []) : { ...forTheDay(t, teams, course, role), guard: null, split: false }));
-  teams.forEach((t, i) => Object.assign(t, plans[i], { plan: plans[i].suggested }));
+  teams.forEach((t, i) => Object.assign(t, plans[i], { plan: plans[i].suggested })); if (days?.length) planHunts(teams, role, overall, days);
 }
 
 type Orders = Pick<Team, "suggested" | "why" | "leader">;
