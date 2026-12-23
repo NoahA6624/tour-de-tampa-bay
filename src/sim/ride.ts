@@ -69,6 +69,8 @@ export class Ride {
   private order: number[] = [];
   private pull = 0;
   private lapStart = 0;
+  /** False until the start line is crossed again, after leaving the course. */
+  private lapWhole = true;
   private segStart = new Map<number, number>();
   private manualUntil = 0;
   private steered = 0;
@@ -92,7 +94,7 @@ export class Ride {
   /** Group pace the partners share, in watts on the front. */
   partnerPower = 200;
 
-  get lap() { return Math.floor(this.player.s / this.course.length); }
+  get lap() { const L = this.course.length; return L < Infinity ? Math.floor(this.player.s / L) : this.laps.length; }
   get lapTime() { return this.time - this.lapStart; }
   get activeSegments(): { segment: Segment; index: number }[] {
     return !this.opt.segments ? [] : this.course.d.segments.map((segment, index) => ({ segment, index }));
@@ -219,7 +221,8 @@ export class Ride {
   }
 
   private checkLines(a: number, b: number, dt: number) {
-    const L = this.course.length;
+    const way = this.course.trace(a, b); if (!way) { this.segStart.clear(); this.lapWhole = false; return; }
+    let L: number; [a, b, L] = way;
     const crossed = (at: number) => { const k = Math.floor((b - at) / L); return k >= 0 && k > Math.floor((a - at) / L); };
     const when = (at: number) => { const k = Math.floor((b - at) / L); return this.time - dt * ((b - (at + k * L)) / Math.max(b - a, 1e-6)); };
     this.activeSegments.forEach(({ segment, index }) => {
@@ -230,6 +233,6 @@ export class Ride {
       }
       if (crossed(start)) this.segStart.set(index, when(start));
     });
-    if (b >= L && Math.floor(b / L) > Math.floor(a / L)) { const t = when(0); this.laps.push(t - this.lapStart); this.lapStart = t; }
+    if (b >= L && Math.floor(b / L) > Math.floor(a / L)) { const t = when(0); if (this.lapWhole) this.laps.push(t - this.lapStart); this.lapStart = t; this.lapWhole = true; }
   }
 }

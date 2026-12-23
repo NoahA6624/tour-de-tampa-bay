@@ -3,7 +3,9 @@ import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMa
 import * as THREE from "three";
 import type { Bike } from "../sim/bikes";
 import { Course, type CourseData } from "../sim/course";
+import type { Network } from "../sim/network";
 import type { RiderState } from "../sim/ride";
+import { Roam, type Shift } from "../sim/roam";
 import { Aerial } from "./aerial";
 import { buildBuildings, type Building } from "./buildings";
 import { Cyclist } from "./cyclist";
@@ -25,6 +27,8 @@ import { buildLandmarks } from "./landmarks";
 import { buildScenery, type Scenery } from "./signs";
 import { TeamArea } from "./teamarea";
 import { buildTrees } from "./trees";
+import { noHoles } from "./holes";
+import { buildLinks, keepClear, openings, spareRoads } from "./links";
 
 export type Quality = "low" | "medium" | "high";
 const Q = {
@@ -36,13 +40,15 @@ export const CAMERAS = ["Chase", "Close", "Side", "Front", "Helicopter", "First 
 
 export interface CourseFiles { scenery: Scenery; course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; base: string; overview: THREE.Texture; veg: THREE.Texture }
 
+/** Riders and surfaces are the same on every course. */
+let common: Promise<unknown> | null = null;
 export async function loadCourse(id: string, progress: (done: number, total: number) => void): Promise<CourseFiles> {
   const base = `courses/${id}/`; let done = 0, total = 10;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
   /** Optional file: without it the course only has fewer trees. A dev server answers with a web page when it is missing. */
   const extra = async (f: string) => { const r = await fetch(base + f); if (r.ok && !r.headers.get("content-type")?.includes("html")) return new Int16Array(await r.arrayBuffer()); console.warn(`${base + f} is missing; run tools/tree_cover.py`); return new Int16Array(0); };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
-  const riders = Promise.all([track(loadRiders()), loadSurfaces()]);
+  const riders = track((common ??= Promise.all([loadRiders(), loadSurfaces()])));
   const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
   const [scenery, buildings, roads, water, terrain, noted, cover, veg, overview] = await Promise.all([
@@ -55,6 +61,11 @@ export async function loadCourse(id: string, progress: (done: number, total: num
   return { course, scenery, buildings, roads, water, terrain, trees, veg, overview, base };
 }
 
+type Tick = (t: number, dx: number, dz: number) => void;
+/** One course's surroundings. The rider, the sky and the weather stay when it is swapped for the next. */
+export interface Place { files: CourseFiles; group: THREE.Group; stream: Stream; aerial: Aerial; water: ReturnType<typeof buildWater>; grass: Grass | null; ticks: Tick[]; bare: THREE.Object3D[] }
+const smooth = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
 export class World {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 9000);
   view = 0; fps = 60;
@@ -63,29 +74,17 @@ export class World {
   /** Takes over the camera, for the warm-up. */
   film: ((cam: THREE.PerspectiveCamera, dt: number) => void) | null = null;
   private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
-  private riders = new Map<RiderState, Cyclist>(); private ticks: ((t: number, dx: number, dz: number) => void)[] = [];
-  private t = 0; private slow = 0; private camLat = 0; private heading = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise: THREE.Texture; private grass: Grass | null = null; private mirror: (() => void) | null = null;
-  readonly stream: Stream; private aerial: Aerial; private rain = new Rain(); private water!: ReturnType<typeof buildWater>; private sky!: ReturnType<typeof buildSky>;
+  private riders = new Map<RiderState, Cyclist>();
+  private t = 0; private slow = 0; private camLat = 0; private heading = 0; private swing = 0; private facing = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise = noiseTexture(); private place!: Place; private light!: ReturnType<typeof lightFor>; private reveal: THREE.Object3D[] = []; private left: Place[] = [];
+  private rain = new Rain(); private sky!: ReturnType<typeof buildSky>;
 
-  constructor(canvas: HTMLCanvasElement, readonly files: CourseFiles, quality: Quality, race: boolean, weather: Weather) {
+  constructor(canvas: HTMLCanvasElement, readonly quality: Quality, readonly race: boolean, readonly weather: Weather) {
     this.q = Q[quality];
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.post, powerPreference: "high-performance", stencil: false }));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
     const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(); s.fog = new THREE.FogExp2(HAZE, light.fog);
-    const { course } = files, hts = new Heights(files.terrain, course), roads = cutRoads(files.roads, files.scenery.cuts), noise = (this.noise = noiseTexture()), gaps = mouths(course, roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
-    this.water = water; this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
-    const trees = buildTrees(files.trees, hts, this.q.range * 1.6 / this.q.view), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
-    const houses = buildBuildings(files.buildings, course, noise);
-    this.aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t));
-    const land = buildTerrain(course, hts, this.aerial, files.overview, files.veg, noise);
-    this.stream = new Stream([...land.pieces, ...buildRoads(course, roads, gaps, noise, files.scenery.surfaces, files.scenery.oneWay), ...houses.pieces, ...fur.pieces, ...farm.pieces, ...buildScenery(files.scenery, course, hts), ...buildLandmarks(files.scenery.landmarks, files.buildings, course, hts)]);
-    s.add(land.far, water.mesh, houses.skyline, this.stream.group, trees.group, fur.group, farm.group);
-    if (quality !== "low") { const g = new Grass(course, hts, gaps, files.veg); s.add(g.mesh); this.grass = g; }
-    // Layer 1 is what the water mirrors.
-    for (const g of [houses.skyline, ...trees.mirrored, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
-    if (quality !== "low") this.mirror = () => water.reflect(r, s, this.camera);
-    this.ticks.push((t) => water.tick(t), (t, dx, dz) => trees.tick(t, this.camera.position, dx, dz, k), (t, dx, dz) => fur.tick(t, this.camera.position, dx, dz, k), (_t, dx, dz) => farm.tick(this.camera.position, dx, dz, k));
+    this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
     const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target); l.shadow.camera.layers.enable(SHADOW_LAYER);
     if (this.q.post) {
       const p = (this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 })); p.addPass(new RenderPass(s, this.camera));
@@ -96,11 +95,56 @@ export class World {
     // Hand the graphics memory back at once when the page goes away; browsers can otherwise hold on to it for a while.
     addEventListener("pagehide", (e) => { if (!e.persisted) r.forceContextLoss(); });
   }
+  /**
+   * Builds the surroundings of a course. With a network the roads are open: no barriers or banners, side streets to turn
+   * into and ways out to other courses. It pauses between steps, so a ride can carry on meanwhile.
+   */
+  async build(files: CourseFiles, net: Network | null, pause: () => Promise<void> = async () => {}): Promise<Place> {
+    const { course, scenery } = files, r = this.renderer, hts = new Heights(files.terrain, course), k = this.q.view, group = new THREE.Group(), clear = net && keepClear(net), holes = net && noHoles(), noise = this.noise;
+    let roads = cutRoads(files.roads, scenery.cuts), { trees: raw, buildings, water: sea } = files, sc = scenery; const joins = net ? [...roads, ...openings(net)] : roads;
+    if (net && clear) {
+      roads = spareRoads(roads, net); const u = course.d.treeUnit, keep: number[] = []; for (let i = 0; i < raw.length; i += 4) if (!clear(raw[i] * u, raw[i + 1] * u)) keep.push(raw[i], raw[i + 1], raw[i + 2], raw[i + 3]); raw = Int16Array.from(keep);
+      const touches = (p: number[], n: number) => { for (let i = 0; i < p.length; i += n) if (clear(p[i], p[i + 1], 1)) return true; return false; };
+      buildings = buildings.filter((b) => !touches(b.p, 2)); sea = { ...sea, boats: sea.boats.filter((b) => !clear(b[0], b[1], b[2] / 2 + 2)) }; sc = { ...sc, signs: sc.signs?.filter((q) => !clear(q.x, q.z)), fences: sc.fences?.filter((q) => !touches(q.p, 3)), props: sc.props?.filter((q) => !clear(q.x, q.z)) }; await pause();
+    }
+    const gaps = mouths(course, joins); await pause();
+    const water = buildWater(course, hts, this.sky.map, SUN, HAZE, holes); water.light(this.sky.map, this.light); await pause();
+    const trees = buildTrees(raw, hts, this.q.range * 1.6 / k); await pause();
+    const fur = buildFurniture(course, hts, gaps, this.race, sea, sc.lights, !!net); await pause();
+    const farm = buildFarm(sc, hts), houses = buildBuildings(buildings, course, noise); await pause();
+    const aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t)), ends = net?.portals.filter((p) => p.kind === "bridge").map((p) => { const q = p.street, e = q.n - 1; return [q.x[e] + (q.x[e] - q.x[e - 6]) * 30, q.z[e] + (q.z[e] - q.z[e - 6]) * 30] as [number, number]; }) ?? [];
+    const links = net && holes ? buildLinks(net, hts, noise, holes) : [], land = buildTerrain(course, hts, aerial, files.overview, files.veg, noise, holes, ends); await pause();
+    const stream = new Stream([...land.pieces, ...links, ...buildRoads(course, roads, gaps, noise, sc.surfaces, sc.oneWay, !!net), ...houses.pieces, ...fur.pieces, ...farm.pieces, ...buildScenery(sc, course, hts), ...buildLandmarks(sc.landmarks, buildings, course, hts)]); await pause();
+    group.add(land.far, water.mesh, houses.skyline, stream.group, trees.group, fur.group, farm.group); let grass: Grass | null = null;
+    if (this.quality !== "low") { grass = new Grass(course, hts, gaps, files.veg); group.add(grass.mesh); }
+    // Layer 1 is what the water mirrors.
+    for (const g of [houses.skyline, ...trees.mirrored, fur.group]) g.traverse((o) => o.layers.enable(1));
+    const cam = this.camera.position, ticks: Tick[] = [(t) => water.tick(t), (t, dx, dz) => trees.tick(t, cam, dx, dz, k), (t, dx, dz) => fur.tick(t, cam, dx, dz, k), (_t, dx, dz) => farm.tick(cam, dx, dz, k)];
+    return { files, group, stream, aerial, water, grass, ticks, bare: [land.far, houses.skyline, trees.group, fur.group, farm.group] };
+  }
+  get files() { return this.place.files; }
+  /** Puts the rider in a course's surroundings. With a shift the camera moves along, so the change does not show. */
+  enter(place: Place, shift?: Shift) {
+    const old = this.place; this.place = place; this.scene.add(place.group); this.setLight(this.light, this.weather);
+    if (!old || !shift) return; const { cos, sin } = shift, move = (v: THREE.Vector3) => v.set(v.x * cos - v.z * sin + shift.x, v.y + shift.y, v.x * sin + v.z * cos + shift.z), a = Math.atan2(sin, cos); move(this.camera.position); move(this.look); this.heading -= a;
+    // Nobody can see out here, so what is new goes to the graphics card a little at a time.
+    this.reveal = [...place.bare, ...place.stream.group.children.filter((o) => { const g = o.userData.near as boolean | undefined; return !g; })]; for (const o of this.reveal) o.visible = false;
+    this.scene.remove(old.group); this.left.push(old);
+  }
+  /** Frees a course that was loaded but not needed after all. */
+  discard(p: Place) { this.retire(p); }
+  private retire(p: Place) {
+    p.stream.clear(); p.aerial.free(); p.water.free(); p.files.overview.dispose(); p.files.veg.dispose();
+    p.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (!m.geometry) return; m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); for (const q of [m.material].flat()) q.dispose(); });
+  }
+  /** Loads what surrounds a point of a course the rider has not reached yet. True when all of it is there. */
+  ready(p: Place, x: number, z: number) { p.aerial.update(x, z); p.stream.update(x, z, 2.5); return !p.stream.pending; }
+
   /** Sky, sun, haze, rain and wet roads for new weather. */
-  setWeather(w: Weather) { const l = lightFor(w), old = this.sky; this.sky = buildSky(this.renderer, l); this.scene.remove(old.background); this.scene.add(this.sky.background); this.setLight(l, w); old.free(); }
+  setWeather(w: Weather) { const l = lightFor(w), old = this.sky; (this as { weather: Weather }).weather = w; this.sky = buildSky(this.renderer, l); this.scene.remove(old.background); this.scene.add(this.sky.background); this.setLight(l, w); old.free(); }
   private setLight(l: ReturnType<typeof lightFor>, w: Weather) {
-    const s = this.scene, a = (w.windFrom * Math.PI) / 180; s.environment = this.sky.environment; s.environmentIntensity = l.ambient; (s.fog as THREE.FogExp2).color.copy(HAZE); (s.fog as THREE.FogExp2).density = l.fog; this.sun.color.copy(l.sun); this.sun.intensity = l.power; this.renderer.toneMappingExposure = l.exposure;
-    this.water.light(this.sky.map, l); aimGlow(l); wet.value = w.wet; rain.value = w.rain; this.rain.set(w.rain, -Math.sin(a) * w.windMs * 0.5, Math.cos(a) * w.windMs * 0.5, HAZE);
+    this.light = l;     const s = this.scene, a = (w.windFrom * Math.PI) / 180; s.environment = this.sky.environment; s.environmentIntensity = l.ambient; (s.fog as THREE.FogExp2).color.copy(HAZE); (s.fog as THREE.FogExp2).density = l.fog; this.sun.color.copy(l.sun); this.sun.intensity = l.power; this.renderer.toneMappingExposure = l.exposure;
+    this.place?.water.light(this.sky.map, l); aimGlow(l); wet.value = w.wet; rain.value = w.rain; this.rain.set(w.rain, -Math.sin(a) * w.windMs * 0.5, Math.cos(a) * w.windMs * 0.5, HAZE);
   }
   private resize = () => {
     const w = innerWidth, h = innerHeight; // Render as many pixels as a 720, 900 or 1080-line screen has, whatever the window size; High is Full HD.
@@ -110,7 +154,7 @@ export class World {
   /** Loads everything around the start line before the ride begins. */
   async prepare(x: number, z: number, progress: (part: number) => void) {
     let most = 1; const until = performance.now() + 20000;
-    do { this.aerial.update(x, z); this.stream.update(x, z, 12); most = Math.max(most, this.stream.pending); progress(1 - this.stream.pending / most); await new Promise((r) => setTimeout(r)); } while (this.stream.pending && performance.now() < until);
+    const { aerial, stream } = this.place; do { aerial.update(x, z); stream.update(x, z, 12); most = Math.max(most, stream.pending); progress(1 - stream.pending / most); await new Promise((r) => setTimeout(r)); } while (stream.pending && performance.now() < until);
   }
   /** `look` is the bike as it is painted, when that is not the rider's own. */
   addRider(r: RiderState, kit: string, look?: Bike) { const c = new Cyclist(r, kitById(kit), this.riders.size, this.noise, look); this.riders.set(r, c); this.scene.add(c.group); return c; }
@@ -129,7 +173,10 @@ export class World {
     this.camLat += (r.lateral - this.camLat) * (this.snap ? 1 : Math.min(1, dt * 2.5));
     const first = this.view === 5, lat = first ? r.lateral : this.camLat, max = course.d.roadHalfWidth - 0.4, u = this.view === 4 ? lat + side : Math.max(-max, Math.min(max, this.view === 2 && lat > 0 ? lat - side : lat + side));
     const a = course.pose(r.s + back), b = course.pose(r.s + ahead), cam = this.camera;
-    cam.position.set(a.x - a.tz * u, Math.max(a.y, r.pose.y - 1) + up, a.z + a.tx * u);
+    cam.position.set(a.x - a.tz * u, Math.max(a.y, r.pose.y - 1) + (this.roofed ? Math.min(up, 3.1) : up), a.z + a.tx * u);
+    // Turning round, the road behind is no guide: swing the camera about the rider instead.
+    const turning = course instanceof Roam && course.at(r.s + back).dir !== course.at(r.s + ahead).dir ? 1 : 0; this.swing += (turning - this.swing) * (this.snap ? 1 : Math.min(1, dt * 2.5)); let bend = Math.atan2(r.pose.tz, r.pose.tx) - this.facing; bend = Math.atan2(Math.sin(bend), Math.cos(bend)); this.facing += bend * (this.snap || this.swing < 0.02 ? 1 : Math.min(1, dt * 2.2));
+    if (this.swing > 0.02) { const c = Math.cos(this.facing), q = Math.sin(this.facing), w = smooth(0, 1, this.swing), far = Math.max(-9, back); cam.position.lerp(new THREE.Vector3(r.x + c * far - q * side, r.pose.y + Math.min(up, 6), r.z + q * far + c * side), w); }
     if (first && this.riders.get(r)) {
       // Sit just behind the rider's own shoulders, so forearms, hands and bars fill the bottom of the picture. The view leans half as much as the bike.
       const c = this.riders.get(r)!, e = new THREE.Vector3(b.x - b.tz * (b.line * 0.35 + r.lateral * 0.65), b.y + 0.2, b.z + b.tx * (b.line * 0.35 + r.lateral * 0.65)), side = Math.sin(c.cornerLean) * 0.5; c.view(cam.position);
@@ -140,18 +187,29 @@ export class World {
     const own = this.riders.get(r); if (own) own.firstPerson = first;
   }
 
+  /** Where the grass grows along the course: it is laid out for riding forwards. */
+  private verge(way: Roam, s: number) { const m = way.station(s); return m === null ? null : way.at(s).dir > 0 ? m : m - 58; }
+  /** Dims the daylight in a tunnel, and brings in sea mist around the middle of a bridge. */
+  private passage(way: Roam | null, s: number) {
+    const on = way && (way.leaving(s) ?? way.arriving(s)), e = on ? on.portal.street.n - 1 : 0, tunnel = on?.portal.kind === "tunnel", deep = tunnel ? on!.along - on!.portal.mouth : -1, mist = on && !tunnel ? smooth(e - 620, e - 260, on.along) : 0;
+    this.roofed = deep > -4; this.place.water.mesh.visible = deep < 75; this.scene.environmentIntensity = this.light.ambient * (1 - 0.5 * smooth(5, 60, deep)); const fog = this.light.fog + mist * mist * 0.0085; (this.scene.fog as THREE.FogExp2).density = fog; this.place.water.mist(fog);
+    for (let k = 0; k < 2 && this.reveal.length; k++) this.reveal.pop()!.visible = true;
+    if (!this.reveal.length && this.left.length) this.retire(this.left.pop()!);   // only now, so that the shaders both courses use are not built again
+  }
+  private roofed = false;
+
   render(player: RiderState, course: Course, dt: number, wall: number) {
     this.t += dt;
     // Riders out of range stay in the race; they just are not drawn.
     for (const [r, c] of this.riders) { const away = Math.hypot(r.x - this.camera.position.x, r.z - this.camera.position.z), far = r === player ? Math.min(away, 50) : away; const near = far < NEAR && !r.gone; c.group.visible = near; if (near) c.update(r, dt, far); }
-    this.aerial.update(player.x, player.z); this.stream.update(player.x, player.z);
-    this.placeCamera(player, course, dt); this.camera.getWorldDirection(this.dir);
-    const h = Math.hypot(this.dir.x, this.dir.z) || 1, dx = this.dir.x / h, dz = this.dir.z / h; for (const f of this.ticks) f(this.t, dx, dz); this.grass?.tick(this.t, player.s);
+    const { aerial, stream, grass, water } = this.place, way = course instanceof Roam ? course : null; aerial.update(player.x, player.z); stream.update(player.x, player.z);
+    this.passage(way, player.s); this.placeCamera(player, course, dt); this.camera.getWorldDirection(this.dir);
+    const h = Math.hypot(this.dir.x, this.dir.z) || 1, dx = this.dir.x / h, dz = this.dir.z / h; for (const f of this.place.ticks) f(this.t, dx, dz); grass?.tick(this.t, way ? this.verge(way, player.s) : player.s);
     // Shadows follow the rider in whole texel steps, so their edges do not crawl.
     const R = this.q.range, tx = (2 * R) / this.q.shadow, cx = Math.round((player.x + dx * R * 0.6) / tx) * tx, cz = Math.round((player.z + dz * R * 0.6) / tx) * tx;
     this.sun.target.position.set(cx, player.pose.y, cz); this.sun.position.set(cx, player.pose.y, cz).addScaledVector(SUN, 200);
     clock.value = this.t % 600; this.rain.tick(this.t);
-    this.renderer.info.reset(); this.mirror?.(); if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
+    this.renderer.info.reset(); if (this.quality !== "low" && water.mesh.visible) water.reflect(this.renderer, this.scene, this.camera); if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
     // Keep the ride smooth: drop resolution when the machine cannot hold about 30 fps.
     this.fps += (1 / Math.max(wall, 0.001) - this.fps) * 0.05; this.slow = this.fps < 29 ? this.slow + wall : 0;
     if (this.slow > 4 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio * 0.85); this.slow = 0; this.resize(); }

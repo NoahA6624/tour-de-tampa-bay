@@ -36,6 +36,8 @@ export class Stream {
     }
     this.queue.push(...wait.reverse()); this.left = this.queue.length;
   }
+  /** Frees everything, for when the rider has left for another course. */
+  clear() { this.queue = []; for (const [p, o] of [...this.live]) this.drop(p, o); }
   private drop(p: Piece, o: THREE.Object3D | null) {
     this.live.delete(p); p.shown?.(false); if (!o) return; this.group.remove(o);
     o.traverse((q) => {

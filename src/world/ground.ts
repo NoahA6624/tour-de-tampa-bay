@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Course } from "../sim/course";
 import type { Aerial } from "./aerial";
 import type { Light } from "./sky";
+import { HOLES, holeTest, type Holes } from "./holes";
 import { waveNormals } from "./noise";
 import { surfacePars, useSurfaces } from "./surfaces";
 import type { Piece } from "./stream";
@@ -36,7 +37,7 @@ const detailFrag = /* glsl */ `
 `;
 
 /** Ground near the rider at full detail, in pieces, over one coarse sheet that carries on to the horizon. */
-export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overview: THREE.Texture, veg: THREE.Texture, noise: THREE.Texture): { far: THREE.Group; pieces: Piece[] } {
+export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overview: THREE.Texture, veg: THREE.Texture, noise: THREE.Texture, holes: Holes | null = null, sea: [number, number][] = []): { far: THREE.Group; pieces: Piece[] } {
   const g = new THREE.Group(), [W, H] = course.d.terrain, [sx, sz] = course.d.size, [ax, az] = course.d.aerial;
   const mats = new Map<number, { map: THREE.Texture; mat: THREE.MeshStandardMaterial }>();
   const material = (tile: number) => {
@@ -45,9 +46,9 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
     m.onBeforeCompile = (s) => {
       useSurfaces(s); s.uniforms.veg = { value: veg }; s.uniforms.noiseMap = { value: noise }; s.uniforms.size = { value: new THREE.Vector2(sx, sz) };
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;");
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D veg, noiseMap; uniform vec2 size;" + surfacePars).replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(slope.x, 0., slope.y));").replace("#include <map_fragment>", "#include <map_fragment>\n" + detailFrag);
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D veg, noiseMap; uniform vec2 size;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "") + surfacePars).replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(slope.x, 0., slope.y));").replace("#include <map_fragment>", "#include <map_fragment>\n" + (holes ? holeTest("holes", HOLES.ground, 5.6, "vWorld.xz") : "") + detailFrag); if (holes) s.uniforms.holes = holes.ground;
     };
-    m.customProgramCacheKey = () => "terrain"; mats.set(tile, { map, mat: m });
+    m.customProgramCacheKey = () => (holes ? "terrain-open" : "terrain"); mats.set(tile, { map, mat: m });
     return m;
   };
   /** Grid of heights from (i0,j0) to (i1,j1), taking every `st`-th point. */
@@ -80,12 +81,14 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
   if (coarse) {
     const m = new THREE.MeshStandardMaterial({ map: overview, roughness: 0.95 });
     // The coarse sheet steps aside wherever the detailed ground is loaded.
-    m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D mask;").replace("#include <map_fragment>", "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
+    m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; if (holes) s.uniforms.holes = holes.ground; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D mask;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "")).replace("#include <map_fragment>", (holes ? holeTest("holes", HOLES.ground, 5.6, "vWorld.xz") : "") + "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
+    m.customProgramCacheKey = () => (holes ? "coarse-open" : "coarse");
     g.add(new THREE.Mesh(coarse, m));
   }
   // The mainland carries on beyond the mapped area.
   const far = new THREE.MeshStandardMaterial({ color: 0x4d5a3c, roughness: 1 });
   for (const [x, z, w, d] of [[-sx / 2 - 3000, 0, 6000, sz + 9000], [-sx / 4, sz / 2 + 2500, sx / 2, 5000], [-sx / 8, -sz / 2 - 2500, sx * 0.75, 5000]]) {
+    if (sea.some(([a, b]) => Math.abs(a - x) < w / 2 && Math.abs(b - z) < d / 2)) continue;      // a bridge crosses the water here
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4, d), far); m.position.set(x, 0.4, z); g.add(m);
   }
   return { far: g, pieces };
@@ -95,18 +98,18 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
  * The bay. Ripples at three scales tilt a mirror that shows the real skyline (from a second, upside-down camera) and
  * the painted sky; looking down you see into green, shallow water near the sea walls.
  */
-export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun: THREE.Vector3, haze: THREE.Color) {
+export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun: THREE.Vector3, haze: THREE.Color, holes: Holes | null = null) {
   const [W, H] = course.d.terrain, [sx, sz] = course.d.size; let m = Float32Array.from(hts.cm, (v) => (v > 0 ? 1 : 0));
   for (let pass = 0; pass < 2; pass++) for (const [st, len, lines, jump] of [[1, W, H, W], [W, H, W, 1]]) { const o = new Float32Array(m.length), R = 5; for (let l = 0; l < lines; l++) { let sum = 0; const g = (i: number) => m[l * jump + Math.max(0, Math.min(len - 1, i)) * st]; for (let i = -R; i <= R; i++) sum += g(i); for (let i = 0; i < len; i++) { o[l * jump + i * st] = sum / (2 * R + 1); sum += g(i + R + 1) - g(i - R); } } m = o; }
   const shore = new THREE.DataTexture(Uint8Array.from(m, (v) => v * 255), W, H, THREE.RedFormat); shore.unpackAlignment = 1; shore.minFilter = shore.magFilter = THREE.LinearFilter; shore.needsUpdate = true;
   const target = new THREE.WebGLRenderTarget(960, 540, { type: THREE.HalfFloatType }), cam = new THREE.PerspectiveCamera(), vp = new THREE.Matrix4(); cam.layers.set(1);
-  const uniforms = { waves: { value: waveNormals() }, sky: { value: sky }, shore: { value: shore }, mirror: { value: target.texture }, useMirror: { value: 0 }, vp: { value: vp }, t: { value: 0 }, sun: { value: sun }, haze: { value: haze }, glint: { value: new THREE.Color(1, 0.86, 0.66) }, fog: { value: 0.00022 }, size: { value: new THREE.Vector2(sx, sz) } };
+  const uniforms = { waves: { value: waveNormals() }, sky: { value: sky }, shore: { value: shore }, mirror: { value: target.texture }, useMirror: { value: 0 }, vp: { value: vp }, t: { value: 0 }, sun: { value: sun }, haze: { value: haze }, glint: { value: new THREE.Color(1, 0.86, 0.66) }, fog: { value: 0.00022 }, size: { value: new THREE.Vector2(sx, sz) }, ...(holes ? { holes: holes.water } : {}) };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: "varying vec3 w; varying vec4 q; uniform mat4 vp; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; q=vp*vec4(w,1.); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }", fragmentShader: /* glsl */ `
-    varying vec3 w; varying vec4 q; uniform sampler2D waves,sky,shore,mirror; uniform float t,useMirror,fog; uniform vec3 sun,haze,glint; uniform vec2 size;
+    varying vec3 w; varying vec4 q; uniform sampler2D waves,sky,shore,mirror; uniform float t,useMirror,fog; uniform vec3 sun,haze,glint; uniform vec2 size; ${holes ? `uniform vec4 holes[${HOLES.water}];` : ""}
     vec2 W(vec2 p){ return texture2D(waves,p).xy*2.-1.; }
     vec3 S(vec3 d){ return textureLod(sky, vec2(atan(d.z,d.x)*.15915494+.5, asin(clamp(d.y,.004,1.))*.31830989+.5),0.).rgb; }
     void main(){
-      vec3 e=cameraPosition-w; float dist=length(e); vec3 v=e/dist; vec2 p=w.xz;
+      ${holes ? holeTest("holes", HOLES.water, 5.8, "w.xz") : ""}vec3 e=cameraPosition-w; float dist=length(e); vec3 v=e/dist; vec2 p=w.xz;
       // wind sea, chop and fine ripples travelling at their own speeds; gusts leave smoother and rougher patches
       vec2 big=W(p*.021+t*vec2(.010,.006))+W(p*.034-t*vec2(.007,.011)), mid=W(p*.11+t*vec2(-.021,.017))+W(p*.17+t*vec2(.026,.012)), fine=W(p*.61+t*vec2(.06,-.045))+W(p*.93-t*vec2(.05,.07));
       float gust=.55+.75*smoothstep(-.25,.35,W(p*.0031+t*.0012).x), near=1./(1.+dist*.018), mdl=1./(1.+dist*.0045);
@@ -131,7 +134,7 @@ export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun
   let px = 1e9, pz = 1e9, near = true;
   const byWater = (x: number, z: number) => { if (!wet.size) return false; if (Math.hypot(x - px, z - pz) < 50) return near; px = x; pz = z; near = false; const a = Math.floor(x / 100), b = Math.floor(z / 100); for (let i = a - 12; i <= a + 12 && !near; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(`${i},${j}`)) { near = true; break; } return near; };
   return {
-    mesh, light(map: THREE.Texture, l: Light) { uniforms.sky.value = map; uniforms.fog.value = l.fog; uniforms.glint.value.copy(l.sun).multiplyScalar((l.power / 4.4) * (1 - l.gloom)); }, tick: (t: number) => { uniforms.t.value = t; },
+    mesh, mist(f: number) { uniforms.fog.value = f; }, free() { target.dispose(); shore.dispose(); mesh.geometry.dispose(); mat.dispose(); }, light(map: THREE.Texture, l: Light) { uniforms.sky.value = map; uniforms.fog.value = l.fog; uniforms.glint.value.copy(l.sun).multiplyScalar((l.power / 4.4) * (1 - l.gloom)); }, tick: (t: number) => { uniforms.t.value = t; },
     /** Draws the upside-down view on every second frame; ripples hide the difference. */
     reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, c: THREE.PerspectiveCamera) {
       if (!byWater(c.position.x, c.position.z)) { uniforms.useMirror.value = 0; return; }

@@ -14,7 +14,7 @@ import type { Piece } from "./stream";
 const INK = "#062b33";
 export const HEAD = "italic 900 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
 
-function fit(g: CanvasRenderingContext2D, text: string, font: string, max: number, px: number) {
+export function fit(g: CanvasRenderingContext2D, text: string, font: string, max: number, px: number) {
   const f = (s: number) => { const m = /^(italic )?(\d+) (.*)$/.exec(font)!; return `${m[1] ?? ""}${m[2]} ${s}px ${m[3]}`; };
   do { g.font = f(px); px -= 2; } while (g.measureText(text).width > max && px > 10);
 }
@@ -25,7 +25,7 @@ function boards(where?: string): THREE.CanvasTexture {
   sponsorsFor(where).forEach((s, i) => drawBoard(g, s, 0, i * H, W, H, () => { t.needsUpdate = true; }));
   return t;
 }
-function sign(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
+export function sign(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
   const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle"; draw(g, w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
@@ -62,9 +62,11 @@ export function barrierSpots(course: Course, zones: Zones): (Spot & { shared?: b
 export interface Zones { barrier: [Uint8Array, Uint8Array]; crowd: [Float32Array, Float32Array] }
 
 /** Where fences and people go: finish, sprint, climb and corners are packed, side streets are closed off, the rest is relaxed. */
-export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: boolean): Zones {
+export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: boolean, open = false): Zones {
   const { n, d } = course, st = d.step, barrier: Zones["barrier"] = [new Uint8Array(n), new Uint8Array(n)], crowd: Zones["crowd"] = [new Float32Array(n), new Float32Array(n)];
   const add = (from: number, to: number, fence: boolean, density: number, side = 0) => { for (let s = from; s <= to; s += st) { const i = Math.floor(course.wrap(s) / st); for (const k of [0, 1]) if (!side || k === (side > 0 ? 1 : 0)) { if (fence) barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], density); } } };
+  // On an open road there are only a few people out walking.
+  if (open) { add(0, d.length, false, d.rural ? 0.001 : 0.012); for (const k of [0, 1] as const) for (let i = 0; i < n; i++) if (gaps[k][i] || (d.bridges ?? []).some(([a, b]) => i >= a && i <= b)) crowd[k][i] = 0; return { barrier, crowd }; }
   add(0, d.length, false, 0.035);
   // A downtown circuit is fenced all the way round.
   if (d.criterium) add(0, d.length, true, 0.45);
@@ -99,8 +101,8 @@ function person(detail: boolean): THREE.BufferGeometry {
   return s.build();
 }
 
-export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }, lights: [number, number, Light][] = []) {
-  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, city = (d.city ?? "St. Petersburg").toUpperCase(), zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77), ROWS = sponsorsFor(d.city).length;
+export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }, lights: [number, number, Light][] = [], open = false) {
+  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, city = (d.city ?? "St. Petersburg").toUpperCase(), zones = planZones(course, gaps, race, open), time = { value: 0 }, r = rng(77), ROWS = sponsorsFor(d.city).length;
   const STEEL = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), steel = STEEL, DARK = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
 
   // ---- barriers with sponsor boards
@@ -139,7 +141,7 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
 
   // ---- gantries
   const truss = (x: number, y0: number, y1: number, z: number, s: Shape) => { for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) s.add(new THREE.BoxGeometry(0.06, y1 - y0, 0.06), 0xffffff, at(x + a, (y0 + y1) / 2, z + b)); for (let y = y0 + 0.3; y < y1; y += 0.5) s.add(new THREE.BoxGeometry(0.44, 0.035, 0.44), 0xffffff, at(x, y, z)); };
-  const pieces: Piece[] = [], piece = (s: number, make: () => THREE.Object3D) => { const p = course.pose(s); pieces.push({ x: p.x, z: p.z, r: 10, own: true, mirror: true, make }); };
+  const pieces: Piece[] = [], piece = (s: number, make: () => THREE.Object3D) => { if (open) return; const p = course.pose(s); pieces.push({ x: p.x, z: p.z, r: 10, own: true, mirror: true, make }); };
   const gantry = (s: number, art: () => [THREE.Texture, THREE.Texture, THREE.Texture], h = 1.7) => piece(s, () => {
     const p = course.pose(s), [tex, back, pillar] = art(), steel = STEEL.clone(), dark = DARK.clone(), o = new THREE.Group(), sh = new Shape(), W = hw * 2 + 1.6; truss(-W / 2, 0, 6.6, 0, sh); truss(W / 2, 0, 6.6, 0, sh); sh.add(new THREE.BoxGeometry(W, 0.4, 0.4), 0xffffff, at(0, 6.7, 0));
     const f = new THREE.Mesh(sh.build(), steel); f.castShadow = true; o.add(f);
@@ -191,11 +193,13 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   for (let a = 0; a < posts.wood.length - 1; a += 6) { const run = posts.wood.slice(a, a + 7), c = run[Math.floor(run.length / 2)]; pieces.push({ x: c.x, z: c.z, r: 130, own: true, make: () => {
     const v: number[] = []; for (let i = 0; i + 1 < run.length; i++) { const p = run[i], q = run[i + 1], L = Math.hypot(q.x - p.x, q.z - p.z); if (L > 105) continue; for (const o of [-1.1, 0, 1.1]) for (let k = 0; k < 8; k++) for (const t of [k / 8, (k + 1) / 8]) v.push(p.x + (q.x - p.x) * t + Math.sin(p.rot) * o, p.y + (q.y - p.y) * t + 10.95 - 4 * t * (1 - t) * L * 0.018, p.z + (q.z - p.z) * t + Math.cos(p.rot) * o); }
     const w = new THREE.BufferGeometry(); w.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); return new THREE.LineSegments(w, new THREE.LineBasicMaterial({ color: 0x2b2e30, transparent: true, opacity: 0.75 })); } }); }
+  // Without an event on there are no flags, nor arms to hang them from.
+  const bare = (k: number) => (k ? new Shape().add(new THREE.CylinderGeometry(0.09, 0.16, 9.4, 8), 0x9ea4a6, at(0, 4.7, 0)).add(new THREE.CylinderGeometry(0.2, 0.22, 0.4, 8), 0x8b9193, at(0, 0.2, 0)).add(new THREE.BoxGeometry(2.6, 0.09, 0.09), 0x9ea4a6, at(1.3, 9.45, 0, 0, 0, 0.07)).add(new THREE.BoxGeometry(0.85, 0.13, 0.34), 0xc6c9c8, at(2.7, 9.52, 0)) : new Shape().add(new THREE.CylinderGeometry(0.055, 0.1, 6.4, 8), 0x20262a, at(0, 3.2, 0)).add(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 8), 0x20262a, at(0, 0.25, 0)).add(new THREE.SphereGeometry(0.22, 10, 8), 0xf4efe0, at(0, 6.6, 0)));
   const poles = [...posts.globe, ...posts.mast];
   const flag = sign(3 * 160, 384, (c, w, h) => { [["#0a7f8c", "#ffffff"], ["#f4c430", INK], ["#ef6f51", "#ffffff"]].forEach(([b, f], i) => { c.save(); c.beginPath(); c.rect(i * 160, 0, 160, h); c.clip(); c.fillStyle = b; c.fillRect(i * 160, 0, 160, h); c.translate(i * 160 + 80, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = f; fit(c, "TOUR OF", HEAD, 330, 62); c.fillText("TOUR OF", 0, -36); fit(c, "TAMPA BAY", HEAD, 340, 66); c.fillText("TAMPA BAY", 0, 30); c.restore(); }); void w; });
   const flagMat = std({ map: flag, roughness: 0.8 });
   flagMat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aInst.y)/3.;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.z += sin(uTime*3.+position.y*2.5+aInst.x*20.)*.06*position.x;"); };
-  const lampMat = std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), lamps = [new Scatter(posts.globe, lamp.build(), null, lampMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.mast, mast.build(), null, lampMat, 420, 420, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.wood, pine.build(), null, lampMat, 450, 450, { shadow: true, maxNear: 60, maxFar: 0 }), new Scatter(poles, new Shape().add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0)).add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0, 0, Math.PI)).build(), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
+  const lampMat = std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), lamps = [new Scatter(posts.globe, (open ? bare(0) : lamp).build(), null, lampMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.mast, (open ? bare(1) : mast).build(), null, lampMat, 420, 420, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.wood, pine.build(), null, lampMat, 450, 450, { shadow: true, maxNear: 60, maxFar: 0 }), new Scatter(open ? [] : poles, new Shape().add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0)).add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0, 0, Math.PI)).build(), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
 
   // ---- elevated highways
   pieces.push(...buildViaducts(water.viaducts ?? [], hts));

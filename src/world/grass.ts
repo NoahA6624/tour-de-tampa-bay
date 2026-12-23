@@ -39,7 +39,8 @@ export class Grass {
     }
     this.pos.addUpdateRange(slot * PER * 4, PER * 4); this.info.addUpdateRange(slot * PER * 2, PER * 2); this.pos.needsUpdate = this.info.needsUpdate = true;
   }
-  tick(t: number, s: number) {
+  tick(t: number, s: number | null) {
+    this.mesh.visible = s !== null; if (s === null) return;
     this.time.value = t; const total = Math.floor(this.course.length / CELL), now = Math.floor(this.course.wrap(s) / CELL);
     this.pos.clearUpdateRanges(); this.info.clearUpdateRanges();
     for (let i = -BEHIND; i <= AHEAD; i++) { const a = Math.floor(s / CELL) + i, slot = ((a % CELLS) + CELLS) % CELLS, cell = (((now + i) % total) + total) % total; if (this.owner[slot] !== cell) { this.owner[slot] = cell; this.fill(cell, slot); } }
