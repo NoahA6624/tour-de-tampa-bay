@@ -446,17 +446,18 @@ for e in load(RAW / "osm.json")["elements"] + (load(RAW / "places.json")["elemen
     grounds.append(dict(t=what, p=np.round(p, 1).ravel().tolist(), y=round(float(np.max(height(level[:, 0], level[:, 1]))), 2)))
 grounds += placer.grounds
 if grounds:                                               # nothing grows on a court or in a pool
-    lots = Image.new("L", (int(SX) + 1, int(SZ) + 1))
-    dl = ImageDraw.Draw(lots)
+    lots, paved = [Image.new("L", (int(SX) + 1, int(SZ) + 1)) for _ in range(2)]
+    dl, dp = ImageDraw.Draw(lots), ImageDraw.Draw(paved)
     for q in grounds:
-        if q["t"] == "plain":
+        if detail.grassy(q):
             continue
-        dl.polygon([(q["p"][n] + SX / 2, q["p"][n + 1] + SZ / 2) for n in range(0, len(q["p"]), 2)], fill=1)
+        (dp if q["t"] == "plain" else dl).polygon([(q["p"][n] + SX / 2, q["p"][n + 1] + SZ / 2) for n in range(0, len(q["p"]), 2)], fill=1)
     lots = ndimage.binary_dilation(np.array(lots), iterations=2)
     now = np.fromfile(OUT / "trees.bin", "<i2").reshape(-1, 4)
     iz, ix = (now[:, 1] * course["treeUnit"] + SZ / 2).astype(int), (now[:, 0] * course["treeUnit"] + SX / 2).astype(int)
-    ok = (iz >= 0) & (iz < lots.shape[0]) & (ix >= 0) & (ix < lots.shape[1])
-    now[~(ok & lots[np.clip(iz, 0, lots.shape[0] - 1), np.clip(ix, 0, lots.shape[1] - 1)])].tofile(OUT / "trees.bin")
+    ok, at_ = (iz >= 0) & (iz < lots.shape[0]) & (ix >= 0) & (ix < lots.shape[1]), (np.clip(iz, 0, lots.shape[0] - 1), np.clip(ix, 0, lots.shape[1] - 1))
+    bush = np.isin(now[:, 3], [PALMETTO, THICKET])        # trees do stand in paving, bushes do not
+    now[~(ok & (lots[at_] | bush & np.array(paved)[at_].astype(bool)))].tofile(OUT / "trees.bin")
 
 buildings = [b for b in buildings if b["s"] != "drop"]
 compact = dict(separators=(",", ":"), ensure_ascii=False)

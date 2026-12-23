@@ -153,7 +153,7 @@ class Site:
         for f in sc.get("fences", []):
             g.line(p2(f["p"], 3), fill=1, width=4)
         for q in sc["grounds"]:
-            if not grassy(q):
+            if not detail.grassy(q):
                 pts = p2(q["p"], 2)
                 hard.polygon(pts, fill=1)
                 g.polygon(pts, fill=1)
@@ -235,14 +235,6 @@ def to_line(p, a, b):
         t = np.clip((p - u) @ w / max(w @ w, 1e-9), 0, 1)
         out = np.minimum(out, np.hypot(*(p - u - t[:, None] * w).T))
     return out
-
-
-def grassy(ground):
-    """Plain ground is a lawn when its colour is green, and paving, sand or clay when it is not."""
-    if ground["t"] != "plain":
-        return False
-    r, g, b = [int(ground["c"][i:i + 2], 16) for i in (0, 2, 4)]
-    return g > r and g > b
 
 
 def radius(size, kind):

@@ -9,6 +9,14 @@ SIZE = dict(oak=5, coco=2.6, coconut=2.6, fan=1.7, washingtonia=1.7, royal=2.8, 
 FENCE_GAP = dict(wall=5, vinyl=2.4, iron=2.4, guard=3.8, hedge=2.1, screen=2.1)
 
 
+def grassy(ground):
+    """Plain ground is a lawn when its colour is green, and paving, sand or clay when it is not."""
+    if ground["t"] != "plain":
+        return False
+    r, g, b = [int(ground["c"][i:i + 2], 16) for i in (0, 2, 4)]
+    return g > r and g > b
+
+
 def load(root, cid):
     return [json.loads(f.read_text(encoding="utf8")) | {"_name": f.stem} for f in sorted((root / "tools/sections" / cid).glob("*.json"))]
 
