@@ -97,9 +97,9 @@ export function report(o: ReportOptions) {
   const pages: [string, () => Node[]][] = [...(o.results ? [["Results", () => o.results!] as [string, () => Node[]]] : []), ["General", general], ["Timeline", timeline], ["Best power", best]], body = el("div", { className: "body", id: "report-body", tabIndex: 0 }), made = new Map<number, Node[]>(); body.role = "tabpanel";
   const tabs = pages.map(([name], i) => { const b = el("button", { textContent: name, id: `report-tab-${i}` }); b.role = "tab"; b.setAttribute("aria-controls", body.id); b.onclick = () => open(i); return b; }), bar = el("div", { className: "tabs" }, ...tabs); bar.role = "tablist";
   const open = (i: number) => { tabs.forEach((b, j) => { b.className = i === j ? "on" : ""; b.ariaSelected = `${i === j}`; b.tabIndex = i === j ? 0 : -1; }); if (!made.has(i)) made.set(i, pages[i][1]()); body.setAttribute("aria-labelledby", tabs[i].id); body.replaceChildren(...made.get(i)!); body.scrollTop = 0; };
-  bar.onkeydown = (e) => { const n = tabs.length, i = tabs.indexOf(document.activeElement as HTMLButtonElement), to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i + n - 1) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1; if (i < 0 || to < 0) return; e.preventDefault(); open(to); tabs[to].focus(); };
+  bar.onkeydown = (e) => { if (e.repeat) return; const n = tabs.length, i = tabs.indexOf(document.activeElement as HTMLButtonElement), to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i + n - 1) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1; if (i < 0 || to < 0) return; e.preventDefault(); open(to); tabs[to].focus(); };
   const box = el("div", { className: "sheet" }, el("header", {}, el("h1", { textContent: o.name, id: "report-name" }), el("p", { textContent: o.kind })),
     el("dl", { className: "heads" }, item(whole(average), "average watts"), item((o.meters / U).toFixed(2), imp ? "miles" : "kilometers"), item(clock(o.seconds, true), "time"), item(whole(energyKcal(watts)), "kcal"), item(whole(load), "training load")), bar, body, el("footer", {}, el("div", { className: "acts" }, ...o.buttons), el("p", { textContent: o.note })));
-  box.role = "dialog"; box.setAttribute("aria-labelledby", "report-name"); open(0);
-  return { node: el("div", { className: "report" }, box), focus: () => tabs[0].focus() };
+  box.role = "dialog"; box.tabIndex = -1; box.setAttribute("aria-labelledby", "report-name"); open(0);
+  return { node: el("div", { className: "report" }, box), focus: () => box.focus() };
 }

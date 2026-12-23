@@ -93,7 +93,7 @@ async function main() {
     if (!e.repeat) { if (k === "s") shot(); if (k === "r") record(); } if (over) return;
     if (k.startsWith("Arrow") || k === " ") e.preventDefault(); held.add(k); if (!e.repeat && (k === "ArrowLeft" || k === "ArrowRight")) tapped = k === "ArrowRight" ? 1 : -1;
     if (keyboard && k === "ArrowUp") sim = Math.min(1500, sim + (e.shiftKey ? 50 : 10)); if (keyboard && k === "ArrowDown") sim = Math.max(0, sim - (e.shiftKey ? 50 : 10));
-    if (keyboard && k === " ") sprint = true; if (e.repeat) return; if (k === "c") camera(); if (k === "g") hud.graph(); if (k === "p") pause(); if (k === "h") document.body.classList.toggle("bare"); if (/^[1-5]$/.test(k)) hud.orders?.give(+k - 1);
+    if (keyboard && k === " ") sprint = true; if (e.repeat) return; if (k === "c") camera(); if (k === "g" && !document.body.classList.contains("bare")) hud.graph(); if (k === "p") pause(); if (k === "h") document.body.classList.toggle("bare"); if (/^[1-5]$/.test(k)) hud.orders?.give(+k - 1);
   });
   addEventListener("keyup", (e) => { held.delete(e.key); if (e.key === " ") sprint = false; }); addEventListener("blur", () => { held.clear(); sprint = false; });
   addEventListener("beforeunload", (e) => { if (unsaved || (!over && rec.samples.length > 60)) e.preventDefault(); });

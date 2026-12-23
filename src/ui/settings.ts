@@ -27,7 +27,7 @@ export async function loadSettings(): Promise<Settings> {
   s.laps = Math.max(1, Math.min(10, s.laps)); return s;
 }
 /** Saves one choice made during a ride, leaving out what the ride itself has changed. */
-export function remember<K extends keyof Settings>(k: K, v: Settings[K]) { localStorage.setItem(KEY, JSON.stringify({ ...stored(KEY), [k]: v })); }
+export function remember<K extends keyof Settings>(k: K, v: Settings[K]) { try { localStorage.setItem(KEY, JSON.stringify({ ...stored(KEY), [k]: v })); } catch { /* storage is full: the choice lasts for this ride */ } }
 export function saveSettings(s: Settings) {
   const rider = Object.fromEntries((Object.keys(RIDER) as (keyof Rider)[]).map((k) => [k, s[k]])), rest = Object.fromEntries(Object.entries(s).filter(([k]) => !(k in RIDER)));
   localStorage.setItem(RIDER_KEY, JSON.stringify(rider)); localStorage.setItem(KEY, JSON.stringify(rest));
