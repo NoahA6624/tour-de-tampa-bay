@@ -31,6 +31,8 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `surfaces` | `[from km, to km, "brick"/"trail"]`: brick streets and worn pale roads on the course itself, six of each at most |
 | `lights` | `[from km, to km, kind]`: street lights on that stretch, `"globe"`, `"mast"`, `"wood"` (power poles) or `"wild"` (none) |
 | `plants` | `[from km, to km, {"kind number": weight}, …]`: which trees the ones found from the air are, as in the course files |
+| `fences` | `[from km, to km, side, kind]`: a fence along the road, `"wire"`, `"board"` or `"white"`; side 1 is right, -1 left, 0 both |
+| `hedges` | `[from km, to km, side, {"kind number": weight}, nearest, farthest, gap]`: brush and hedgerow, in metres from the road edge |
 | `rename` | `[old, new, km?]`: a business the map still calls by an old name; `""` as the new name removes it, `km` limits it to the one near there |
 | `signs` | `text`, `under` (second line), `at`, `face`, `w`, `h`, `board`, `letters`, `masonry`, `cap`; `kind`: `"entrance"` (a masonry wall), `"street"` (blade on a post), `"traffic"`, `"wall"`, `"pole"`, `"low"`; `up` metres |
 | `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting), `"guard"` (steel road rail); a fence here replaces the course file's own fence beside it; `p` [x,z,x,z,…]; `h` height, `color` |

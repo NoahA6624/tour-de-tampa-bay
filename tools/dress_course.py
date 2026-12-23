@@ -190,6 +190,8 @@ for km, sd, what in look.get("paint", []):
     for k, p in enumerate(polys):
         if abs(p[0, 0] - C[i, 0]) + abs(p[0, 1] - C[i, 1]) > 260:
             continue
+        if what.get("s") == "drop" and named.get(k, {}).get("s") == "drop":
+            continue                                       # already gone: the next one is meant
         q = p - C[i]
         along, across = np.abs(q @ T[i]).min(), q @ R[i]
         if np.sign(across.mean()) != sd or along > 26:
@@ -394,6 +396,8 @@ if placer.new:
     trees = trees[~placer.inside_new(trees[:, :2], 3)]
 if placer.drives:
     trees = trees[~placer.on_drive(trees[:, :2])]
+beside = tree_c.query(trees[:, :2])[0] < 60
+trees = trees[~np.array([bool(b) and placer.indoors(t) for b, t in zip(beside, trees)])]
 if placer.trees:                                           # trees noted one by one replace whatever the photo suggested there
     own = np.array(placer.trees, float)
     trees = np.vstack([trees[cKDTree(own[:, :2]).query(trees[:, :2])[0] > 4], own])
@@ -404,7 +408,7 @@ near = cKDTree(trees[:, :2])
 
 def pasture(x, z, room):
     v = photo[int(np.clip(z + SZ / 2, 0, SZ - 1)), int(np.clip(x + SX / 2, 0, SX - 1))].mean()
-    return near.query([x, z])[0] > room and tree_c.query([x, z])[0] > hw + 9 and not on_street([x, z], 3) and not at(x, z) and v > 82   # ponds and woods are dark
+    return near.query([x, z])[0] > room and tree_c.query([x, z])[0] > hw + 9 and not on_street([x, z], 3) and not at(x, z) and not placer.indoors((x, z)) and v > 82   # ponds and woods are dark
 
 
 for out, name, room, apart in ((cattle, "cattle", 4, 2.6), (bales, "bales", 5, 9)):
