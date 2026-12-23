@@ -12,7 +12,7 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 
 ## Coordinates
 
-`x` is metres east and `z` metres **south** of the course origin. `face` is a compass bearing in degrees: the way the thing looks (0 north, 90 east). Colours are hex; without `#` for buildings and lines, with `#` for signs. Everything must stand at least 4 m from the edge of the course; trees may be 2.5 m away, street-name and traffic signs 1.5 m.
+`x` is metres east and `z` metres **south** of the course origin. `face` is a compass bearing in degrees: the way the thing looks (0 north, 90 east). Colours are hex; without `#` for buildings and lines, with `#` for signs. Everything must stand at least 4 m from the edge of the course; trees may be 2.5 m away, or on a planted median between the two directions of the course, where they snap to its middle, street-name and traffic signs 1.5 m.
 
 ## Keys
 
@@ -26,9 +26,9 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there; `side` is -1 for left, 1 for right |
 | `places` | `[name, kind, km, metres to the right (negative: left)]`: a shop seen on the street but missing from the map |
 | `signs` | `text`, `under` (second line), `at`, `face`, `w`, `h`, `board`, `letters`, `masonry`, `cap`; `kind`: `"entrance"` (a masonry wall), `"street"` (blade on a post), `"traffic"`, `"wall"`, `"pole"`, `"low"`; `up` metres |
-| `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting); `p` [x,z,x,z,…]; `h` height, `color` |
+| `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting), `"guard"` (steel road rail); `p` [x,z,x,z,…]; `h` height, `color` |
 | `grounds` | `kind` `"plain"` with `color`, or `"tennis"`, `"basketball"`, `"pool"`…; `p` outline; `up` |
-| `props` | `kind`, `at`, `face`, `size`, `color`. Kinds: parasol, lounger, shade, flag, bench, pavilion, planter, flowers, signal, shelter, rock, column, gate, fountain, tank |
+| `props` | `kind`, `at`, `face`, `size`, `color`. Kinds: parasol, lounger, shade, flag, bench, pavilion, planter, flowers, signal, shelter, rock, column, gate, fountain, tank, kayaks (a rack) |
 | `trees` | `[kind, x, z, radius?]`. Kinds: oak, mossy (oak with Spanish moss), leafy, pine, queen, sabal, washingtonia, royal, date, coco, crape, mangrove, palmetto, thicket, norfolk, dead |
 | `cut` | `[x, z, r]`: removes trees found from the air in that circle |
 

@@ -4,8 +4,8 @@ import { at, Scatter, Shape, type Spot } from "./instances";
 import { bounds, type Piece } from "./stream";
 
 /** `board`: dark planks, `white`: painted planks, `wire`: posts and strands, `wall`: a tall precast wall, `iron`: black
- * pickets, `vinyl`: solid white panels, `hedge`: clipped to the knee, `screen`: a hedge taller than a person. Points are x, z, y in threes. */
-export type FenceKind = "board" | "white" | "wire" | "wall" | "iron" | "vinyl" | "hedge" | "screen";
+ * pickets, `vinyl`: solid white panels, `hedge`: clipped to the knee, `screen`: a hedge taller than a person, `guard`: a steel road rail. Points are x, z, y in threes. */
+export type FenceKind = "board" | "white" | "wire" | "wall" | "iron" | "vinyl" | "hedge" | "screen" | "guard";
 export interface Fence { k: FenceKind; p: number[]; /** Height and color, where they differ from the usual. */ h?: number; c?: string }
 /** Cattle and round hay bales: x, z, heading. */
 export interface Farm { fences?: Fence[]; cattle?: number[][]; bales?: number[][] }
@@ -13,7 +13,7 @@ export interface Farm { fences?: Fence[]; cattle?: number[][]; bales?: number[][
 const LOOK: Record<FenceKind, { color: number; rails: number[]; h: number }> = {
   board: { color: 0x3a3029, rails: [0.4, 0.8, 1.2], h: 1.32 }, white: { color: 0xe9e7e0, rails: [0.4, 0.8, 1.2], h: 1.32 },
   wire: { color: 0x75695a, rails: [0.35, 0.65, 0.95, 1.2], h: 1.3 }, wall: { color: 0xd2cfc6, rails: [], h: 2.3 },
-  iron: { color: 0x191b1c, rails: [0.2, 1.35], h: 1.5 }, vinyl: { color: 0xf1f1ed, rails: [], h: 1.85 }, hedge: { color: 0x3f5f2e, rails: [], h: 0.95 }, screen: { color: 0x33522a, rails: [], h: 2.4 },
+  iron: { color: 0x191b1c, rails: [0.2, 1.35], h: 1.5 }, vinyl: { color: 0xf1f1ed, rails: [], h: 1.85 }, hedge: { color: 0x3f5f2e, rails: [], h: 0.95 }, screen: { color: 0x33522a, rails: [], h: 2.4 }, guard: { color: 0x9a9f9f, rails: [], h: 0.72 },
 };
 function fence(f: Fence): THREE.Object3D {
   const s = new Shape(), look = LOOK[f.k], { rails } = look, h = f.h ?? look.h, color = f.c ? new THREE.Color(`#${f.c}`) : new THREE.Color(look.color), p = f.p, green = f.k === "hedge" || f.k === "screen", c = new THREE.Color();
@@ -25,6 +25,7 @@ function fence(f: Fence): THREE.Object3D {
     const dx = p[i + 3] - p[i], dz = p[i + 4] - p[i + 1], dy = p[i + 5] - p[i + 2], L = Math.hypot(dx, dz), m = at((p[i] + p[i + 3]) / 2, (p[i + 2] + p[i + 5]) / 2, (p[i + 1] + p[i + 4]) / 2, 0, -Math.atan2(dz, dx)).multiply(at(0, 0, 0, 0, 0, Math.atan2(dy, L)));
     if (f.k === "wall") s.add(new THREE.BoxGeometry(L, h + 0.4, 0.14), c, m.clone().multiply(at(0, h / 2 - 0.2, 0)));
     if (f.k === "vinyl") { s.add(new THREE.BoxGeometry(L, h - 0.1, 0.05), color, m.clone().multiply(at(0, h / 2, 0))); s.add(new THREE.BoxGeometry(L, 0.1, 0.09), 0xffffff, m.clone().multiply(at(0, h - 0.02, 0))); }
+    if (f.k === "guard") for (const [y, d] of [[h - 0.08, 0.1], [h - 0.18, 0.05], [h - 0.28, 0.1]]) s.add(new THREE.BoxGeometry(L + 0.05, 0.11, 0.03), color, m.clone().multiply(at(0, y, d)));
     if (f.k === "iron") for (let u = -L / 2; u < L / 2; u += 0.16) s.add(new THREE.BoxGeometry(0.02, h, 0.02), color, m.clone().multiply(at(u, h / 2, 0)));
     if (green) for (let u = -L / 2 + 0.2, k = i; u < L / 2; u += 0.42, k++) {        // overlapping clumps, so the top and sides are never quite straight
       const v = (n: number) => ((Math.sin(k * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1, w = h > 1.4 ? 0.62 : 0.46; for (let y = w * 0.7; y < h; y += w * 1.05) for (const side of [-1, 1]) s.add(new THREE.IcosahedronGeometry(w * (0.82 + v(y + side) * 0.3), 1), c.set(color).multiplyScalar((0.62 + (0.5 * y) / h) * (0.85 + v(y * 3 + side) * 0.3)), m.clone().multiply(at(u, Math.min(y, h - w * 0.75), side * w * 0.42, v(1) * 6, v(2) * 6)));

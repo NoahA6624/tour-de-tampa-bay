@@ -6,7 +6,7 @@ from scipy.spatial import cKDTree
 LOOK = ("plants", "hedges", "paint", "welcome", "gables", "pitched", "strip", "poleSigns", "places", "fences", "surfaces", "lights", "clear", "mangroves")
 KIND = dict(oak=0, coco=1, coconut=1, fan=2, washingtonia=2, royal=3, date=4, pine=5, mangrove=6, leafy=7, norfolk=8, sabal=9, palmetto=10, dead=11, mossy=12, thicket=13, queen=14, crape=15)
 SIZE = dict(oak=5, coco=2.6, coconut=2.6, fan=1.7, washingtonia=1.7, royal=2.8, date=3, pine=3.2, mangrove=3, leafy=3.4, norfolk=2.5, sabal=2.1, palmetto=1.4, dead=2.5, mossy=6.5, thicket=1.6, queen=2.7, crape=2.2)
-FENCE_GAP = dict(wall=5, vinyl=2.4, iron=2.4, hedge=2.1, screen=2.1)
+FENCE_GAP = dict(wall=5, vinyl=2.4, iron=2.4, guard=3.8, hedge=2.1, screen=2.1)
 
 
 def load(root, cid):
@@ -16,8 +16,8 @@ def load(root, cid):
 def merge_look(look, sections):
     for s in sections:
         for k in LOOK:
-            if k in s:
-                look[k] = look.get(k, []) + s[k]
+            if k in s:                                      # the first match counts for street lights, so a section goes ahead of the course
+                look[k] = s[k] + look.get(k, []) if k == "lights" else look.get(k, []) + s[k]
 
 
 class Placer:
@@ -39,6 +39,19 @@ class Placer:
             self.warn.append(f"{name}: no building at {at}, nearest is {d:.0f} m away")
             return None
         return int(k)
+
+    def median(self, p):
+        """The middle of the strip between two passes of the course running side by side, if p is beside one wide enough for a trunk."""
+        C, n = self.course.data, len(self.course.data)
+        d = np.hypot(*(C - np.array(p)).T)
+        i = int(d.argmin())
+        away = np.minimum(np.abs(np.arange(n) - i), n - np.abs(np.arange(n) - i)) > 40
+        j = int(np.where(away, np.hypot(*(C - C[i]).T), 1e9).argmin())
+        gap = np.hypot(*(C[i] - C[j]))
+        ti, tj = C[(i + 1) % n] - C[i - 1], C[(j + 1) % n] - C[j - 1]
+        side_by_side = abs(ti @ tj) > .9 * np.hypot(*ti) * np.hypot(*tj)
+        mid = (C[i] + C[j]) / 2
+        return mid if side_by_side and 2 * self.hw + 1.4 < gap < 2 * self.hw + 9 and self.course.query(mid)[0] > self.hw + .6 else None
 
     def y(self, p):
         return round(float(self.height(*p)), 2)
@@ -213,10 +226,15 @@ class Placer:
             self.props += [dict(k=q["kind"], x=q["at"][0], z=q["at"][1], a=round(math.radians(180 - q.get("face", 180)), 3)) | {a: q[b] for a, b in dict(s="size", c="color").items() if b in q} for q in s.get("props", [])]
             self.trees += [(t[1], t[2], t[3] if len(t) > 3 else SIZE[t[0]], KIND[t[0]]) for t in s.get("trees", [])]
             clear += s.get("cut", [])
-        kept = []
+        kept, self.on_median = [], []
         for t in self.trees:
             d, i = self.road_tree.query(t[:2])
             if self.course.query(t[:2])[0] < self.hw + 2.5:
+                m = self.median(t[:2])
+                if m is not None:
+                    kept.append((m[0], m[1], *t[2:]))
+                    self.on_median.append(m)
+                    continue
                 self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} is too close to the course, left out")
                 continue
             if d < self.half[i] - 1:

@@ -285,7 +285,8 @@ for q in sorted((q for ws in tenants.values() for q in ws if q["t"] in POLE), ke
         stand(q, 1, q["i"], 1 if np.dot([q["x"], q["z"]] - C[q["i"]], R[q["i"]]) > 0 else -1, (3.0, 1.7) if q["t"] in ("fuel", "fast_food") else (2.6, 1.3))
 greens = [q for q in loose if q["t"] in ("park", "garden", "nature_reserve", "golf_course", "marina", "place_of_worship", "school")] + [q for ws in tenants.values() for q in ws if q["t"] in ("place_of_worship", "school") and q["d"] < 90]
 for q in greens:
-    if q["d"] < 170:
+    noted = any(s["t"] == q["n"] and math.hypot(s["x"] - q["x"], s["z"] - q["z"]) < 700 for s in placer.signs)
+    if q["d"] < 170 and not noted:
         stand(q, 2, q["i"], 1 if np.dot([q["x"], q["z"]] - C[q["i"]], R[q["i"]]) > 0 else -1, (2.8, 1.1))
 for text, km, sd in look.get("welcome", []):
     stand(dict(n=text), 2, int(km * 1000 / step), sd, (3.2, 1.4))
@@ -404,7 +405,8 @@ for out, name, room, apart in ((cattle, "cattle", 4, 2.6), (bales, "bales", 5, 9
             x, z = C[j] + R[j] * sd * rng.uniform(hw + o0, hw + o1)
             if len(out) - n0 < count and pasture(x, z, room) and all(math.hypot(x - q[0], z - q[1]) > apart for q in out[n0:]):
                 out.append([round(float(x), 1), round(float(z), 1), round(float(rng.uniform(0, 6.28)), 2)])
-trees = trees[tree_c.query(trees[:, :2])[0] > hw + 2.2]
+planted = cKDTree(np.array(placer.on_median)).query(trees[:, :2])[0] < .3 if placer.on_median else np.zeros(len(trees), bool)
+trees = trees[(tree_c.query(trees[:, :2])[0] > hw + 2.2) | planted]
 np.round(trees * [1 / course["treeUnit"], 1 / course["treeUnit"], 10, 1]).astype("<i2").tofile(OUT / "trees.bin")
 
 # ---------------------------------------------------------------- courts, pools, playgrounds, greens and towers
