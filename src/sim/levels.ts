@@ -28,7 +28,7 @@ export interface Tactics {
   attackFor: [number, number]; attackAt: number;
   /** 0 to 1: how likely teams are to share a plan, ride for a leader and chase together. */
   order: number;
-  /** Like the temperature of a language model: 0 always takes the best move, 1 is impulsive. */
+  /** How impulsive riders are: 0 always takes the best move, 1 often takes a worse one. */
   temperature: number;
   /** Gap the bunch accepts, in seconds per 10 km still to race. */
   leash: number;

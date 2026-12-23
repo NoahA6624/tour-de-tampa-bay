@@ -1,12 +1,14 @@
 """Download the raw map data for one course into data/raw/<id>/ (git-ignored).
 
-    python tools/fetch_data.py prologue [--privacy-code CODE]
+    python tools/fetch_data.py prologue
+
+A private Ride with GPS route needs its privacy code: put RWGPS_PRIVACY_CODE=... in .env (never committed).
 
 Sources: Ride with GPS (route), OpenStreetMap via Overpass (roads, buildings, trees),
 USGS NAIP (public-domain aerial, red/green/blue/near-infrared) and USGS 3DEP (elevation).
 Files that already exist are kept, so it is safe to run again after a timeout.
 """
-import argparse, io, json, pathlib, urllib.parse, urllib.request
+import argparse, io, json, os, pathlib, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image
@@ -16,6 +18,14 @@ NAIP = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageS
 DEM = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
 CACHE = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile"
 TILE_W = 1024  # heights are derived: the service widens the area unless pixels are square in degrees
+
+
+def setting(name):
+    """A private value from the environment or from .env in the project folder."""
+    env = ROOT / ".env"
+    lines = env.read_text(encoding="utf8").splitlines() if env.exists() else []
+    saved = dict(line.split("=", 1) for line in lines if "=" in line and not line.lstrip().startswith("#"))
+    return os.environ.get(name) or saved.get(name, "").strip()
 
 
 def get(url, data=None, timeout=45):
@@ -79,7 +89,6 @@ def cached_aerial(bbox, width=2560, zoom=16):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("course")
-    ap.add_argument("--privacy-code", default="")
     a = ap.parse_args()
     cfg = json.loads((ROOT / f"tools/courses/{a.course}.json").read_text(encoding="utf8"))
     out = ROOT / "data/raw" / cfg["id"]
@@ -91,8 +100,9 @@ def main():
         if not (out / name).exists():
             jobs.append((name, fn))
 
+    code = setting("RWGPS_PRIVACY_CODE")
     job("route.json", lambda: get(f"https://ridewithgps.com/routes/{cfg['rwgpsId']}.json"
-                                  + (f"?privacy_code={a.privacy_code}" if a.privacy_code else "")))
+                                  + (f"?privacy_code={code}" if code else "")))
     query = (f"[out:json][timeout:120][bbox:{y0},{x0},{y1},{x1}];(way[building];relation[building];way[highway];"
              "way[natural];relation[natural];way[leisure];relation[leisure];way[landuse];way[man_made];"
              "way[amenity=parking];node[natural=tree];);out body geom;")
