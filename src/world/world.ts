@@ -37,13 +37,15 @@ export interface CourseFiles { scenery: Scenery; course: Course; buildings: Buil
 export async function loadCourse(id: string, progress: (done: number, total: number) => void): Promise<CourseFiles> {
   const base = `courses/${id}/`; let done = 0, total = 10;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
+  /** Optional file: without it the course only has fewer trees. A dev server answers with a web page when it is missing. */
+  const extra = async (f: string) => { const r = await fetch(base + f); if (r.ok && !r.headers.get("content-type")?.includes("html")) return new Int16Array(await r.arrayBuffer()); console.warn(`${base + f} is missing; run tools/tree_cover.py`); return new Int16Array(0); };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
   const riders = Promise.all([track(loadRiders()), loadSurfaces()]);
   const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
   const [scenery, buildings, roads, water, terrain, noted, cover, veg, overview] = await Promise.all([
     track(get("scenery.json").then((r) => r.json() as Promise<Scenery>)), track(get("buildings.json").then((r) => r.json())), track(get("roads.json").then((r) => r.json())), track(get("water.json").then((r) => r.json())),
-    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("cover.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
+    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(extra("cover.bin")), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
   ]);
   await riders;
   // Trees worked out from the map and the street come first; the woods filled in from the infrared photo follow.
@@ -69,7 +71,7 @@ export class World {
     const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(); s.fog = new THREE.FogExp2(HAZE, light.fog);
     const { course } = files, hts = new Heights(files.terrain, course), roads = cutRoads(files.roads, files.scenery.cuts), noise = (this.noise = noiseTexture()), gaps = mouths(course, roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
     this.water = water; this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
-    const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
+    const trees = buildTrees(files.trees, hts, this.q.range * 1.6 / this.q.view), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
     const houses = buildBuildings(files.buildings, course, noise);
     this.aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t));
     const land = buildTerrain(course, hts, this.aerial, files.overview, files.veg, noise);

@@ -190,7 +190,8 @@ export const KINDS = 19;
 /** Added to the kind of trees that stand well back from the road: they cast no shadow and get their simple shape sooner. */
 export const BACK = 32;
 
-export function buildTrees(raw: Int16Array, hts: Heights) {
+/** `shade`: how far off, before scaling the distances below, shadows still fall. */
+export function buildTrees(raw: Int16Array, hts: Heights, shade: number) {
   const map = atlas(), time = { value: 0 }, kinds: Spot[][] = Array.from({ length: BACK + KINDS }, () => []);
   for (let i = 0; i < raw.length; i += 4) {
     const x = raw[i] * hts.course.d.treeUnit, z = raw[i + 1] * hts.course.d.treeUnit, size = raw[i + 2] / 10, tag = raw[i + 3], k = tag % BACK, r = rng(i + 1), y = hts.at(x, z) - 0.05;
@@ -210,7 +211,7 @@ export function buildTrees(raw: Int16Array, hts: Heights) {
 #include <opaque_fragment>`);
   };
   const g = new THREE.Group();
-  const set = (k: number, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number, shadow = true) => [k, k + BACK].filter((q) => kinds[q].length).map((q) => { const back = q >= BACK, s = new Scatter(kinds[q], near, far, mat, back ? dNear * 0.65 : dNear, back ? dFar * 0.65 : dFar, { shadow: shadow && !back, maxNear, maxFar }); if (s.far) s.far.receiveShadow = false; s.mirrored = !back; return s; });   // shadows end before the far ones begin
+  const set = (k: number, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number, shadow = true) => [k, k + BACK].filter((q) => kinds[q].length).map((q) => { const back = q >= BACK, s = new Scatter(kinds[q], near, far, mat, back ? dNear * 0.65 : dNear, back ? dFar * 0.65 : dFar, { shadow: shadow && !back, maxNear, maxFar }); if (s.far && s.dNear > shade) s.far.receiveShadow = false; s.mirrored = !back; return s; });
   const sets: Scatter[] = [];
   sets.push(
     ...set(0, oak(208, 0.185, true), oak(32, 0.4, false), 85, 900, 420, 2600),

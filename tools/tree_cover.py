@@ -119,14 +119,17 @@ class Site:
         self.C, self.hw, self.step, (self.sx, self.sz) = np.column_stack([c["x"], c["z"]]), c["roadHalfWidth"], c["step"], c["size"]
         self.shape, self.road = (int(np.ceil(self.sz)), int(np.ceil(self.sx))), cKDTree(self.C)
         (gw, gh), t = c["terrain"], np.fromfile(out / "terrain.bin", "<i2")
-        self.ground = np.asarray(Image.fromarray(t.reshape(gh, gw).astype(np.float32) / 100).resize(self.shape[::-1], Image.BILINEAR))
+        rows, cols = [(np.arange(n) + .5) / size * (m - 1) for n, size, m in ((self.shape[0], self.sz, gh), (self.shape[1], self.sx, gw))]      # read as the game reads it
+        self.ground = ndimage.map_coordinates(t.reshape(gh, gw).astype(np.float32) / 100, np.meshgrid(rows, cols, indexing="ij"), order=1, mode="nearest")
         self.trees = np.fromfile(out / "trees.bin", "<i2").reshape(-1, 4) * [c["treeUnit"], c["treeUnit"], .1, 1]
         z, x = np.mgrid[0:self.shape[0]:2, 0:self.shape[1]:2]
         d, i = self.road.query(np.column_stack([x.ravel() + .5 - self.sx / 2, z.ravel() + .5 - self.sz / 2]), distance_upper_bound=REACH + 5)
         up = lambda v: np.repeat(np.repeat(v.reshape(x.shape), 2, 0), 2, 1)[:self.shape[0], :self.shape[1]]
         self.away, self.near = up(np.where(np.isfinite(d), d, 999).astype(np.float32)), up(np.minimum(i, len(self.C) - 1))
         # Walls, streets, fences and the rest, drawn as wide as a trunk has to stay away from them.
-        im = Image.new("L", self.shape[::-1])
+        # `solid` holds what a crown must not grow into either; a street may have branches over it, but no clump.
+        im, solid, street = [Image.new("L", self.shape[::-1]) for _ in range(3)]
+        hard, lane = ImageDraw.Draw(solid), ImageDraw.Draw(street)
         g, p2 = ImageDraw.Draw(im), lambda p, n: [(p[k] + self.sx / 2, p[k + 1] + self.sz / 2) for k in range(0, len(p), n)]
         dot = lambda x, z, r: g.ellipse([x + self.sx / 2 - r, z + self.sz / 2 - r, x + self.sx / 2 + r, z + self.sz / 2 + r], fill=1)
         self.houses = []
@@ -134,6 +137,7 @@ class Site:
             q = p2(b["p"], 2)
             g.polygon(q, fill=1)
             g.line(q + q[:1], fill=1, width=4)
+            hard.polygon(q, fill=1)
             m = np.reshape(b["p"], (-1, 2))
             self.houses.append(m.mean(0))
             if "dl" in b.get("e", {}):                     # keep the front yard as it is: a drive runs through it
@@ -145,11 +149,13 @@ class Site:
                 g.polygon([(u + self.sx / 2, v + self.sz / 2) for u, v in box], fill=1)
         for r in load(out / "roads.json"):
             g.line(p2(r["p"], 3), fill=1, width=int(np.ceil(r["w"] + 5)), joint="curve")
+            lane.line(p2(r["p"], 3), fill=1, width=int(np.ceil(r["w"])), joint="curve")
         for f in sc.get("fences", []):
             g.line(p2(f["p"], 3), fill=1, width=4)
         for q in sc["grounds"]:
-            if q["t"] != "plain":
+            if not grassy(q):
                 pts = p2(q["p"], 2)
+                hard.polygon(pts, fill=1)
                 g.polygon(pts, fill=1)
                 g.line(pts + pts[:1], fill=1, width=4)
         for q in sc["canopies"]:
@@ -168,6 +174,8 @@ class Site:
                 a, b = [self.C[(i + k) % len(self.C)] for k in (-12, 12)]
                 g.polygon([(q["x"] + self.sx / 2, q["z"] + self.sz / 2)] + [(u + self.sx / 2, v + self.sz / 2) for u, v in (a, b)], fill=1)
         self.taken = np.array(im) > 0
+        self.wall = ndimage.distance_transform_edt(np.array(solid) == 0)                                # metres to the nearest wall, court, pond or paving
+        self.kerb = np.minimum(self.wall, ndimage.distance_transform_edt(np.array(street) == 0))       # the same, side streets included
         for km, side in sc.get("billboards", []):
             i = int(km * 1000 / self.step)
             self.taken[np.hypot(*(np.mgrid[0:self.shape[0], 0:self.shape[1]] - (self.C[i][::-1] + [self.sz / 2, self.sx / 2])[:, None, None])) < 45] = True
@@ -200,7 +208,7 @@ class Site:
         for x, z, size, k in trees:
             r = radius(size, int(k))
             if r:
-                x, z = x + self.sx / 2, z + self.sz / 2
+                x, z, r = x + self.sx / 2 - .5, z + self.sz / 2 - .5, r - .5      # an ellipse includes the pixels its edge runs through
                 g.ellipse([x - r, z - r, x + r, z + r], fill=1)
         return np.array(im) > 0
 
@@ -217,6 +225,24 @@ class Site:
         game = self.drawn(trees)
         share = lambda m: np.bincount(cell, m[z, x], len(n)) / np.maximum(n, 1)
         return n, share(real), share(game), share(real & game)
+
+
+def to_line(p, a, b):
+    """Distance from each point to the nearest of the lines from a to b."""
+    out = np.full(len(p), 1e9)
+    for u, v in zip(a, b):
+        w = v - u
+        t = np.clip((p - u) @ w / max(w @ w, 1e-9), 0, 1)
+        out = np.minimum(out, np.hypot(*(p - u - t[:, None] * w).T))
+    return out
+
+
+def grassy(ground):
+    """Plain ground is a lawn when its colour is green, and paving, sand or clay when it is not."""
+    if ground["t"] != "plain":
+        return False
+    r, g, b = [int(ground["c"][i:i + 2], 16) for i in (0, 2, 4)]
+    return g > r and g > b
 
 
 def radius(size, kind):
@@ -283,7 +309,7 @@ def plant(cid, write=True):
     for k in np.argsort(-depth[v, u] + rng.random(len(v)) * 4):
         x, z = p[k]
         r = rng.uniform(6.5, 9)
-        if fine(x, z, NEAR - 10) and crown(x, z, r, .62):
+        if fine(x, z, NEAR - 10) and s.kerb[v[k], u[k]] > r - 1 and crown(x, z, r, .62):
             q = wild[rng.choice(kin.query([x, z], 6)[1]), 3]
             q = MANGROVE if tidal(x, z, q) else q
             new.append((x, z, r, PINEWOOD if q == PINE else SWAMP if q == MANGROVE else WOOD))
@@ -308,6 +334,9 @@ def plant(cid, write=True):
                 r = min(r, 3.8)
             if finish:
                 r = min(r, 4)
+            r = min(r, (s.wall[v[k], u[k]] - .7) * 2)          # branches may lean over a roof, not fill the house; the map is good to 0.7 m
+            if r < (3 if kind == PINE else 1.8):
+                continue
             if s.away[v[k], u[k]] < s.hw + 2 + r * .6 or not crown(x, z, max(r, 2.3), .55 - .08 * turn):
                 continue
             trunks.setdefault((int(x // 4), int(z // 4)), []).append((x, z))
@@ -351,6 +380,25 @@ def plant(cid, write=True):
     for r in load(ROOT / f"public/courses/{cid}/roads.json"):
         for hit in planted.query_ball_point(detail.Placer.dense(np.array(r["p"]).reshape(-1, 3)[:, :2], 1.0), r["w"] / 2 + 2):
             off[hit] = False
+    clump, wide = new[:, 3] >= WOOD, np.array([radius(q, int(k)) for _, _, q, k in new])
+    for b in load(ROOT / f"public/courses/{cid}/buildings.json"):
+        q = np.array(b["p"], float).reshape(-1, 2)
+        mid = (q.min(0) + q.max(0)) / 2
+        hit = np.array(planted.query_ball_point(mid, np.hypot(*(q.max(0) - mid)) + 10), int)
+        if len(hit):
+            away = to_line(new[hit, :2], q, np.roll(q, -1, 0))
+            sized = np.isin(new[hit, 3], [OAK, LEAFY, MANGROVE, MOSSY])
+            fit = np.where(sized & (wide[hit] > away * 2), away * 2 / np.maximum(wide[hit], .1), 1)      # a smaller tree by the wall
+            new[hit, 2] *= fit
+            wide[hit] *= fit
+            off[hit[np.where(clump[hit], away < wide[hit] - 2.5, (wide[hit] > away * 2 + .1) | sized & (wide[hit] < 1.5))]] = False
+    for r in load(ROOT / f"public/courses/{cid}/roads.json"):
+        q = np.array(r["p"], float).reshape(-1, 3)[:, :2]
+        mid = (q.min(0) + q.max(0)) / 2
+        hit = np.array(planted.query_ball_point(mid, np.hypot(*(q.max(0) - mid)) + r["w"] / 2 + 10), int)
+        hit = hit[clump[hit]] if len(hit) else hit
+        if len(hit):
+            off[hit[to_line(new[hit, :2], q[:-1], q[1:]) - r["w"] / 2 < wide[hit] - 2.5]] = False
     new = new[(d > s.hw + np.where(end, 11, 6)) & off]
     n, a, b, both = s.table(real, s.trees)
     _, _, c, both2 = s.table(real, np.vstack([s.trees, new]))
