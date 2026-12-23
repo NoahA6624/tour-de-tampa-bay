@@ -223,15 +223,17 @@ export class Race {
     // On short laps a break has to stay close: half a lap and it is out of sight, a whole one and it has lapped the field.
     const allowed = Math.min(Math.max(4, (T.leash * (rest - 3000)) / 10000), this.minutes ? 28 : Infinity) * this.patience * (big > 0.25 ? 0.4 : 1), finale = rest < 5000; for (const u of us) { u.worker = false; u.effort = 0.76; }
     this.gaps.push(gap); if (this.gaps.length > 16) this.gaps.shift(); const closing = away && this.gaps[0] > 0 ? (this.gaps[0] - gap) / (2 * this.gaps.length) : 0, ahead = this.groups[i - 1], reacting = t < this.reactUntil && (!ahead || gap - ahead.behind < 20);
+    /** The rider in yellow is not with the bunch: dropped, up the road, or out of the race. */
+    const at = this.overall ? this.groups.find((q) => q.units.some((u) => u.r.id === this.overall!.leader)) : g, lost = !at || Math.abs(at.behind - g.behind) > 8;
     const upRoad = this.groups.slice(0, i);
     /** Yellow is riding away from this team. Everybody works then, near the end even the leader. */
-    const slipping = (k: number) => !!away && this.holds(this.teams[k]) && g.units.some((u) => u.r.id === this.overall!.leader) && gap > this.room(k, upRoad, allowed);
+    const slipping = (k: number) => !!away && this.holds(this.teams[k]) && !lost && gap > this.room(k, upRoad, allowed);
     const pickers = (team: number, n: number, keep = away ? 0.18 : 0.35) => us.filter((u) => u.team === team && ((!this.saved(u) && this.team(u).leader.r !== u.r) || (this.saved(u) && slipping(team) && rest < 12000)) && u.energy.left > keep && !u.cracked).sort((a, b) => b.energy.cp - a.energy.cp).slice(0, n);
     let chasing = 0; const blockers = new Set<number>();
     // Never chase a teammate, unless a big group has gone with only one of ours in it and not the one we ride for.
     for (const q of this.groups.slice(0, Math.min(i, 2))) this.teams.forEach((team, k) => { const there = q.units.filter((u) => u.team === k && (u.away || u === this.me)); if (there.length && (q.units.length < 8 || there.length > 1 || there.some((u) => u.r === team.leader.r || u === this.me)) && !slipping(k)) blockers.add(k); });
-    // Nor pull the bunch away from a leader in yellow who has been dropped.
-    this.teams.forEach((team, k) => { if (this.holds(team) && !g.units.some((u) => u.r.id === this.overall!.leader)) blockers.add(k); });
+    // Nor pull for a leader in yellow who is not here.
+    if (lost) this.teams.forEach((team, k) => { if (this.holds(team)) blockers.add(k); });
     this.teams.forEach((team, k) => {
       const ours = k === 0 && this.order !== "plan"; if (blockers.has(k) && !ours) { this.commit[k] = 0; return; }        // never chase a teammate
       if (t > this.think[k]) {
