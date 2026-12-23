@@ -20,7 +20,7 @@ export const progress = (t: Tour) => { const q = nextStage(t); return q ? `Stage
 
 /** What each team said it was here for, before the first stage. */
 export function goals(t: Tour) {
-  return table(["Team", "Here for", "Overall", "Sprints", "Jersey"], t.teams.map((s, i) => ({ s, i, g: goalOf(t, i)! })).filter((q) => q.g).map(({ s, i, g }) => { return { me: !i, cells: [s.name, AIM_NAME[g.aim], g.aim === "stages" ? "" : who(t, g.gc), g.aim === "gc" ? "" : who(t, g.fast), g.prize && g.hunters ? `${JERSEY[g.prize === "points" ? "points" : "kom"]}${g.aim !== "stages" && g.gc !== g.fast && g.hunters[g.prize] === g.gc ? "" : `: ${who(t, g.hunters[g.prize])}`}` : ""] }; }));
+  return table(["Team", "Here for", "Overall", "Sprints", "Jersey"], t.teams.map((s, i) => ({ s, i, g: goalOf(t, i)! })).filter((q) => q.g).map(({ s, i, g }) => { return { me: !i, cells: [s.name, AIM_NAME[g.aim], g.aim === "stages" ? "" : who(t, g.gc), g.aim === "gc" ? "" : who(t, g.fast), g.prize && g.hunters ? `${JERSEY[g.prize === "points" ? "points" : "kom"]}${g.aim !== "stages" && !(g.prize === "points" && g.gc === g.fast) && g.hunters[g.prize] === g.gc ? "" : `: ${who(t, g.hunters[g.prize])}`}` : ""] }; }));
 }
 
 type View = "Overall" | "Points" | "Mountains" | "Teams" | "Goals";

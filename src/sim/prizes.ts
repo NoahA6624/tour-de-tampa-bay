@@ -31,20 +31,20 @@ export const suits = (role: Role, p: Prize) => (p === "points" ? role === "sprin
 
 interface Entry { team: number; prize: Prize; rider: Racer; have: number; /** Chance of beating the other teams' best at it. */ odds: number }
 /** Each team's best rider for a jersey: points won so far plus what they can expect from here. `busy` riders have another job. */
-function entries(teams: Team[], prize: Prize, days: Day[], role: Role, have: (id: number) => number, busy: (t: Team, q: Racer) => boolean): Entry[] {
+function entries(teams: Team[], prize: Prize, days: Day[], role: Role, have: (id: number) => number, busy: (t: Team, q: Racer, p: Prize) => boolean): Entry[] {
   const f = score(prize), top = Math.max(...teams.flatMap((t) => t.riders).map(f)), pull = (q: Racer) => Math.exp(14 * (f(q) / top - 1)), left = onOffer(days, prize), most = Math.max(...teams.flatMap((t) => t.riders).map((q) => have(q.r.id))), list: Entry[] = [];
   const best = teams.map((t) => {
     const you = t.riders.find((q) => q.r.id === 0), mine = have(0), ahead = you && mine > 0 && (mine >= most || mine - Math.max(...t.riders.filter((q) => q !== you).map((q) => have(q.r.id))) > left / 4);
     // A player who has won the points already keeps the job in any role: nobody on the team races them for it.
     if (you && (suits(role, prize) || ahead)) return you;
-    return t.riders.filter((q) => q !== you && !busy(t, q)).sort((a, b) => have(b.r.id) + left * 0.5 * pull(b) - have(a.r.id) - left * 0.5 * pull(a))[0];
+    return t.riders.filter((q) => q !== you && !busy(t, q, prize)).sort((a, b) => have(b.r.id) + left * 0.5 * pull(b) - have(a.r.id) - left * 0.5 * pull(a))[0];
   }), sum = best.reduce((a, q) => a + (q ? pull(q) : 0), 0);
   best.forEach((rider, team) => { if (rider) list.push({ team, prize, rider, have: have(rider.r.id), odds: pull(rider) / sum }); }); return list;
 }
 
 /** Before the first stage: which teams go for which jersey. Sprint teams look at green, teams here for stages at either, and teams here only for the overall at neither. */
 export function choosePrizes(teams: Team[], aims: { aim: Aim; gc: number; fast: number }[], days: Day[], role: Role): { prize: Prize | null; hunters: Record<Prize, number> }[] {
-  const busy = (t: Team, q: Racer) => { const g = aims[teams.indexOf(t)]; return g.aim !== "stages" && q.r.id === g.gc && g.gc !== g.fast; }, none = () => 0, out = teams.map((): Prize | null => null);
+  const busy = (t: Team, q: Racer, p: Prize) => { const g = aims[teams.indexOf(t)]; return g.aim !== "stages" && q.r.id === g.gc && !(p === "points" && g.gc === g.fast); }, none = () => 0, out = teams.map((): Prize | null => null);
   if (days.length > 1) {
     const all = PRIZES.filter((p) => onOffer(days, p) > 0).flatMap((p) => entries(teams, p, days, role, none, busy)).filter((e) => { const a = aims[e.team].aim; return a === "stages" || (a === "both" && e.prize === "points" && e.odds > 0.1); }).sort((a, b) => b.odds - a.odds);
     for (const e of all) if (!out[e.team] && out.filter((p) => p === e.prize).length < RIVALS) out[e.team] = e.prize;
@@ -64,7 +64,7 @@ export function breakPays(d: Day, p: Prize, odds: number) {
 
 /** Each morning: who rides for which jersey today, given the points so far and what is left to win. `days` starts with today. */
 export function planHunts(teams: Team[], role: Role, o: Overall | null, days: Day[]) {
-  const have = (p: Prize) => (id: number) => o?.[p]?.get(id) ?? 0, busy = (t: Team, q: Racer) => q === t.guard && !(q === t.leader && days[0].kind === "flat"), field = teams.flatMap((t) => t.riders);
+  const have = (p: Prize) => (id: number) => o?.[p]?.get(id) ?? 0, busy = (t: Team, q: Racer, p: Prize) => q === t.guard && !(p === "points" && q === t.leader && days[0].kind === "flat"), field = teams.flatMap((t) => t.riders);
   const lists = Object.fromEntries(PRIZES.map((p) => { const left = onOffer(days, p), marks = field.map((q) => have(p)(q.r.id)).sort((a, b) => b - a); return [p, { left, full: onOffer(days, p, true), top: marks[0], second: marks[1] ?? 0, third: marks[2] ?? 0, all: entries(teams, p, days, role, have(p), busy) }]; })) as Record<Prize, { left: number; full: number; top: number; second: number; third: number; all: Entry[] }>;
   teams.forEach((t, i) => {
     t.hunt = null; const g = t.goal; if (!g) return;

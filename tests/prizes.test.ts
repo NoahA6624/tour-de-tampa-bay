@@ -19,7 +19,7 @@ const scored = (f: Team[], p: Prize, pts: [number, number][], left: number): Ove
 describe("green and polka dots", () => {
   it("are chosen by the teams they suit", () => {
     for (let seed = 1; seed < 15; seed++) { const goals = field(seed).map((t) => t.goal!); for (const p of ["points", "climb"] as const) { const n = goals.filter((g) => g.prize === p).length; expect(n).toBeGreaterThan(0); expect(n).toBeLessThan(4); }
-      for (const g of goals) { if (g.aim === "gc") expect(g.prize).toBeNull(); if (g.prize === "climb") expect(g.aim).toBe("stages"); if (g.aim !== "stages" && g.gc !== g.fast) expect(Object.values(g.hunters!)).not.toContain(g.gc); } }
+      for (const g of goals) { if (g.aim === "gc") expect(g.prize).toBeNull(); if (g.prize === "climb") expect(g.aim).toBe("stages"); if (g.aim !== "stages") { expect(g.hunters!.climb).not.toBe(g.gc); if (g.gc !== g.fast) expect(g.hunters!.points).not.toBe(g.gc); } } }
   });
   it("need a second stage, and climbs for the polka dots", () => { const f = field(2); expect(chooseGoals(f, days.slice(4), "helper").every((g) => g.prize === null)).toBe(true); expect(chooseGoals(f, raceBook([stages[2], stages[3]]), "helper").some((g) => g.prize === "climb")).toBe(false); expect(onOffer(raceBook([stages[2]]), "climb")).toBe(0); });
   it("send a rider into the break where that pays", () => {
@@ -40,7 +40,7 @@ describe("green and polka dots", () => {
   it("never send the rider for the overall into the break", () => {
     for (let seed = 1; seed < 9; seed++) for (const prize of ["points", "climb"] as const) for (const aim of ["gc", "both", "stages"] as const) for (const [c, n] of [[flat, 1], [hills, 4]] as const) {
       const f = field(seed), climber = f[2].goal!.gc; f.forEach((t) => { t.goal = { ...t.goal!, prize, aim }; }); const o = scored(f, prize, [[climber, 9]], days.length - n - 1); o.leader = climber; o.gaps = new Map([[climber, 0], ...[...o.gaps.keys()].filter((id) => id !== climber).map((id): [number, number] => [id, 30])]);
-      planAll(f, c, "helper", o, days.slice(n)); for (const t of f) if (t.hunt) { if (t.hunt.rider === t.guard) expect(t.hunt.away).toBe(false); if (c === hills) expect(t.hunt.rider).not.toBe(t.guard); } }
+      planAll(f, c, "helper", o, days.slice(n)); for (const t of f) if (t.hunt) { if (t.hunt.rider === t.guard) expect(t.hunt.away).toBe(false); if (c === hills || prize === "climb") expect(t.hunt.rider).not.toBe(t.guard); } }
   });
   it("are left to the player who has won the points, in any role", () => {
     for (const role of ["leader", "helper"] as const) { const f = field(4, role); f[0].goal!.prize = "climb"; planAll(f, hills, role, scored(f, "climb", [[0, 9], [f[0].goal!.hunters!.climb, 2]], 0), days.slice(4)); expect(f[0].hunt!.rider.r.id).toBe(0); expect(f[0].hunt!.why).toMatch(/^You lead/); }
