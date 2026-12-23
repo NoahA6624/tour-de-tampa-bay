@@ -1,0 +1,68 @@
+# How the racing works
+
+Forty riders in eight teams of five. Every rider obeys the same physics as you and tires the same way. Their choices are made about once a second; their speed always comes from watts.
+
+## Ability and strategy are separate
+
+- **Ability** sets the power curve and how well riders recover and last.
+- **Strategy** sets how they race. Cat 5 attacks on impulse and chases badly. Pro teams share a plan, protect a leader and time the catch.
+
+You can mix them, for example Cat 4 legs with pro tactics.
+
+## Getting tired
+
+| Part | How it works | Basis |
+|---|---|---|
+| Reserve (W′) | Drains by the watts above critical power, refills below it | Skiba's 2015 model for amateurs; Bartram's 2018 fit to four elite riders for pros |
+| Long-race fade | Critical power drops with work done, and hard work counts three times | Shaped on published durability studies; the exact size is an **estimate** |
+| Sprint | Falls with the square root of the reserve, so a tired sprinter still has a kick | **Estimate** |
+
+## What teams do
+
+- Each team works out its chance in a bunch sprint. The quick ones want it together, so they ride tempo, chase, keep their sprinter near the front and lead out. The others attack, go late, or pace the climbs.
+- Nobody chases a teammate, unless a big group has gone with only one of theirs in it.
+- Nobody gets a free gap by riding a little harder. The front of the bunch takes the wheel, so it takes a real attack to get clear.
+- A break is given room according to how far is left, then brought back.
+
+If you choose **Attack in turns, then send one late**, your teammates go one after another to wear the others down, and the team leader waits for the last few miles.
+
+## The sports director
+
+Every move gets a **danger score** from 0 to 100: how strong and fresh the riders are, how many, whether a team leader is there, the gap, and the distance left. Groups that matter are marked *watch* or *danger* in the groups list.
+
+For each attack the director looks at who on your team is fresh, close enough and not being protected, then:
+
+- lets it go if it is harmless;
+- sends a teammate if one is better placed;
+- tells you to go if you are the best or the only one left;
+- if you are the protected rider, saves you until late, then tells you when to spend it.
+
+You also hear about it when you sit too long at the back, and get encouragement every few minutes if you are dropped.
+
+## What simulated races look like
+
+One lap of the North Loop, about an hour. Four races per level, with settings as committed.
+
+| Level | Winner's speed | Attacks | 20th rider behind the winner |
+|---|---|---|---|
+| Cat 5 | 34.8 km/h | 36 | 14-45 s |
+| Cat 4 | 37.6 km/h | 28 | 27-81 s |
+| Cat 3 | 40.0 km/h | 17 | 21-104 s |
+| Cat 2 | 43.1 km/h | 17 | 4-29 s |
+| Cat 1 | 46.3 km/h | 17 | 13-66 s |
+| Pro | 48.4 km/h | 14 | 1-29 s |
+
+In Cat 5 to Cat 3 a break or a small group nearly always wins. That is more often than on most real flat courses, and it is deliberate: breaks are meant to stick. At pro level about two races in three end in a sprint from the bunch or a large group, with a sprinter in the first four. These are small samples, so treat them as a guide.
+
+## What is estimated
+
+No reliable source was found for how often amateurs attack, how often their breaks survive, how well they chase, or their W′ by category. Those numbers are ours, set by simulating whole races. No race footage was watched.
+
+## Sources
+
+Some of these were read as search summaries and not in full.
+
+- W′ recovery: [gssns.io](https://gssns.io/posts/w-prime-balance-algorithms/), [arXiv 2108.04510](https://arxiv.org/pdf/2108.04510), [Bartram 2018](https://digital.library.adelaide.edu.au/dspace/handle/2440/117037)
+- Durability: [Aeris Performance](https://aerisperformance.substack.com/p/durability-the-science-and-practical), [PubMed 36521188](https://pubmed.ncbi.nlm.nih.gov/36521188/), [PMC12881052](https://pmc.ncbi.nlm.nih.gov/articles/PMC12881052/)
+- Professional critical power: [PubMed 35977108](https://pubmed.ncbi.nlm.nih.gov/35977108/)
+- Criterium efforts and tactics: [TrainerRoad](https://www.trainerroad.com/blog/how-to-analyze-criterium-data-to-become-a-better-crit-racer/), [PMC6383108](https://pmc.ncbi.nlm.nih.gov/articles/PMC6383108/), [CTS](https://trainright.com/race-winning-strategies-for-criterium-racing/), [Wenzel Coaching](https://www.wenzelcoaching.com/blog/tactics-101-road-racing-strategy/)

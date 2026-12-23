@@ -30,7 +30,7 @@ export class Radio {
   /** Calls that cannot wait for the last message to finish. */
   private shout(options: string[]) { this.say(options[Math.floor(this.R() * options.length)]); this.log.at(-1)!.urgent = true; }
   mate(u: Unit) { this.line("mate" + u.r.id, 60, [`${first(u.r.name)} is going. Sit on anything that chases.`, `That's ${first(u.r.name)} away for us. Don't pull, let the others work.`]); }
-  letGo(name: string, team: string) { this.line("attack", 75, [`${first(name)} from ${team}. Let it go, that won't stay away.`, `Attack from ${team}. Not dangerous. Hold your wheel.`]); }
+  letGo(name: string, team: string) { this.line("attack", 170, [`${first(name)} from ${team}. Let it go, that won't stay away.`, `Attack from ${team}. Not dangerous. Hold your wheel.`]); }
   covered(mate: string, name: string, saved: boolean) { this.line("covered", 45, saved ? [`${first(mate)} has that one. You stay where you are.`, `Dangerous, but ${first(mate)} is on it. Save your legs.`] : [`${first(mate)} goes with ${first(name)}. Be ready for the next one.`, `${first(mate)} is covering. You're next if it comes back.`]); }
   nobody(name: string, risk: number) { if (risk > 55) this.line("nobody", 90, [`${first(name)} is a danger and we've nobody fresh. Hope someone else chases.`, "That's a strong move and we're empty. Follow the first team that reacts."]); }
   /** The player should cover this one. `only`: nobody else can. `saved`: the team has been protecting them. */
@@ -81,6 +81,6 @@ export class Radio {
       else this.line("gap", 200, this.by({ any: [`${who} away, ${secs(q.breakGap)}. We'll help bring that back.`, `Gap is ${secs(q.breakGap)}. ${who}. Be ready to ride.`], sprinter: [`${who} away, ${secs(q.breakGap)}. The team will handle it.`], leader: [`${who} up the road, ${secs(q.breakGap)}. Not your problem yet.`], attacker: [`${who} gone, ${secs(q.breakGap)}, and we missed it. Bridge or wait.`] }));
     }
     if (q.group[0] === "E" && q.gap < -8) if (Math.abs(q.gap - this.told) > 8) { this.told = q.gap; this.line("lead", 120, -q.gap < this.lead - 5 ? [`${secs(-q.gap)}. They're coming back at you. Push on.`, `Gap's down to ${secs(-q.gap)}. Don't panic, stay smooth.`] : [`${secs(-q.gap)} over the bunch. Keep turning.`, `${secs(-q.gap)}. They're not organised back here.`, `Up to ${secs(-q.gap)}. Everybody pulls, nobody sits on.`, `${secs(-q.gap)}. Drink while it's steady.`]); this.lead = -q.gap; }
-    if (q.tired) this.line("tired" + q.tired, 600, ["I'm done. I've got nothing left.", "Legs are gone. Go on without me.", "That's me finished. Good luck."], q.tired);
+    if (q.tired) this.line("tired" + q.tired, 1e9, ["I'm done. I've got nothing left.", "Legs are gone. Go on without me.", "That's me finished. Good luck."], q.tired);
   }
 }

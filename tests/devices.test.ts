@@ -1,3 +1,4 @@
+import { DeviceHub, type Terrain } from "../src/devices/hub";
 import { Decoder, Stream } from "@garmin/fitsdk";
 import { describe, expect, it } from "vitest";
 import { encodeFit, type Sample } from "../src/devices/fit";
@@ -65,5 +66,16 @@ describe("rider aerodynamics", () => {
     expect(avg(sp) - avg(tt)).toBeGreaterThan(0.015); expect(avg(sp) - avg(tt)).toBeLessThan(0.035);
     const sd = Math.sqrt(avg(tt.map((x) => (x - avg(tt)) ** 2)));
     expect(sd).toBeGreaterThan(0.025); expect(sd).toBeLessThan(0.034);
+  });
+});
+
+describe("trainer resistance", () => {
+  it("lets the pedals go light while a corner sets the speed", () => {
+    const hub = new DeviceHub(), sent: Terrain[] = [], inside = hub as unknown as { send: (t: Terrain) => Promise<void>; busy: boolean; last: { at: number } };
+    inside.send = (t) => { sent.push(t); return Promise.resolve(); };
+    const road = { gradePct: 2, headwindMs: 1, cda: 0.3, rho: 1.18, draft: 0, totalKg: 85 };
+    for (const ease of [false, true, false]) { inside.busy = false; inside.last.at = -1e6; hub.update({ ...road, ease }); }
+    expect(sent.map((t) => t.gradePct)).toEqual([2, -2, 2]);
+    expect(sent[1].draft).toBe(1); expect(sent[2].draft).toBe(0);
   });
 });

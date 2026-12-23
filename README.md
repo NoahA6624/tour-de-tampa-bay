@@ -19,6 +19,10 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 | Space | Sprint, when no trainer is paired |
 | ← → | Steer; let go and you drift back to a wheel or the racing line |
 | C, P, H | Camera, pause, hide the panels |
+| 1-5 | Team orders in a road race |
+| S, R | Screenshot; start or stop a screen recording (the browser asks which tab to share) |
+
+**Three ways to ride:** a 40-rider road race with teams, a time trial against 39 posted times, or a free ride with a small group. In a road race you choose the field's ability, its strategy, your role and how your team should try to win. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
 **After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the setup page offers *Save unfinished ride* next time.
 
@@ -26,7 +30,7 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 ## What works, and what is not tested
 
-- Tested automatically: physics, corner speeds, drafting, Bluetooth message formats, and ride files (read back with Garmin's own decoder).
+- Tested automatically: physics, corner speeds, drafting, whole races at every level, Bluetooth message formats, and ride files (read back with Garmin's own decoder).
 - **Not yet tested on real hardware:** pairing and controlling a KICKR. The standard trainer protocol (FTMS) follows the published specification. The fallback for older KICKR firmware uses a community-documented Wahoo protocol.
 
 ## Adding a course
@@ -39,10 +43,12 @@ Set `"aerialSource": "cache"` for a big course: the photos are coarser but downl
 
 Needs Python 3.12 with numpy, scipy and Pillow.
 
-See [docs/PLAN.md](docs/PLAN.md) for the roadmap and [docs/PHYSICS.md](docs/PHYSICS.md) for the physics and its sources.
+`python tools/racing_line.py <id>` works out only the racing line again. `python tools/build_rider.py` rebuilds the rider model from the MakeHuman files in `data/raw/makehuman`.
+
+See [docs/PLAN.md](docs/PLAN.md) for the roadmap, [docs/RACING.md](docs/RACING.md) for teams and tactics, and [docs/PHYSICS.md](docs/PHYSICS.md) for the physics and its sources.
 
 ## Credits
 
-Map data © OpenStreetMap contributors (ODbL). Aerial photos: USGS / USDA NAIP. Elevation: USGS 3DEP.
+Map data © OpenStreetMap contributors (ODbL). Aerial photos: USGS / USDA NAIP. Elevation: USGS 3DEP. Riders are based on the [MakeHuman](http://www.makehumancommunity.org) body model (CC0).
 
 This is a personal, unofficial project. The company and bicycle names on the boards, banners and bikes are there for local colour, in plain type. None of those companies sponsor or endorse it.

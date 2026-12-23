@@ -23,14 +23,14 @@ Road riders switch by themselves. Working hard in the wind means low; sheltered,
 
 ## Corners
 
-The builder finds the smoothest line through each bend inside the kerbs. Speed is limited by grip on that line. Braking is worked backwards from each corner and shares grip with turning, so riders can trail-brake into a bend but not brake at full force while leaning. Leaving the line tightens the bend and lowers the limit.
+The builder finds the smoothest line through each bend inside the kerbs: outside, inside, outside. On that line a slight bend is nearly straight, a right angle costs some speed and a hairpin costs the most, so the angle of a corner sets how much it slows you. Speed is limited by grip on that line. When a corner is setting the speed, a paired trainer eases off, because nobody pedals through it. Braking is worked backwards from each corner and shares grip with turning, so riders can trail-brake into a bend but not brake at full force while leaning. Leaving the line tightens the bend and lowers the limit.
 
 ## Checked against real races
 
 | Race | Real | Model |
 |---|---|---|
 | Vuelta 2024 stage 1, 12 km, McNulty | 57.2 km/h (about 500 W, published estimate) | 57.3 km/h steady |
-| St. Pete prologue at the same power | Romandie prologues: 45 km/h (2025), 51 km/h (2026) | 51.3 km/h |
+| St. Pete prologue at the same power | Romandie prologues: 45 km/h (2025), 51 km/h (2026) | 53.3 km/h |
 | Tirreno 2026 opening TT, Ganna | 56.8 km/h, no power published | needs about 580 W, so probably a little harsh on big riders |
 
-The Vuelta result was used to tune the professional position, so it shows the model is consistent rather than proving it. The Romandie comparison is independent but loose, because the courses differ.
+The Vuelta result was used to tune the professional position, so it shows the model is consistent rather than proving it. The Romandie comparison is independent but loose, because the courses differ. The model is now a little fast there, since the racing line was widened.

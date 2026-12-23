@@ -22,15 +22,15 @@ The North Loop follows the Ride with GPS route with one change: about 370 m is c
 
 Yellow for the overall, green for points, polka dot for the mountains, plus a team classification. No youth jersey.
 
-- **Prologue:** sprint and climb markers in free rides only, off in race mode.
+- **Prologue:** sprint and climb markers in free rides only. In a time trial there is one time check, at the end of the climb.
 - **North Loop:** two intermediate sprints and one climb, on the San Martin bridge.
 - **Criteriums:** several sprints with points *and* time bonuses, starting at 3, 2 and 1 seconds, so attacking pays.
 - **Brooksville:** most of the mountains points, on Ice Cream Hill, Batten Hill, Powell Hill and others, placed from elevation data.
-- **Road stage finishes:** 10, 6 and 4 seconds, as in the grand tours. All bonuses will be settings.
+- **Road stage finishes:** 10, 6 and 4 seconds, as in the grand tours. 
 
 ## Rider ability by category
 
-Starting averages in watts per kilo for men, taken from the middle of each band in Andrew Coggan's power profile (TrainingPeaks). The table names ability bands, not licence categories: **matching them to categories is our assumption**, to be tuned once races can be ridden.
+Starting averages in watts per kilo for men, taken from the middle of each band in Andrew Coggan's power profile (TrainingPeaks). The table names ability bands, not licence categories: **matching them to categories is our assumption**.
 
 | Category | Band used | 5 s | 1 min | 5 min | Threshold |
 |---|---|---|---|---|---|
@@ -43,18 +43,13 @@ Starting averages in watts per kilo for men, taken from the middle of each band 
 
 Each rider varies around these on a normal distribution, then is shaped by a specialty: a sprinter gains at 5 s and loses at threshold, a climber the reverse. Nobody is at the band average for everything.
 
-## How races will work
+## How races work
 
-1. **Fatigue.** Each rider has a critical power and a limited reserve above it (W′) that drains in attacks and refills when sheltered. This decides who can follow a move.
-2. **Riders** hold position, move up, take turns, close gaps, attack and sprint, using the same physics as you.
-3. **Teams** look at their own riders and at the others, estimate their chance in a bunch sprint, a small break, a late attack or a climb, and choose a plan. A team with the best 5-second power wants it together: its strong, steady riders pull breaks back and its fast ones save themselves. A team without a sprinter sends riders up the road. Plans change as the race does, for example when a team already has somebody in the break.
-4. **You** see the plan suggested for your team, can change it or any teammate's job, and can give orders during the race.
-5. **Checks.** Hundreds of simulated races without graphics, to confirm breaks succeed about as often as they should, sprinters win flat finishes, and average speeds match the category.
+Built: see [RACING.md](RACING.md).
 
 ## Next, in order
 
-1. Pair and ride with a real KICKR.
-2. Riders with fatigue, then a 40-rider bunch, then team tactics.
-3. Race setup, results and stage-race standings.
-4. The Tampa, Pinellas Park and Brooksville courses.
-5. Direct Strava upload, which needs your own free Strava API application.
+1. Pair and ride with a real KICKR, including how it feels when it eases off in corners.
+2. Stage-race standings and jerseys carried from one stage to the next.
+3. The Tampa, Pinellas Park and Brooksville courses.
+4. Direct Strava upload, which needs your own free Strava API application.
