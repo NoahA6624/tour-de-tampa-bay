@@ -420,7 +420,7 @@ trees = trees[(tree_c.query(trees[:, :2])[0] > hw + 2.2) | planted]
 np.round(trees * [1 / course["treeUnit"], 1 / course["treeUnit"], 10, 1]).astype("<i2").tofile(OUT / "trees.bin")
 
 # ---------------------------------------------------------------- courts, pools, playgrounds, greens and towers
-grounds, towers = [], []
+grounds, towers = [], [[*q, "mast"] for q in look.get("towers", [])]   # [x, z, height] of masts the map lacks
 for e in load(RAW / "osm.json")["elements"] + (load(RAW / "places.json")["elements"] if (RAW / "places.json").exists() else []):
     t, g, o = e.get("tags", {}), e.get("geometry"), course["origin"]
     xy = lambda q: ((q["lon"] - o["lon"]) * o["mx"], -(q["lat"] - o["lat"]) * o["my"])
