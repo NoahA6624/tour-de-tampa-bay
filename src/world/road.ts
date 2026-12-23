@@ -78,7 +78,7 @@ const lines = /* glsl */ `
   float yel = max(max(STRIPE(u-.13,.055), STRIPE(u+.13,.055))*(1.-one), rim*left)*on, wht = max(rim*(1.-left), STRIPE(u,.06)*dash*one)*on;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62,.40,.06), yel*wear*.9);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.70), wht*wear*.9);
-  float fs = min(vRoad.y, len-vRoad.y);
+  float fs = len > 1e6 ? 9. : min(vRoad.y, len-vRoad.y);
   if (fs < 2.2) { vec2 sq = floor(vec2(u, vRoad.y < 50. ? vRoad.y : vRoad.y-len)/.55); diffuseColor.rgb = mix(vec3(.02), vec3(.82), mod(sq.x+sq.y,2.)); }
 `;
 
@@ -102,7 +102,7 @@ export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: 
   return m;
 }
 
-function geometry(pos: number[], road: number[], idx: number[], color?: number[]) {
+export function geometry(pos: number[], road: number[], idx: number[], color?: number[]) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("road", new THREE.Float32BufferAttribute(road, 3));
   if (color) g.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
@@ -127,12 +127,8 @@ export function cutRoads(roads: SideRoad[], cuts: [number, number, number][] = [
   });
 }
 
-export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture, surfaces: [number, number, "brick" | "trail"][] = [], oneWay: [number, number, 1 | -1][] = []): Piece[] {
-  const flow = (m: number) => { const q = oneWay.find(([a, b]) => m >= a * 1000 && m <= b * 1000); return q ? 2 * q[2] : 1; };
-  const pieces: Piece[] = [], { d, n } = course, hw = d.roadHalfWidth;
-  const CH = 100;                                         // stations per chunk (200 m)
-  const part = (kind: string) => stretches(surfaces.filter((q) => q[2] === kind).map((q) => [q[0], q[1]])), trail = part("trail");
-  const top = roadMaterial(noise, 0xa3a19c, { hw, len: d.length, brick: part("brick"), trail });
+/** Kerb, grass and pavement, coloured by vertex. */
+export function vergeMaterial() {
   const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   kerb.onBeforeCompile = (s) => {
     useSurfaces(s);
@@ -144,6 +140,17 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
   diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.5+.5*slab.x), mix(vec3(1.),tint,.55)*(.5+.6*turf.x), green), near); diffuseColor.rgb *= 1.-.3*wet;`)
       .replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(1.,0.,1.)*mix(slab.yyz*.3, turf.yyz*.9, green)*near);");
   };
+  return kerb;
+}
+
+/** `open` leaves out the chequered finish line. */
+export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture, surfaces: [number, number, "brick" | "trail"][] = [], oneWay: [number, number, 1 | -1][] = [], open = false): Piece[] {
+  const flow = (m: number) => { const q = oneWay.find(([a, b]) => m >= a * 1000 && m <= b * 1000); return q ? 2 * q[2] : 1; };
+  const pieces: Piece[] = [], { d, n } = course, hw = d.roadHalfWidth;
+  const CH = 100;                                         // stations per chunk (200 m)
+  const part = (kind: string) => stretches(surfaces.filter((q) => q[2] === kind).map((q) => [q[0], q[1]])), trail = part("trail");
+  const top = roadMaterial(noise, 0xa3a19c, { hw, len: open ? 1e7 : d.length, brick: part("brick"), trail });
+  const kerb = vergeMaterial();
   for (let c = 0; c < n; c += CH) { const mid = Math.min(n - 1, c + CH / 2); pieces.push({ x: d.x[mid], z: d.z[mid], r: (CH / 2) * d.step, make: () => {
     const g = new THREE.Group(), poses: Pose[] = []; for (let i = c; i <= Math.min(n, c + CH); i++) poses[i] = course.pose(i * d.step);
     const e = Math.min(n, c + CH), pos: number[] = [], rd: number[] = [], idx: number[] = [];

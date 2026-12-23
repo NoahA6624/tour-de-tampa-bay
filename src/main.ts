@@ -58,7 +58,7 @@ async function main() {
   const bar = el("i"), title = el("h1", { textContent: "Closing the roads" }), load = el("div", { className: "load" }, title, el("div", { className: "bar" }, bar)), show = (part: number) => { bar.style.width = `${part * 100}%`; }; ui.append(load);
   const forecast = s.weather === "live" ? liveWeather().catch(() => null) : Promise.resolve(chosen(s.weather, s.tempC, s.windMs, s.windFrom));
   let files, world: World, weather: Weather, noForecast = false;
-  try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, files, s.quality, !pointsCount(s), weather); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
+  try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, s.quality, !pointsCount(s), weather); world.enter(await world.build(files, null)); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
   catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
 
   const { course } = files, ride = makeRide(s, files, weather), p = ride.player, rec = new Recorder(!testing && !looking), seed = tour ? stageSeed(tour) : Number(auto.get("seed")) || (Date.now() % 1e6) + 1, wears = tour ? jerseys(tour) : new Map<number, string>();

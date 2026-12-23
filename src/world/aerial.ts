@@ -15,9 +15,12 @@ export class Aerial {
     this.tiles.forEach((t, i) => { if (t && t !== "loading" && this.gap(i) > DROP + 700) { t.dispose(); (t.image as ImageBitmap).close(); this.tiles[i] = undefined; } });
     for (let i = 0; i < this.tiles.length; i++) if (!this.tiles[i] && this.gap(i) < NEAR + 300) { this.tiles[i] = "loading"; this.load(i).catch(() => { setTimeout(() => { this.tiles[i] = undefined; }, 3000); }); }
   }
+  private shut = false;
+  free() { this.shut = true; for (const t of this.tiles) if (t && t !== "loading") { t.dispose(); (t.image as ImageBitmap).close(); } this.tiles = []; }
   private async load(i: number) {
     const r = await fetch(`${this.base}aerial_${i % this.grid[0]}_${Math.floor(i / this.grid[0])}.jpg`); if (!r.ok) throw new Error(String(r.status));
     const t = new THREE.Texture(await createImageBitmap(await r.blob(), { imageOrientation: "flipY" })); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true;
+    if (this.shut) { (t.image as ImageBitmap).close(); return; }
     this.upload(t); this.tiles[i] = t;
   }
 }

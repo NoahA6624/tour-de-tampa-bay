@@ -243,7 +243,11 @@ def build(cid):
                 ends = q[[0, -1], ax]
                 q[:, ax] = ndimage.gaussian_filter1d(q[:, ax], 3, mode="nearest")
                 q[[0, -1], ax] = ends
-        y = ndimage.gaussian_filter1d(np.maximum(ground(q), .6), 6, mode="nearest")
+        t = np.gradient(q, axis=0)
+        t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+        side = np.column_stack([-t[:, 1], t[:, 0]]) * w / 2
+        high = np.maximum.reduce([ground(q), ground(q + side), ground(q - side)])           # the road lies on the highest ground across it
+        y = ndimage.gaussian_filter1d(ndimage.maximum_filter1d(np.maximum(high, .6), 5), 5, mode="nearest") + .04
         s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
         if spec:
             y = profile(spec, s, y, hts[a])
