@@ -119,7 +119,12 @@ function groundTile(list: Ground[]): THREE.Object3D {
     const a = v.map((p) => p.x * ux + p.y * uz), b = v.map((p) => -p.x * uz + p.y * ux), A = [Math.min(...a), Math.max(...a)], B = [Math.min(...b), Math.max(...b)], y = q.y + 0.07, rot = -Math.atan2(uz, ux), W = A[1] - A[0], D = B[1] - B[0];
     const P = (u: number, w: number, h: number, ry = 0) => at(u * ux - w * uz, y + h, u * uz + w * ux, 0, rot + ry), box = (u: number, w: number, h: number, sx: number, sy: number, sz: number, c: number) => s.add(new THREE.BoxGeometry(sx, sy, sz), c, P(u, w, h)), base = COLOR[q.t] ?? 0x5b733b;
     const mid = [(A[0] + A[1]) / 2, (B[0] + B[1]) / 2], fence = (c: number, h: number) => { for (let i = 0; i < v.length; i++) { const p = v[i], n = v[(i + 1) % v.length], l = p.distanceTo(n), k = Math.max(1, Math.round(l / 3)); for (const e of [0.05, h]) s.add(new THREE.BoxGeometry(l, 0.05, 0.05), c, at((p.x + n.x) / 2, y + e, (p.y + n.y) / 2, 0, -Math.atan2(n.y - p.y, n.x - p.x))); for (let j = 0; j < k; j++) s.add(new THREE.BoxGeometry(0.06, h, 0.06), c, at(p.x + ((n.x - p.x) * j) / k, y + h / 2, p.y + ((n.y - p.y) * j) / k)); } };
-    if (q.m) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(q.m, 3)); g.computeVertexNormals(); s.add(g, `#${q.c}`); continue; }
+    if (q.m) {
+      // Edges used by one tile only are the outline: close them down into the ground.
+      const m = q.m, key = (i: number, j: number) => `${m[i]},${m[i + 2]},${m[j]},${m[j + 2]}`, edges = new Map<string, [number, number]>(), all = [...m];
+      for (let i = 0; i < m.length; i += 9) for (const [a, b] of [[i, i + 3], [i + 3, i + 6], [i + 6, i]]) if (!edges.delete(key(b, a))) edges.set(key(a, b), [a, b]);
+      for (const [a, b] of edges.values()) { const A = m.slice(a, a + 3), B = m.slice(b, b + 3), low = ([x, y, z]: number[]) => [x, y - 0.6, z]; all.push(...A, ...low(A), ...low(B), ...A, ...low(B), ...B); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(all, 3)); g.computeVertexNormals(); s.add(g, `#${q.c}`); continue; }
     if (q.t === "plain") { slab(s, v, q.y - 0.5, y - 0.035, `#${q.c ?? "d9d4c6"}`); continue; }
     if (q.t === "pond") { const bank = rounded(rounded(v)); slab(s, grow(bank, 0.8), q.y - 1.5, q.y + 0.03, 0x5b6a3e); slab(water, bank, q.y - 1.5, q.y + 0.08, 0xffffff); continue; }
     if (q.t === "sand") { slab(s, v, q.y - 1.2, y - 0.02, base); continue; }
