@@ -11,6 +11,7 @@ import { screenshot, ScreenRecorder } from "./ui/capture";
 import { button, clock, el, ordinal } from "./ui/dom";
 import { Hud } from "./ui/hud";
 import { Timing } from "./ui/panels";
+import { preview } from "./ui/preview";
 import { Recorder } from "./ui/recorder";
 import { raceTable, trialTable } from "./ui/results";
 import { loadSettings, type Settings } from "./ui/settings";
@@ -39,7 +40,8 @@ async function main() {
   // ?auto=250 skips the setup page and rides at that power; used for testing.
   if (testing) for (const k of ["quality", "bike", "mode", "course", "ability", "tactics", "role", "win", "weather"] as const) { const v = auto.get(k); if (v) (s as unknown as Record<string, string>)[k] = v; }
   if (testing && !auto.has("weather")) s.weather = "clear";
-  if (!testing) await showSetup(ui, s, hub, COURSES, Recorder.unfinished());
+  const looking = testing ? auto.has("preview") : await showSetup(ui, s, hub, COURSES, Recorder.unfinished());
+  if (looking) { s.mode = "free"; s.partners = 0; }
   const crit = !!COURSES.find((c) => c.id === s.course)?.crit; if (crit && s.mode === "race") s.mode = "road";
   if (s.mode === "road" && s.bike.startsWith("tt")) s.bike = "tarmac-sl8";
   hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
@@ -49,7 +51,8 @@ async function main() {
   try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, files, s.quality, !pointsCount(s), weather); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
   catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
 
-  const { course } = files, ride = makeRide(s, files, weather), p = ride.player, rec = new Recorder(!testing), seed = Number(auto.get("seed")) || (Date.now() % 1e6) + 1;
+  const { course } = files, ride = makeRide(s, files, weather), p = ride.player, rec = new Recorder(!testing && !looking), seed = Number(auto.get("seed")) || (Date.now() % 1e6) + 1;
+  if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
   let race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
     const teams = buildField(p, s.role, s.ability, course, seed); dress(teams, s.kit, seed); if (s.win !== "auto") teams[0].plan = s.win;
