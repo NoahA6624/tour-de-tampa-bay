@@ -14,7 +14,7 @@ export interface WarmUp { world: World; area: TeamArea; course: Course; hub: Dev
 interface Shot { name: string; from: [number, number, number]; to: [number, number, number]; drift: [number, number, number]; fov: number }
 const SHOTS: Shot[] = [
   { name: "Your bus", from: [2.5, 4.05, 1.62], to: [-1.35, 0.9, 1.42], drift: [0.55, 0.1, 0.12], fov: 58 },
-  { name: "Team area", from: [7.6, 9.4, 3.3], to: [-1.2, 0.6, 1.35], drift: [1.6, 0.6, 0.3], fov: 48 },
+  { name: "Team area", from: [7.4, 7.7, 3.2], to: [-1.1, 0.6, 1.35], drift: [1.2, 0.35, 0.25], fov: 55 },
   { name: "Side by side", from: [-4.75, 1.55, 1.75], to: [1.4, 1.7, 0.95], drift: [0.12, 0.25, 0.12], fov: 52 },
   { name: "Close", from: [0.85, 3.5, 0.95], to: [-0.95, 1.65, 0.92], drift: [0.4, 0.15, 0.14], fov: 44 },
 ];
@@ -40,6 +40,8 @@ export function warmUp(root: HTMLElement, m: WarmUp): Promise<void> {
       el("div", { className: "panel power" }, big, el("div", { className: "zone" }, zone), el("div", { className: "line" }, pair(hr, "Heart rate"), pair(rpm, "Cadence"), pair(time, "Time"))),
       el("div", { className: "panel aim" }, el("small", { textContent: "Suggested power" }), el("p", {}, aim, what), plan, next),
       el("div", { className: "panel foot" }, el("span", { textContent: keyboard ? "Up and down arrows change your power. C changes the camera." : "C changes the camera." }), button("Camera", () => turn()), button("Go to the start", () => leave(), "go")), said);
+    // Only legs move here, so the shadows are drawn every other frame.
+    const shadows = world.renderer.shadowMap; let turns = false; shadows.autoUpdate = false;
     let shown = 0; const turn = () => { view = (view + 1) % SHOTS.length; said.textContent = SHOTS[view].name; shown = 1.6; };
     world.film = (cam) => {
       const s = SHOTS[view], w = t * 0.12, a = [Math.sin(w), Math.sin(w * 0.8 + 1), Math.sin(w * 0.6 + 2)], p = m.area.places[0]; p.at(s.from[0] + s.drift[0] * a[0], s.from[1] + s.drift[1] * a[1], s.from[2] + s.drift[2] * a[2], cam.position); cam.up.set(0, 1, 0); cam.lookAt(p.at(...s.to));
@@ -50,7 +52,7 @@ export function warmUp(root: HTMLElement, m: WarmUp): Promise<void> {
       if (!e.repeat && e.key.toLowerCase() === "c") turn(); if (!e.repeat && e.key.toLowerCase() === "h") document.body.classList.toggle("bare");
     };
     const leave = () => {
-      if (over) return; over = true; clearInterval(timer); removeEventListener("keydown", key); document.removeEventListener("visibilitychange", back); world.film = null; world.removeRider(me); for (const c of crew) world.removeRider(c.r); node.remove(); done();
+      if (over) return; over = true; clearInterval(timer); removeEventListener("keydown", key); document.removeEventListener("visibilitychange", back); world.film = null; shadows.autoUpdate = true; world.removeRider(me); for (const c of crew) world.removeRider(c.r); node.remove(); done();
     };
     const step = (dt: number) => {
       const w = keyboard ? watts : hub.power ?? 0; if (me.power > 0 || w > 0) t += dt;
@@ -66,7 +68,7 @@ export function warmUp(root: HTMLElement, m: WarmUp): Promise<void> {
       aim.textContent = g ? `${g.watts} W` : "Ready"; what.textContent = g ? `${g.step.name}, ${clock(Math.ceil(g.left))}` : "You are warm"; next.textContent = g ? (g.next ? `Then ${g.next.name.toLowerCase()} at ${Math.round((g.next.from * ftp) / 5) * 5} W` : "Then you are ready") : m.trial ? "Head to the start ramp whenever you like" : "Head to the start line whenever you like";
       said.style.opacity = shown > 0 ? "1" : "0";
     };
-    const frame = (now: number) => { if (over) return; const wall = Math.max(0, (now - last) / 1000), dt = Math.min(wall, 0.25); last = now; shown -= dt; step(dt); world.render(me, m.course, dt, wall); draw(); if (!document.hidden) requestAnimationFrame(frame); };
+    const frame = (now: number) => { if (over) return; const wall = Math.max(0, (now - last) / 1000), dt = Math.min(wall, 0.25); last = now; shown -= dt; step(dt); shadows.needsUpdate = (turns = !turns); world.render(me, m.course, dt, wall); draw(); if (!document.hidden) requestAnimationFrame(frame); };
     // Keeps counting in a hidden tab, like the ride does.
     const timer = setInterval(() => { if (document.hidden) { const now = performance.now(); step(Math.min((now - last) / 1000, 65)); last = now; } }, 500), back = () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } };
     addEventListener("keydown", key); document.addEventListener("visibilitychange", back); root.append(node); requestAnimationFrame((n) => { last = n; frame(n); });
