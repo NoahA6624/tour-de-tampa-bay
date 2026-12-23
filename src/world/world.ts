@@ -16,7 +16,7 @@ import { noiseTexture } from "./noise";
 import { buildRoads, mouths } from "./road";
 import type { Weather } from "../sim/weather";
 import { Rain } from "./rain";
-import { buildSky, glowingFog, HAZE, lightFor, SUN } from "./sky";
+import { aimGlow, buildSky, glowingFog, HAZE, lightFor, SUN } from "./sky";
 import { clock, loadSurfaces, rain, wet } from "./surfaces";
 import { NEAR, Stream } from "./stream";
 import { buildFarm } from "./farm";
@@ -62,7 +62,7 @@ export class World {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.post, powerPreference: "high-performance", stencil: false }));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
-    const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(light); s.fog = new THREE.FogExp2(HAZE, light.fog);
+    const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(); s.fog = new THREE.FogExp2(HAZE, light.fog);
     const { course } = files, hts = new Heights(files.terrain, course), noise = (this.noise = noiseTexture()), gaps = mouths(course, files.roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
     this.water = water; this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
     const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
@@ -90,7 +90,7 @@ export class World {
   setWeather(w: Weather) { const l = lightFor(w), old = this.sky; this.sky = buildSky(this.renderer, l); this.scene.remove(old.background); this.scene.add(this.sky.background); this.setLight(l, w); old.free(); }
   private setLight(l: ReturnType<typeof lightFor>, w: Weather) {
     const s = this.scene, a = (w.windFrom * Math.PI) / 180; s.environment = this.sky.environment; s.environmentIntensity = l.ambient; (s.fog as THREE.FogExp2).color.copy(HAZE); (s.fog as THREE.FogExp2).density = l.fog; this.sun.color.copy(l.sun); this.sun.intensity = l.power; this.renderer.toneMappingExposure = l.exposure;
-    this.water.light(this.sky.map, l.fog); wet.value = w.wet; rain.value = w.rain; this.rain.set(w.rain, -Math.sin(a) * w.windMs * 0.5, Math.cos(a) * w.windMs * 0.5, HAZE);
+    this.water.light(this.sky.map, l); aimGlow(l); wet.value = w.wet; rain.value = w.rain; this.rain.set(w.rain, -Math.sin(a) * w.windMs * 0.5, Math.cos(a) * w.windMs * 0.5, HAZE);
   }
   private resize = () => {
     const w = innerWidth, h = innerHeight; // Render as many pixels as a 720, 900 or 1080-line screen has, whatever the window size; High is Full HD.

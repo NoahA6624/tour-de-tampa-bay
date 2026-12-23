@@ -12,7 +12,7 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 
 ## Coordinates
 
-`x` is metres east and `z` metres **south** of the course origin. `face` is a compass bearing in degrees: the way the thing looks (0 north, 90 east). Colours are hex; without `#` for buildings and lines, with `#` for signs. Everything must stand at least 4 m from the edge of the course; street-name and traffic signs may be 1.5 m away.
+`x` is metres east and `z` metres **south** of the course origin. `face` is a compass bearing in degrees: the way the thing looks (0 north, 90 east). Colours are hex; without `#` for buildings and lines, with `#` for signs. Everything must stand at least 4 m from the edge of the course; trees may be 2.5 m away, street-name and traffic signs 1.5 m.
 
 ## Keys
 

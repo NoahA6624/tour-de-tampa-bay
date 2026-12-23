@@ -66,23 +66,29 @@ export function buildSky(renderer: THREE.WebGLRenderer, light: Light): { backgro
     return rt;
   };
   const full = draw(4096, 1), map = full.texture, background = dome(map), small = draw(1024, 0), pm = new THREE.PMREMGenerator(renderer);
-  const environment = pm.fromEquirectangular(small.texture).texture;
-  small.dispose(); pm.dispose(); mat.dispose();
-  return { background, environment, map, free() { full.dispose(); environment.dispose(); background.geometry.dispose(); (background.material as THREE.Material).dispose(); } };
+  const env = pm.fromEquirectangular(small.texture);
+  small.dispose(); pm.dispose(); mat.dispose(); quad.geometry.dispose();
+  return { background, environment: env.texture, map, free() { full.dispose(); env.dispose(); background.geometry.dispose(); (background.material as THREE.Material).dispose(); } };
+}
+
+// Plain objects on purpose: three.js copies vectors into each material but passes these by reference, so one change reaches every material.
+const fogSun = { x: 0, y: 1, z: 0 }, fogGlow = { x: 0, y: 0, z: 0 };
+export function aimGlow(light: Light) {
+  const k = (0.22 + 0.4 * light.low) * (1 - light.gloom); fogSun.x = SUN.x; fogSun.y = SUN.y; fogSun.z = SUN.z; fogGlow.x = light.sun.r * k; fogGlow.y = light.sun.g * k; fogGlow.z = light.sun.b * k;
 }
 
 /** Haze glows towards the sun. Applied once to three.js's own fog, before any material is compiled. */
-export function glowingFog(light: Light) {
-  const c = THREE.ShaderChunk, f = (v: number) => v.toFixed(4), k = (0.22 + 0.4 * light.low) * (1 - light.gloom);
+export function glowingFog() {
+  const c = THREE.ShaderChunk; for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms.fogColor) Object.assign(s.uniforms, { fogSun: { value: fogSun }, fogGlow: { value: fogGlow } });
   c.fog_pars_vertex = "#ifdef USE_FOG\nvarying float vFogDepth; varying vec3 vFogRay;\n#endif"; c.fog_vertex = "#ifdef USE_FOG\nvFogDepth = -mvPosition.z; vFogRay = mvPosition.xyz;\n#endif";
-  c.fog_pars_fragment = "#ifdef USE_FOG\nuniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogRay;\n#ifdef FOG_EXP2\nuniform float fogDensity;\n#else\nuniform float fogNear, fogFar;\n#endif\n#endif";
+  c.fog_pars_fragment = "#ifdef USE_FOG\nuniform vec3 fogColor, fogSun, fogGlow; varying float vFogDepth; varying vec3 vFogRay;\n#ifdef FOG_EXP2\nuniform float fogDensity;\n#else\nuniform float fogNear, fogFar;\n#endif\n#endif";
   c.fog_fragment = `#ifdef USE_FOG
 #ifdef FOG_EXP2
 float fogFactor = 1. - exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
 #else
 float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
 #endif
-float toSun = max(dot(normalize(vFogRay*mat3(viewMatrix)), vec3(${f(SUN.x)},${f(SUN.y)},${f(SUN.z)})), 0.);
-gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + vec3(${f(light.sun.r)},${f(light.sun.g)},${f(light.sun.b)})*pow(toSun, 6.)*${f(k)}, fogFactor);
+float toSun = max(dot(normalize(vFogRay*mat3(viewMatrix)), fogSun), 0.);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + fogGlow*pow(toSun, 6.), fogFactor);
 #endif`;
 }

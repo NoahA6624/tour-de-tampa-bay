@@ -213,6 +213,16 @@ class Placer:
             self.props += [dict(k=q["kind"], x=q["at"][0], z=q["at"][1], a=round(math.radians(180 - q.get("face", 180)), 3)) | {a: q[b] for a, b in dict(s="size", c="color").items() if b in q} for q in s.get("props", [])]
             self.trees += [(t[1], t[2], t[3] if len(t) > 3 else SIZE[t[0]], KIND[t[0]]) for t in s.get("trees", [])]
             clear += s.get("cut", [])
+        kept = []
+        for t in self.trees:
+            d, i = self.road_tree.query(t[:2])
+            if self.course.query(t[:2])[0] < self.hw + 2.3:
+                self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} is too close to the course, left out")
+                continue
+            if d < self.half[i] - 1:
+                self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} stands in a side street (fine on a median)")
+            kept.append(t)
+        self.trees = kept
         fences = []
         for f in self.lines:
             gap, run = FENCE_GAP.get(f["k"], 2.6), []

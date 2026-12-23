@@ -2,7 +2,7 @@ import { airDensity, type Env } from "./physics";
 
 /** Downtown St. Petersburg. */
 const PLACE = { lat: 27.77, lon: -82.64 };
-const URL_ = `https://api.open-meteo.com/v1/forecast?latitude=${PLACE.lat}&longitude=${PLACE.lon}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,visibility&hourly=precipitation&past_hours=3&forecast_hours=1&wind_speed_unit=ms&timezone=GMT`;
+const URL_ = `https://api.open-meteo.com/v1/forecast?latitude=${PLACE.lat}&longitude=${PLACE.lon}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,visibility&minutely_15=precipitation&past_minutely_15=12&forecast_minutely_15=1&wind_speed_unit=ms&timezone=GMT`;
 
 export type WeatherChoice = "live" | "clear" | "cloudy" | "rain" | "storm";
 export const WEATHER_NAME: Record<WeatherChoice, string> = { live: "Live from St. Pete", clear: "Clear", cloudy: "Cloudy", rain: "Rain", storm: "Storm" };
@@ -44,20 +44,26 @@ function daylight(now: Date) {
 const words = (code: number, clouds: number): string =>
   code >= 95 ? "thunderstorms" : code >= 80 ? "showers" : code >= 65 ? "heavy rain" : code >= 61 ? "rain" : code >= 51 ? "drizzle" : code >= 45 ? "fog" : clouds > 0.85 ? "overcast" : clouds > 0.5 ? "mostly cloudy" : clouds > 0.2 ? "partly cloudy" : "clear";
 
-interface Reply { current: { interval: number; temperature_2m: number; relative_humidity_2m: number; precipitation: number; weather_code: number; cloud_cover: number; wind_speed_10m: number; wind_direction_10m: number; visibility?: number }; hourly?: { precipitation: (number | null)[] } }
+interface Reply { current: { interval: number; temperature_2m: number; relative_humidity_2m: number; precipitation: number; weather_code: number; cloud_cover: number; wind_speed_10m: number; wind_direction_10m: number; visibility?: number }; minutely_15?: { precipitation: (number | null)[] } }
+
+/** Water left on the road by the last three hours of rain, given in quarters of an hour, oldest first. 0.6 mm soaks it; it then dries by half in about an hour (estimates). */
+const leftOver = (mm: (number | null)[]) => mm.slice(-13).reduce<number>((wet, v) => Math.min(1, wet * 0.84 + (v ?? 0) / 0.6), 0);
 
 export function parse(r: Reply, now: Date): Weather {
   const c = r.current; if (![c?.temperature_2m, c?.wind_speed_10m, c?.wind_direction_10m, c?.cloud_cover].every(Number.isFinite)) throw new Error("The weather reply is incomplete");
   const mmh = (c.precipitation || 0) * (3600 / (c.interval || 900)), wetCode = (c.weather_code >= 51 && c.weather_code <= 67) || c.weather_code >= 80, rain = clamp(Math.sqrt(mmh / 10), wetCode ? 0.15 : 0, 1);
-  const past = (r.hourly?.precipitation ?? []).slice(-3).map((v) => v ?? 0), dried = past.reduce((m, v, i) => Math.max(m, clamp(v / 1.5, 0, 1) * [0.15, 0.4, 0.7][i + 3 - past.length]), 0), sun = daylight(now), clouds = clamp(c.cloud_cover / 100, 0, 1);
-  return { tempC: c.temperature_2m, humidity: clamp((c.relative_humidity_2m ?? 65) / 100, 0, 1), clouds: rain ? Math.max(0.75, clouds) : clouds, rain, wet: rain ? clamp(0.5 + rain * 0.6, 0, 1) : dried, windMs: c.wind_speed_10m, windFrom: c.wind_direction_10m, visibilityM: c.visibility ?? 20000, sunHeight: sun.height, sunFrom: sun.from, words: words(c.weather_code, clouds) };
+  const left = leftOver(r.minutely_15?.precipitation ?? []), sun = daylight(now), clouds = clamp(c.cloud_cover / 100, 0, 1);
+  return { tempC: c.temperature_2m, humidity: clamp((c.relative_humidity_2m ?? 65) / 100, 0, 1), clouds: rain ? Math.max(0.75, clouds) : clouds, rain, wet: Math.max(left, rain && Math.min(1, 0.5 + rain * 0.6)), windMs: c.wind_speed_10m, windFrom: c.wind_direction_10m, visibilityM: c.visibility ?? 20000, sunHeight: sun.height, sunFrom: sun.from, words: words(c.weather_code, clouds) };
 }
 
+let last: { at: number; w: Weather } | null = null;
+/** Asks again only when the last answer is over ten minutes old, so a ride starts in the weather the setup page showed. */
 export async function liveWeather(now = new Date()): Promise<Weather> {
-  const r = await fetch(URL_, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error(`Weather service: ${r.status}`); return parse(await r.json() as Reply, now);
+  if (last && now.getTime() - last.at < 10 * 60e3) return last.w;
+  const r = await fetch(URL_, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error(`Weather service: ${r.status}`); last = { at: now.getTime(), w: parse(await r.json() as Reply, now) }; return last.w;
 }
 
-/** Weather you pick yourself. Wind and temperature come from the setup page. */
+/** Weather you pick yourself. Wind comes from the setup page, temperature from the saved settings. */
 export function chosen(kind: Exclude<WeatherChoice, "live">, tempC: number, windMs: number, windFrom: number): Weather {
   const k = { clear: { clouds: 0.3, rain: 0, wet: 0, visibilityM: 22000 }, cloudy: { clouds: 0.9, rain: 0, wet: 0, visibilityM: 16000 }, rain: { clouds: 0.95, rain: 0.45, wet: 0.8, visibilityM: 6000 }, storm: { clouds: 1, rain: 1, wet: 1, visibilityM: 2500 } }[kind];
   return { tempC, humidity: k.rain ? 0.9 : 0.65, ...k, windMs: windMs / AT_RIDER, windFrom, sunHeight: 40, sunFrom: 118, words: WEATHER_NAME[kind].toLowerCase() };

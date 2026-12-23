@@ -45,8 +45,8 @@ async function main() {
   hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
   const bar = el("i"), title = el("h1", { textContent: "Closing the roads" }), load = el("div", { className: "load" }, title, el("div", { className: "bar" }, bar)), show = (part: number) => { bar.style.width = `${part * 100}%`; }; ui.append(load);
   const forecast = s.weather === "live" ? liveWeather().catch(() => null) : Promise.resolve(chosen(s.weather, s.tempC, s.windMs, s.windFrom));
-  let files, world: World, weather: Weather;
-  try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); weather = (await forecast) ?? chosen("clear", s.tempC, s.windMs, s.windFrom); world = new World(canvas, files, s.quality, !pointsCount(s), weather); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
+  let files, world: World, weather: Weather, noForecast = false;
+  try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, files, s.quality, !pointsCount(s), weather); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
   catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
 
   const { course } = files, ride = makeRide(s, files, weather), p = ride.player, rec = new Recorder(!testing), seed = Number(auto.get("seed")) || (Date.now() % 1e6) + 1;
@@ -66,8 +66,8 @@ async function main() {
   const shot = () => { shoot = true; }, video = new ScreenRecorder(canvas, (on, note) => { hud.recording(on); hud.toast(on ? "Recording" : "Recording stopped", note, 3); }), record = () => { void video.toggle(); };
   const hud = new Hud(ui, ride, s, { keyboard, race, timing, camera, pause, shot, record, end: () => finish("Ride over") });
   // The weather moves on during a long ride. A time trial keeps the conditions its field was timed in.
-  if (s.weather === "live" && !timing) setInterval(() => { void liveWeather().then((w) => { Object.assign(ride.env, rideEnv(w)); world.setWeather(w); if (w.words !== weather.words) hud.toast(describe(w, s.imperial), "Weather", 5); weather = w; }).catch(() => {}); }, 15 * 60e3);
-  if (!begun) hud.toast(race ? "On the start line" : "Start pedalling", keyboard ? "Press the up arrow to add power" : "The clock starts with your first pedal stroke", 1e6);
+  const watching = s.weather === "live" && !timing ? setInterval(() => { void liveWeather().then((w) => { Object.assign(ride.env, rideEnv(w)); world.setWeather(w); if (w.words !== weather.words && begun && !paused && !over) hud.toast(describe(w, s.imperial), "Weather", 5); weather = w; }).catch(() => {}); }, 15 * 60e3) : 0;
+  if (!begun) hud.toast(race ? "On the start line" : "Start pedalling", (keyboard ? "Press the up arrow to add power" : "The clock starts with your first pedal stroke") + (noForecast ? ". The weather service did not answer, so it is a clear day" : ""), 1e6);
   addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (!e.repeat) { if (k === "s") shot(); if (k === "r") record(); } if (over) return;
@@ -80,7 +80,7 @@ async function main() {
   const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 
   function finish(heading: string) {
-    if (over) return; over = true; const U = s.imperial ? 1609.344 : 1000, item = (k: string, v: string) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v }));
+    if (over) return; over = true; clearInterval(watching); const U = s.imperial ? 1609.344 : 1000, item = (k: string, v: string) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v }));
     const done = s.mode === "race" ? timing!.watch.times.at(-1) : race?.me.finish, t = heading === "Ride over" ? ride.time : done ?? ride.time, gone = Math.max(0, p.s), climbed = ride.elevationGain; let table: Node | null = null;
     if (heading !== "Ride over" && race) { race.playOut(); ride.elevationGain = climbed; const all = race.standings(), me = all.find((q) => q.unit === race!.me)!; heading = me.place === 1 ? "You won" : `You finished ${ordinal(me.place)}`; table = raceTable(race, all); }
     if (heading !== "Ride over" && timing) { if (!testing && keepBest(s.course, s.laps, [...timing.watch.times])) heading = "Your best time here"; table = trialTable(timing); }

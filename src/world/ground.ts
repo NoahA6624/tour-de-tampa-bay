@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Course } from "../sim/course";
 import type { Aerial } from "./aerial";
+import type { Light } from "./sky";
 import { waveNormals } from "./noise";
 import { surfacePars, useSurfaces } from "./surfaces";
 import type { Piece } from "./stream";
@@ -99,9 +100,9 @@ export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun
   for (let pass = 0; pass < 2; pass++) for (const [st, len, lines, jump] of [[1, W, H, W], [W, H, W, 1]]) { const o = new Float32Array(m.length), R = 5; for (let l = 0; l < lines; l++) { let sum = 0; const g = (i: number) => m[l * jump + Math.max(0, Math.min(len - 1, i)) * st]; for (let i = -R; i <= R; i++) sum += g(i); for (let i = 0; i < len; i++) { o[l * jump + i * st] = sum / (2 * R + 1); sum += g(i + R + 1) - g(i - R); } } m = o; }
   const shore = new THREE.DataTexture(Uint8Array.from(m, (v) => v * 255), W, H, THREE.RedFormat); shore.unpackAlignment = 1; shore.minFilter = shore.magFilter = THREE.LinearFilter; shore.needsUpdate = true;
   const target = new THREE.WebGLRenderTarget(960, 540, { type: THREE.HalfFloatType }), cam = new THREE.PerspectiveCamera(), vp = new THREE.Matrix4(); cam.layers.set(1);
-  const uniforms = { waves: { value: waveNormals() }, sky: { value: sky }, shore: { value: shore }, mirror: { value: target.texture }, useMirror: { value: 0 }, vp: { value: vp }, t: { value: 0 }, sun: { value: sun }, haze: { value: haze }, fog: { value: 0.00022 }, size: { value: new THREE.Vector2(sx, sz) } };
+  const uniforms = { waves: { value: waveNormals() }, sky: { value: sky }, shore: { value: shore }, mirror: { value: target.texture }, useMirror: { value: 0 }, vp: { value: vp }, t: { value: 0 }, sun: { value: sun }, haze: { value: haze }, glint: { value: new THREE.Color(1, 0.86, 0.66) }, fog: { value: 0.00022 }, size: { value: new THREE.Vector2(sx, sz) } };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: "varying vec3 w; varying vec4 q; uniform mat4 vp; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; q=vp*vec4(w,1.); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }", fragmentShader: /* glsl */ `
-    varying vec3 w; varying vec4 q; uniform sampler2D waves,sky,shore,mirror; uniform float t,useMirror,fog; uniform vec3 sun,haze; uniform vec2 size;
+    varying vec3 w; varying vec4 q; uniform sampler2D waves,sky,shore,mirror; uniform float t,useMirror,fog; uniform vec3 sun,haze,glint; uniform vec2 size;
     vec2 W(vec2 p){ return texture2D(waves,p).xy*2.-1.; }
     vec3 S(vec3 d){ return textureLod(sky, vec2(atan(d.z,d.x)*.15915494+.5, asin(clamp(d.y,.004,1.))*.31830989+.5),0.).rgb; }
     void main(){
@@ -117,7 +118,7 @@ export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun
       float sh=smoothstep(.02,.62,texture2D(shore,p/size+.5).r), lit=.75+.5*s.x*3.;
       vec3 body=mix(vec3(.010,.062,.074),vec3(.050,.128,.098),sh)*lit; body+=vec3(.012,.05,.045)*max(0.,s.x+s.y)*2.;       // light through the wave backs
       vec3 c=mix(body,refl,F);
-      float g=max(dot(r,sun),0.); c+=vec3(1.,.86,.66)*(pow(g,900.)*22.+pow(g,120.)*.55)*(1.-mi.a);
+      float g=max(dot(r,sun),0.); c+=glint*(pow(g,900.)*22.+pow(g,120.)*.55)*(1.-mi.a);
       float cap=smoothstep(.78,.98,texture2D(waves,p*.047+t*.006).x*.6+texture2D(waves,p*.29-t*.02).y*.5)*gust; c=mix(c,vec3(.75,.8,.8),cap*.16*mdl);
       c=mix(haze,c,exp(-dist*dist*fog*fog)); gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
@@ -130,7 +131,7 @@ export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun
   let px = 1e9, pz = 1e9, near = true;
   const byWater = (x: number, z: number) => { if (!wet.size) return false; if (Math.hypot(x - px, z - pz) < 50) return near; px = x; pz = z; near = false; const a = Math.floor(x / 100), b = Math.floor(z / 100); for (let i = a - 12; i <= a + 12 && !near; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(`${i},${j}`)) { near = true; break; } return near; };
   return {
-    mesh, light(map: THREE.Texture, density: number) { uniforms.sky.value = map; uniforms.fog.value = density; }, tick: (t: number) => { uniforms.t.value = t; },
+    mesh, light(map: THREE.Texture, l: Light) { uniforms.sky.value = map; uniforms.fog.value = l.fog; uniforms.glint.value.copy(l.sun).multiplyScalar(l.power / 4.4); }, tick: (t: number) => { uniforms.t.value = t; },
     /** Draws the upside-down view on every second frame; ripples hide the difference. */
     reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, c: THREE.PerspectiveCamera) {
       if (!byWater(c.position.x, c.position.z)) { uniforms.useMirror.value = 0; return; }
