@@ -70,7 +70,7 @@ async function main() {
     // The same riders with new jobs: in a one-day race only the player's own entry changes.
     const replan = (role: Role) => { if (tour) return tourField(tour, p, role, course); const us = teams[0], i = us.riders.findIndex((q) => q.r === p); us.riders[i] = playerRacer(p, role, s.ability); planAll(teams, course, role); chosenPlan(role); return teams; };
     if (!testing && (tour || s.mode === "road")) {
-      load.remove(); const met = await showBus(ui, { course, title: COURSES.find((c) => c.id === s.course)!.title, weather: describe(weather, s.imperial), wet: weather.rain > 0 || weather.clouds > 0.8, imperial: s.imperial, trial: s.mode === "race", laps: crit ? 1 : s.laps, minutes, points: pointsCount(s), tour, role: s.role, teams, replan });
+      load.remove(); const met = await showBus(ui, { course, title: COURSES.find((c) => c.id === s.course)!.title, weather: describe(weather, s.imperial), wet: weather.rain > 0 || weather.clouds > 0.8, imperial: s.imperial, trial: s.mode === "race", laps: crit ? 1 : s.laps, minutes, points: pointsCount(s), tour, role: s.role, teams, replan, save: () => { if (tour) saveTour(tour); } });
       teams = field = met.teams; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
     }
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }

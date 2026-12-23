@@ -66,7 +66,7 @@ export function buildField(player: RiderState, playerRole: Role, level: Level, c
 export const sprintScore = (q: Racer) => q.energy.peak / Math.sqrt(q.r.baseCda * 1000);
 export const engine = (q: Racer) => q.energy.cp0 / Math.sqrt(q.r.baseCda * 1000);
 /** Chance of winning a bunch sprint, as a softmax over every team's fastest rider. */
-export function sprintOdds(team: Team, teams: Team[]) { const best = teams.map((t) => Math.max(...t.riders.map(sprintScore))), top = Math.max(...best), w = best.map((b) => Math.exp(((b - top) / top) * 14)); return w[teams.indexOf(team)] / w.reduce((a, b) => a + b, 0); }
+export function sprintOdds(team: Team, teams: Team[], /** Who could sprint for the team. */ ours = team.riders) { const best = teams.map((t) => Math.max(...(t === team ? ours : t.riders).map(sprintScore))), top = Math.max(...best), w = best.map((b) => Math.exp(((b - top) / top) * 14)); return w[teams.indexOf(team)] / w.reduce((a, b) => a + b, 0); }
 
 export const climbing = (q: Racer) => q.energy.cp0 / q.r.massKg;
 /** Metres climbed per kilometre. */
@@ -84,7 +84,7 @@ export function planAll(teams: Team[], course: Course, role: Role, overall: Over
   teams.forEach((t, i) => Object.assign(t, { yellow: false }, plans[i], { plan: plans[i].suggested, first: undefined })); if (!days?.length) return;
   planHunts(teams, role, overall, days);
   // A team after the polka dots races where the climbs are. The day before, unless it can win a sprint, it saves its legs.
-  if (days[1]?.kind === "hills" && days[0].kind === "flat") for (const t of teams) if (t.hunt?.prize === "climb" && t.goal?.aim === "stages" && !t.guard && t.suggested !== "sprint" && !(role === "leader" && t.riders.some((q) => q.r.id === 0))) Object.assign(t, { suggested: "save", plan: "save", leader: t.hunt.rider, why: `We are here for the polka dots, and they are won at ${days[1].title}. Save your legs today.` });
+  if (days[1]?.kind === "hills" && days[0].kind === "flat") for (const t of teams) if (t.hunt?.prize === "climb" && t.goal?.aim === "stages" && !t.guard && t.suggested !== "sprint" && !(role !== "helper" && t.riders.some((q) => q.r.id === 0))) Object.assign(t, { suggested: "save", plan: "save", leader: t.hunt.rider, why: `We are here for the polka dots, and they are won at ${days[1].title}. Save your legs today.` });
 }
 
 /** The rider a plan is best ridden for. A player who rides as a domestique is never the one. */
@@ -96,7 +96,7 @@ export function minder(t: Team) { return t.split ? t.riders.filter((q) => q !== 
 type Orders = Pick<Team, "suggested" | "why" | "leader">;
 /** Race to win today, for the rider the course suits best. */
 function forTheDay(team: Team, teams: Team[], course: Course, role: Role): Orders {
-  const by = (f: (q: Racer) => number) => [...mates(team, role)].sort((a, b) => f(b) - f(a))[0], best = (t: Team, f: (q: Racer) => number) => Math.max(...t.riders.map(f)), fast = by(sprintScore), strong = by(engine), odds = sprintOdds(team, teams);
+  const by = (f: (q: Racer) => number) => [...mates(team, role)].sort((a, b) => f(b) - f(a))[0], best = (t: Team, f: (q: Racer) => number) => Math.max(...t.riders.map(f)), fast = by(sprintScore), strong = by(engine), odds = sprintOdds(team, teams, mates(team, role));
   const you = team.riders.find((q) => q.r.id === 0), named = (q: Racer) => (q === you ? "You are" : `${q.r.name} is`);
   if (hilliness(course) > HILLY && (!you || (role !== "sprinter" && role !== "attacker"))) {
     const goat = you && role === "leader" ? you : by(climbing), rank = teams.filter((t) => best(t, climbing) > climbing(goat)).length;
@@ -117,7 +117,8 @@ function forTheDay(team: Team, teams: Team[], course: Course, role: Role): Order
  */
 function forTheTour(team: Team, teams: Team[], course: Course, role: Role, o: Overall | null, days: Day[]): Orders & Pick<Team, "guard" | "split" | "yellow"> {
   const day = forTheDay(team, teams, course, role), field = teams.flatMap((t) => t.riders), end = projection(field, days, o), goal = team.goal, aim = goal?.aim ?? "both", behind = (q: Racer) => (o ? o.gaps.get(q.r.id) ?? 1e9 : 0);
-  const first = o ? bestPlaced(team, o).racer : null, place = o && first ? [...o.gaps.keys()].indexOf(first.r.id) : 99, ahead = days.slice(1), boss = role === "leader" && aim !== "stages" ? team.riders.find((q) => q.r.id === 0) : undefined;
+  // A domestique works for the others, however well placed, unless they wear yellow.
+  const first = o ? bestPlaced(o.leader ? { ...team, riders: mates(team, role) } : team, o).racer : null, place = o && first ? [...o.gaps.keys()].indexOf(first.r.id) : 99, ahead = days.slice(1), boss = role === "leader" && aim !== "stages" ? team.riders.find((q) => q.r.id === 0) : undefined;
   // Hopeless only if both the clock and the stages to come say so.
   const out = (q: Racer) => !!o && behind(q) > reach(o) && end.get(q.r.id)! > reach(o);
   // Yellow always comes first, then a player who leads the team. With nothing decisive to come, a place in the first three beats any forecast.

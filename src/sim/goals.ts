@@ -27,7 +27,7 @@ export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
   const picks = teams.map((t) => {
     const crew = t.riders.filter((q) => q.r.id !== 0), top = (f: (q: Racer) => number) => [...(crew.length ? crew : t.riders)].sort((a, b) => f(b) - f(a))[0], you = t.riders.find((q) => q.r.id === 0), quick = top(sprintScore), fast = you && role === "sprinter" ? you : quick, able = decisive ? top(chance) : quick;
     // With no hills or time trials, the overall comes down to bonus seconds in the sprints.
-    return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams) };
+    return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams, crew.length && fast !== you ? crew : t.riders) };
   });
   const goals = picks.map((p) => {
     const better = decisive ? picks.filter((q) => chance(q.gc) > chance(p.gc)).length : picks.filter((q) => q.odds > p.odds).length, overall = days.length > 1 && better < 4, sprint = sprints && p.odds > 0.12;

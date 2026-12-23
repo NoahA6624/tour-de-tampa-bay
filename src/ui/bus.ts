@@ -13,7 +13,7 @@ export interface Meeting {
   course: Course; title: string; weather: string; wet: boolean; imperial: boolean; trial: boolean; laps: number; /** Length of a criterium. */ minutes: number; /** Sprints and climbs carry points today. */ points: boolean;
   tour: Tour | null; role: Role; teams: Team[];
   /** Every team's plan again, once the player has changed job or the team's goal. */
-  replan(role: Role): Team[];
+  replan(role: Role): Team[]; /** Keeps a new goal for the whole race. */ save(): void;
 }
 type Page = "Plan" | "Standings";
 
@@ -33,9 +33,9 @@ function interior(wet: boolean, base: string, accent: string) {
 export function showBus(root: HTMLElement, m: Meeting): Promise<{ role: Role; teams: Team[] }> {
   return new Promise((go) => {
     const { course, tour: t, imperial } = m, crit = m.minutes > 0, U = imperial ? 1609.344 : 1000, dist = (metres: number) => `${(metres / U).toFixed(1)} ${imperial ? "mi" : "km"}`;
-    let { role, teams } = m, page: Page = "Plan", us = teams[0]; const kit = kitById(us.kit), pts = !m.points ? [] : crit ? course.d.segments.filter((s) => s.type === "sprint") : course.d.segments;
+    let { role, teams } = m, page: Page = "Plan", us = teams[0], picked: Plan | null = null; const kit = kitById(us.kit), pts = !m.points ? [] : crit ? course.d.segments.filter((s) => s.type === "sprint") : course.d.segments;
     const screen = el("div", { className: "screen" }), said = el("p"), start = el("button", { className: "go", textContent: m.trial ? "To the start ramp" : "To the start line" }), tabs = el("div", { className: "tabs" });
-    const again = () => { teams = m.replan(role); us = teams[0]; draw(); };
+    const again = () => { teams = m.replan(role); us = teams[0]; if (picked) changePlan(us, picked, role); draw(); };
 
     const map = el("canvas", { width: 760, height: 560 }), prof = el("canvas", { width: 1200, height: 170 }), marks = m.trial ? checkMarks(course) : segmentMarks(course, pts), g = map.getContext("2d")!; g.scale(2, 2); drawMap(g, course, fitMap(course, 380, 280), marks, 380); drawProfile(prof.getContext("2d")!, course, marks, 1200, 170);
     const fact = (k: string, v: string) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v })), up = climbed(course) * (crit ? 1 : m.laps) * (imperial ? 3.28084 : 1), what = (s: Segment) => (s.type === "sprint" ? `${SPRINT_POINTS[0]} pts${s.bonusSeconds ? `, ${s.bonusSeconds.join("-")} s` : ""}` : `${CLIMB_POINTS[0]} pts`);
@@ -44,10 +44,12 @@ export function showBus(root: HTMLElement, m: Meeting): Promise<{ role: Role; te
       el("ul", { className: "lines" }, ...lines.map(([cls, a, b, c]) => el("li", { className: cls }, el("b", { textContent: a }), el("span", { textContent: b }), el("span", { textContent: c })))), ...(!crit && m.laps > 1 && lines.length ? [el("p", { className: "note", textContent: "Distances are for each lap." })] : []));
 
     const plan = () => {
-      const aim = t?.teams[0].goal, words = briefing(us, m.trial), change = (f: () => void) => { f(); again(); }, named = (x: HTMLSelectElement, label: string) => { x.ariaLabel = label; return x; }, plans = t ? (Object.keys(TODAY) as Plan[]) : DAY_PLANS;
+      const aim = t?.teams[0].goal, words = briefing(us, m.trial), change = (f: () => void) => { f(); m.save(); picked = null; again(); }, named = (x: HTMLSelectElement, label: string) => { x.ariaLabel = label; return x; }, plans = t ? (Object.keys(TODAY) as Plan[]) : DAY_PLANS;
       const part = (title: string, text: string, ...picks: HTMLElement[]) => el("section", { className: "part" }, el("header", {}, el("h3", { textContent: title }), ...picks), el("p", { textContent: text }));
-      const race = t && aim ? [part("Race plan", words.race!, named(select((Object.keys(AIM_NAME) as Aim[]).map((a) => [a, AIM_NAME[a]]), aim.aim, (a) => change(() => setAim(t, a))), "Team goal"), named(select<Prize | null>([null, ...PRIZES.filter((p) => onOffer(raceBook(t.stages), p) > 0)].map((p) => [p, p ? PRIZE_NAME[p] : "No jersey"]), aim.prize ?? null, (p) => change(() => setPrize(t, p))), "Jersey to chase"))] : [];
-      const today = part(t ? "Today's plan" : "Race plan", words.today, ...(m.trial ? [] : [named(select(plans.map((p) => [p, `${TODAY[p]}${p === us.suggested ? " (suggested)" : ""}`]), us.plan, (p) => { changePlan(us, p, role); draw(); }), "Today's plan")]));
+      // A jersey nobody has to ride for any more is either won or lost.
+      const settled = !t || !aim?.prize || us.hunt ? "" : us.riders.some((q) => q.r.id === ranking(t, aim.prize!)[0]?.id) ? ` The ${PRIZE_NAME[aim.prize].toLowerCase()} is already ours.` : ` The ${PRIZE_NAME[aim.prize].toLowerCase()} is out of reach.`;
+      const race = t && aim ? [part("Race plan", words.race! + settled, named(select((Object.keys(AIM_NAME) as Aim[]).map((a) => [a, AIM_NAME[a]]), aim.aim, (a) => change(() => setAim(t, a))), "Team goal"), named(select<Prize | null>([null, ...PRIZES.filter((p) => onOffer(raceBook(t.stages), p) > 0)].map((p) => [p, p ? PRIZE_NAME[p] : "No jersey"]), aim.prize ?? null, (p) => change(() => setPrize(t, p))), "Jersey to chase"))] : [];
+      const today = part(t ? "Today's plan" : "Race plan", words.today, ...(m.trial ? [] : [named(select(plans.map((p) => [p, `${TODAY[p]}${p === us.suggested ? " (suggested)" : ""}`]), us.plan, (p) => { picked = p === us.suggested ? null : p; changePlan(us, p, role); draw(); }), "Today's plan")]));
       const all = t?.results.length ? overall(t) : null, place = (q: Racer) => { const i = all!.findIndex((x) => x.id === q.r.id); return i < 0 ? "" : ordinal(i + 1); }, list = jobs(us, m.trial), mine = us.riders.find((q) => !q.r.id)!, crew = [mine, ...us.riders.filter((q) => q !== mine)];
       const pick = el("div", { className: "jobs" }, ...JOB.map(([r, label]) => { const b = el("button", { className: r === role ? "on" : "", textContent: label }); b.ariaPressed = `${r === role}`; b.onclick = () => { if (r === role) return; role = r; again(); }; return b; }));
       const table = el("table", {}, el("tbody", {}, ...crew.map((q) => el("tr", { className: q.r.id ? "" : "me" }, el("td", {}, el("b", { textContent: q.r.id ? q.r.name : "You" }), el("span", { textContent: [q.r.id ? SPECIALTY_NAME[q.specialty] : "", all ? `${place(q)} overall` : ""].filter(Boolean).join(", ") })), el("td", {}, el("b", { textContent: list.get(q)!.title }), el("span", { textContent: list.get(q)!.text }))))));

@@ -24,6 +24,13 @@ describe("the team meeting", () => {
     expect(us.yellow).toBe(true); expect(jobs(us).get(me)!.title).toContain("Yellow jersey"); expect(said.today).toContain("We're defending yellow with you"); expect(said.race).toContain("GC with you");
     planAll(f, hills, "helper", null, days); expect(us.yellow).toBe(false);
   });
+  it("keeps a well placed domestique working for the others", () => {
+    const days = raceBook(stages).slice(1); for (let seed = 1; seed < 15; seed++) { const f = buildField(player(), "helper", "cat3", hills, seed), ids = f.flatMap((t) => t.riders).map((q) => q.r.id), rival = f[2].riders[0].r.id; chooseGoals(f, days, "helper").forEach((g, i) => { f[i].goal = g; });
+      planAll(f, hills, "helper", { leader: rival, gaps: new Map([[rival, 0], [0, 9], ...ids.filter((id) => id && id !== rival).map((id, i): [number, number] => [id, 20 + i])]), left: 0 }, days); expect(f[0].leader.r.id).not.toBe(0); expect(f[0].guard?.r.id).not.toBe(0); expect(briefing(f[0], false).today).not.toContain("our leader"); }
+  });
+  it("lets a breakaway rider go on a day the others would save their legs", () => {
+    for (let seed = 1; seed < 25; seed++) { const t = tour(seed, "attacker"); setAim(t, "stages"); setPrize(t, "climb"); expect(tourField(t, player(), "attacker", flat)[0].plan).not.toBe("save"); }
+  });
   it("never makes a domestique the leader, however strong", () => {
     for (let seed = 1; seed < 25; seed++) for (const c of [flat, hills]) { const us = buildField(player(420), "helper", "cat4", c, seed)[0]; for (const plan of DAY_PLANS) { changePlan(us, plan, "helper"); expect(us.leader.r.id).not.toBe(0); } }
     const t = tour(3, "helper"); for (const aim of ["gc", "stages", "both"] as const) { setAim(t, aim); for (const c of [flat, hills]) { const us = tourField(t, player(420), "helper", c)[0]; expect(us.leader.r.id).not.toBe(0); expect(us.guard?.r.id).not.toBe(0); } }
