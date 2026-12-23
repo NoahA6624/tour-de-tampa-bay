@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Course } from "../src/sim/course";
 import { buildField, DAY_PLANS, planAll, sprintScore, type Role } from "../src/sim/field";
 import { chooseGoals } from "../src/sim/goals";
-import { changePlan, jobs } from "../src/sim/jobs";
+import { briefing, changePlan, jobs } from "../src/sim/jobs";
 import { makeRider } from "../src/sim/ride";
 import { createTour, raceBook, setAim, setPrize, tourField } from "../src/sim/tour";
 
@@ -13,10 +13,16 @@ const tour = (seed: number, role: Role) => createTour({ name: "T", seed, ability
 
 describe("the team meeting", () => {
   it("gives every rider a job that fits the plan", () => {
-    for (let seed = 1; seed < 25; seed++) for (const c of [flat, hills]) for (const t of buildField(player(), "helper", "cat3", c, seed)) {
+    for (let seed = 1; seed < 25; seed++) for (const c of [flat, hills]) { const f = buildField(player(), "helper", "cat3", c, seed); for (const t of f) {
       const list = jobs(t); expect(list.size).toBe(t.riders.length); for (const j of list.values()) { expect(j.title).not.toBe(""); expect(j.text).toMatch(/\.$/); }
-      expect(list.get(t.leader)!.title).toBe(t.plan === "sprint" ? "Sprinter" : "Leader");
-    }
+      expect(list.get(t.leader)!.title).toBe(t.plan === "sprint" ? "Sprinter" : "Leader"); const said = briefing(t.riders.some((q) => !q.r.id) ? t : { ...t, riders: [...t.riders, f[0].riders[1]] }, false); expect(said.race).toBeNull(); expect(said.today).not.toMatch(/undefined|null/);
+    } }
+  });
+  it("defends yellow when the player leads the race as a domestique", () => {
+    const f = buildField(player(), "helper", "cat3", hills, 4), ids = f.flatMap((t) => t.riders).map((q) => q.r.id).sort((a, b) => a - b), days = raceBook(stages).slice(1); chooseGoals(f, days, "helper").forEach((g, i) => { f[i].goal = { ...g, aim: "stages" }; });
+    planAll(f, hills, "helper", { leader: 0, gaps: new Map(ids.map((id, i) => [id, i * 5])), left: 0 }, days); const us = f[0], me = us.riders.find((q) => !q.r.id)!, said = briefing(us, false);
+    expect(us.yellow).toBe(true); expect(jobs(us).get(me)!.title).toContain("Yellow jersey"); expect(said.today).toContain("We're defending yellow with you"); expect(said.race).toContain("GC with you");
+    planAll(f, hills, "helper", null, days); expect(us.yellow).toBe(false);
   });
   it("never makes a domestique the leader, however strong", () => {
     for (let seed = 1; seed < 25; seed++) for (const c of [flat, hills]) { const us = buildField(player(420), "helper", "cat4", c, seed)[0]; for (const plan of DAY_PLANS) { changePlan(us, plan, "helper"); expect(us.leader.r.id).not.toBe(0); } }

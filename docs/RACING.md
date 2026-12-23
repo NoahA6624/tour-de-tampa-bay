@@ -69,7 +69,7 @@ If you choose **Attack in turns, then send one late**, your teammates go one aft
 ### The race goal and today's goal
 A team has a goal for the whole race (the overall, stage wins or both, and perhaps a jersey) and a separate goal for each day. They can differ: a team after the polka dots saves its legs on a flat stage the day before the hills, unless it has a sprinter who can win there.
 
-The meeting on the team bus shows both, and the player can change either. It also gives every rider a job, taken from the same rules the race uses. The player can work for the team, have the team ride for them, sprint, or go in the break. A player who works for the team is never made leader. If the player picks a plan the director did not suggest, the team rides for whoever suits it best.
+The meeting on the team bus shows both on one page with the course, and the player can change either. Other teams' goals stay hidden. It also gives every rider a job, taken from the same rules the race uses. The player can work for the team, have the team ride for them, sprint, or go in the break. A player who works for the team is never made leader. If the player picks a plan the director did not suggest, the team rides for whoever suits it best.
 
 ## The sports director
 
