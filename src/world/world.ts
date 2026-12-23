@@ -160,7 +160,7 @@ export class World {
   addRider(r: RiderState, kit: string, look?: Bike) { const c = new Cyclist(r, kitById(kit), this.riders.size, this.noise, look); this.riders.set(r, c); this.scene.add(c.group); return c; }
   removeRider(r: RiderState) { this.riders.get(r)?.dispose(); this.riders.delete(r); this.snap = true; }
   /** Buses and trucks near the start of a race. The first team is the player's. */
-  parkTeams(kits: string[], size: number) { const a = new TeamArea(this.files, kits, size, this.noise); this.scene.add(a.group); this.ticks.push((t) => a.tick(t, this.camera.position, this.q.view)); return a; }
+  parkTeams(kits: string[], size: number) { const a = new TeamArea(this.files, kits, size, this.noise); this.scene.add(a.group); this.place.ticks.push((t) => a.tick(t, this.camera.position, this.q.view)); return a; }
   setView(i: number) { this.view = (i + CAMERAS.length) % CAMERAS.length; this.snap = true; }
 
   private placeCamera(r: RiderState, course: Course, dt: number) {
