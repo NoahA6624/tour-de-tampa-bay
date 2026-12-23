@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Course, Pose } from "../sim/course";
 import type { SideRoad } from "./ground";
 import { bounds, type Piece } from "./stream";
+import { surfacePars, useSurfaces } from "./surfaces";
 
 /** For each station and side: is there a side street here? Kerbs stop and barriers close it off. */
 export const MOUTH = 1, OWN_ROAD = 2, MEDIAN = 3;
@@ -37,7 +38,10 @@ const asphalt = /* glsl */ `
   float far = length(vViewPosition), close = 1.-smoothstep(12.,55.,far);
   vec4 a1 = texture2D(noiseMap, vWorld.xz*1.7), a2 = texture2D(noiseMap, vWorld.xz*.19), a3 = texture2D(noiseMap, vWorld.xz*.021), a4 = texture2D(noiseMap, vWorld.xz*5.3);
   // Exposed stone: pale chips in darker binder, fading into an even grey further away.
-  float chip = smoothstep(.52,.70,a4.g), grain = mix(.5, a4.g*.55+a1.g*.45, .35+.65*close);
+  float aged = smoothstep(.45,.62,a3.r*.6+a2.b*.4)*(brick ? 0. : 1.); vec3 photo = mix(surf(0., vWorld.xz*.55), surf(1., vWorld.xz*.31), aged);
+  // Water gathers in the low, worn patches first and along the kerbs.
+  float pool = wet*smoothstep(.66-.22*wet, .80-.18*wet, a3.b*.45+a2.r*.40+.2*a2.b+.12*smoothstep(hw-1.6,hw,abs(vRoad.x))*step(.5,hw)), damp = wet*(1.-pool);
+  float chip = smoothstep(.52,.70,a4.g), grain = mix(.5, (a4.g*.55+a1.g*.45)*.4+clamp(photo.x*.5,0.,1.)*.6, .35+.65*close);
   float tone = .78 + .26*a3.r + .14*a2.b;
   diffuseColor.rgb *= tone * (.66 + .62*grain) * (1.+.22*chip*close);
   float seam = 0.;
@@ -62,6 +66,7 @@ const asphalt = /* glsl */ `
     float gut = smoothstep(hw-.75,hw,abs(u)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.20,.165,.11), gut*smoothstep(.45,.75,a1.b*.5+a2.r*.6)*.55);     // sand and leaves by the kerb
   }
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045), seam*.62);
+  diffuseColor.rgb *= mix(1., .55+.45*photo.x, close*.8); diffuseColor.rgb *= 1.-.42*damp-.55*pool;
   roadBump = ((a4.g-.5)*.0032 + (a1.g-.5)*.0022)*close - seam*.0015*close;
 `;
 /** Painted lines are drawn in the shader, so they stay sharp up close and never flicker against the tarmac. */
@@ -78,10 +83,14 @@ const lines = /* glsl */ `
 export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: number; len: number; brick: THREE.Vector2; trail: THREE.Vector2 } | null): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: marked ? -4 : -2, polygonOffsetUnits: marked ? -4 : -2 });
   m.onBeforeCompile = (s) => {
-    const none = new THREE.Vector2(1, 0); s.uniforms.noiseMap = { value: noise }; s.uniforms.brickAt = { value: marked?.brick ?? none }; s.uniforms.trailAt = { value: marked?.trail ?? none }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
+    useSurfaces(s); const none = new THREE.Vector2(1, 0); s.uniforms.noiseMap = { value: noise }; s.uniforms.brickAt = { value: marked?.brick ?? none }; s.uniforms.trailAt = { value: marked?.trail ?? none }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 road; varying vec3 vRoad, vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = road; vWorld = position;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len; uniform vec2 brickAt, trailAt; float roadBump;").replace("#include <map_fragment>", asphalt + (marked ? lines : ""))
-      .replace("#include <normal_fragment_maps>", "{ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1); normal=normalize(abs(det)*normal-sign(det)*(dFdx(roadBump)*r1+dFdy(roadBump)*r2)); }");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len; uniform vec2 brickAt, trailAt; float roadBump;" + surfacePars).replace("#include <map_fragment>", asphalt + (marked ? lines : ""))
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(roughness, .34, damp), .045, pool);")
+      .replace("#include <normal_fragment_maps>", `if (rain > 0. && far < 26.) {
+  vec2 rings = vec2(0.); for (int k = 0; k < 2; k++) { vec2 q = vWorld.xz*(k == 0 ? 3.1 : 4.7)+float(k)*7.3, id = floor(q), f = fract(q)-.5; float h = fract(sin(dot(id,vec2(127.1,311.7)))*43758.5), age = fract(clock*(1.1+.5*h)+h), d = length(f); rings += step(h,.25+.75*rain)*normalize(f+1e-4)*sin((d-age*.46)*46.)*exp(-abs(d-age*.46)*20.)*(1.-age)*step(d,.48); }
+  normal = normalize(normal + mat3(viewMatrix)*vec3(rings.x,0.,rings.y)*.34*max(pool,damp*.35)*(1.-smoothstep(12.,26.,far))); }
+{ normal = normalize(normal + mat3(viewMatrix)*vec3(photo.y,0.,photo.z)*(brick ? 0. : .55)*(1.-pool)*(1.-smoothstep(12.,60.,far))); vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1); normal=normalize(abs(det)*normal-sign(det)*(dFdx(roadBump)*r1+dFdy(roadBump)*r2)); }`);
   };
   m.customProgramCacheKey = () => (marked ? "road-m" : "road");
   return m;
@@ -101,6 +110,16 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
   const part = (kind: string) => { const s = surfaces.find((q) => q[2] === kind); return s ? new THREE.Vector2(s[0] * 1000, s[1] * 1000) : new THREE.Vector2(1, 0); }, trail = part("trail");
   const top = roadMaterial(noise, 0xa3a19c, { hw, len: d.length, brick: part("brick"), trail });
   const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  kerb.onBeforeCompile = (s) => {
+    useSurfaces(s);
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;" + surfacePars)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+  float near = 1.-smoothstep(30.,110.,distance(vWorld,cameraPosition)), green = smoothstep(1.05,1.2,vColor.g/max(vColor.r,.01));
+  vec3 turf = surf(2., vWorld.xz*.45), slab = surf(7., vWorld.xz*.4), tint = surfColour(3., vWorld.xz*.55);
+  diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.5+.5*slab.x), mix(vec3(1.),tint,.55)*(.5+.6*turf.x), green), near); diffuseColor.rgb *= 1.-.3*wet;`)
+      .replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(1.,0.,1.)*mix(slab.yyz*.3, turf.yyz*.9, green)*near);");
+  };
   for (let c = 0; c < n; c += CH) { const mid = Math.min(n - 1, c + CH / 2); pieces.push({ x: d.x[mid], z: d.z[mid], r: (CH / 2) * d.step, make: () => {
     const g = new THREE.Group(), poses: Pose[] = []; for (let i = c; i <= Math.min(n, c + CH); i++) poses[i] = course.pose(i * d.step);
     const e = Math.min(n, c + CH), pos: number[] = [], rd: number[] = [], idx: number[] = [];

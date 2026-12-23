@@ -60,6 +60,8 @@ export interface Env {
   rho: number;
   /** Wind vector (m/s, direction it blows TOWARDS) at rider height. */
   windX: number; windZ: number;
+  /** Share of dry grip the road offers; below 1 when it is wet. */
+  grip?: number;
 }
 
 export const riderCdA = (r: RiderSpec, b: Bike, fit: Fit = "amateur"): number =>

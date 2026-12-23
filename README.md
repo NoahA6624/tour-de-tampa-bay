@@ -26,6 +26,8 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **Three ways to ride:** a 40-rider road race with teams, a time trial against 39 posted times, or a free ride with a small group. In a road race you choose the field's ability, its strategy, your role and how your team should try to win. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
+**Weather:** by default the ride has St. Pete's weather right now: sun, clouds, rain, wind and temperature. Wind and air change your speed, and wet roads mean slower corners. You can also pick clear, cloudy, rain or storm. After dark the light stays at dusk or dawn, so you can still see the road.
+
 **After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the setup page offers *Save unfinished ride* next time.
 
 **Your own details:** change them on the setup page, or put defaults in `public/rider.local.json` (never committed): `{"weightKg": 75, "heightM": 1.78, "ftp": 240, "imperial": true}`
@@ -47,11 +49,13 @@ Needs Python 3.12 with numpy, scipy and Pillow.
 
 `python tools/racing_line.py <id>` works out only the racing line again. `python tools/build_rider.py` rebuilds the rider model from the MakeHuman files in `data/raw/makehuman`.
 
+Details you only see from the street, such as house colours, signs and gardens, go into section files: see [docs/SECTIONS.md](docs/SECTIONS.md). `python -I tools/pack_textures.py` rebuilds the surface textures from the photos in `data/raw/polyhaven`.
+
 See [docs/PLAN.md](docs/PLAN.md) for the roadmap, [docs/RACING.md](docs/RACING.md) for teams and tactics, and [docs/PHYSICS.md](docs/PHYSICS.md) for the physics and its sources.
 
 ## Credits
 
-Map data © OpenStreetMap contributors (ODbL). Aerial photos: USGS / USDA NAIP. Elevation: USGS 3DEP. Riders are based on the [MakeHuman](http://www.makehumancommunity.org) body model (CC0).
+Map data © OpenStreetMap contributors (ODbL). Aerial photos: USGS / USDA NAIP. Elevation: USGS 3DEP. Riders are based on the [MakeHuman](http://www.makehumancommunity.org) body model (CC0). Surface photos: [Poly Haven](https://polyhaven.com) (CC0). Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0).
 
 This is a personal, unofficial project. The company and bicycle names on the boards, banners and bikes are there for local colour, in plain type. None of those companies sponsor or endorse it.
 

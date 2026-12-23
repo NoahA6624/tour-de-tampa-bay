@@ -125,7 +125,7 @@ export class Ride {
     }
     // Away from the racing line the available radius is tighter, so the corner has to be taken slower.
     const offLine = 1 - Math.min(0.15, 0.03 * Math.max(0, Math.abs(r.lateral - p.line) - 0.8));
-    const corner = this.opt.cornerBraking ? this.course.limit(r.s, r.grip) * offLine : Infinity, limit = Math.min(corner, r.cap ?? Infinity);
+    const corner = this.opt.cornerBraking ? this.course.limit(r.s, r.grip * (this.env.grip ?? 1)) * offLine : Infinity, limit = Math.min(corner, r.cap ?? Infinity);
     r.braking = r.v > corner - 0.1;
     r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit, curv: p.curv }, dt);
     r.s += r.v * dt * this.course.gain(r.s, r.lateral);

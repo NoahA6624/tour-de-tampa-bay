@@ -34,3 +34,9 @@ The builder finds the smoothest line through each bend inside the kerbs: outside
 | Tirreno 2026 opening TT, Ganna | 56.8 km/h, no power published | needs about 580 W, so probably a little harsh on big riders |
 
 The Vuelta result was used to tune the professional position, so it shows the model is consistent rather than proving it. The Romandie comparison is independent but loose, because the courses differ. The model is now a little fast there, since the racing line was widened.
+
+## Weather
+
+- **Air:** density comes from the live temperature and humidity.
+- **Wind:** forecasts give wind at 10 m. The ride uses half of that, an estimate for a rider about 1.2 m up among houses and trees.
+- **Wet roads:** on a soaked road riders use 70% of their dry cornering grip, and proportionally more as it dries. This is a judgement, not a measurement. Rolling resistance is left unchanged.

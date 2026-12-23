@@ -1,0 +1,31 @@
+import * as THREE from "three";
+import { at, Shape } from "./instances";
+
+/** Street and garden furniture placed by hand: kind, position, heading (0 = facing south, +z) and an optional color. */
+export interface Prop { k: PropKind; x: number; y: number; z: number; a: number; c?: string; /** Size, where the kind has one: length, height or radius in metres. */ s?: number }
+export type PropKind = "parasol" | "lounger" | "shade" | "flag" | "bench" | "pavilion" | "planter" | "flowers" | "signal" | "shelter" | "rock" | "column" | "gate" | "fountain" | "tank";
+
+export function propTile(list: Prop[]): THREE.Object3D {
+  const s = new Shape(), box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d), rod = (r: number, h: number, n = 8) => new THREE.CylinderGeometry(r, r, h, n);
+  for (const q of list) {
+    const o = at(q.x, q.y, q.z, 0, q.a), put = (g: THREE.BufferGeometry, c: THREE.ColorRepresentation, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => s.add(g, c, o.clone().multiply(at(x, y, z, rx, ry, rz))), col = q.c ? `#${q.c}` : null, n = q.s ?? 0;
+    if (q.k === "parasol") { const r = n || 1.4; put(rod(0.035, 2.5, 6), 0xd9d5ca, 0, 1.25, 0); put(new THREE.ConeGeometry(r, 0.55, 8), col ?? 0x2f6f8f, 0, 2.5, 0); put(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 12), 0xf2f0ea, 0, 0.72, 0); for (const e of [-1, 1]) { put(box(0.45, 0.05, 0.45), 0xf2f0ea, e * 0.85, 0.45, 0); put(box(0.05, 0.5, 0.45), 0xf2f0ea, e * 1.08, 0.7, 0); put(rod(0.03, 0.45, 5), 0xc9c5bb, e * 0.85, 0.22, 0); } }
+    else if (q.k === "lounger") { put(box(0.62, 0.08, 1.25), col ?? 0xeceae3, 0, 0.36, 0.25); put(box(0.62, 0.08, 0.75), col ?? 0xeceae3, 0, 0.56, -0.68, 0.6); for (const x of [-0.26, 0.26]) for (const z of [-0.3, 0.75]) put(box(0.05, 0.36, 0.05), 0xc9c5bb, x, 0.18, z); }
+    else if (q.k === "shade") { const w = n || 7, h = [3.1, 4.3, 3.1, 4.3], c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z], i) => [(x * w) / 2, h[i], (z * w) / 2]); for (const [x, y, z] of c) put(rod(0.08, y, 8), 0x7b4a35, x, y / 2, z); for (const side of [0, 1]) { const g = new THREE.BufferGeometry(), t = side ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]; g.setAttribute("position", new THREE.Float32BufferAttribute(t.flatMap((i) => c[i]), 3)); g.computeVertexNormals(); put(g, col ?? 0xd8b98a, 0, 0, 0); } }
+    else if (q.k === "flag") { const h = n || 9; put(new THREE.CylinderGeometry(0.045, 0.08, h, 8), 0xd6d8d8, 0, h / 2, 0); put(new THREE.SphereGeometry(0.1, 8, 6), 0xc9a94b, 0, h, 0); for (let i = 0; i < 7; i++) put(box(1.9, 0.143, 0.02), i % 2 ? 0xf4f3ee : 0xb22234, 0.98, h - 0.22 - i * 0.143, 0, 0, 0.12); put(box(0.8, 0.57, 0.03), 0x3c3b6e, 0.44, h - 0.43, 0, 0, 0.12); }
+    else if (q.k === "bench") { for (const [y, z, r] of [[0.45, 0, 0], [0.78, -0.24, 1.35]]) put(box(1.6, 0.05, 0.42), col ?? 0x6b4a32, 0, y, z, r); for (const x of [-0.65, 0.65]) put(box(0.07, 0.45, 0.45), 0x2c2f31, x, 0.22, 0); }
+    else if (q.k === "pavilion") { const w = n || 6; for (const x of [-1, 1]) for (const z of [-1, 1]) put(box(0.26, 2.8, 0.26), 0xf0ede4, (x * w) / 2 - x * 0.4, 1.4, (z * w) / 2 - z * 0.4); put(box(w, 0.22, w), 0xf0ede4, 0, 2.86, 0); put(new THREE.ConeGeometry(w * 0.76, w * 0.3, 4).rotateY(Math.PI / 4), col ?? 0x8b8378, 0, 2.95 + w * 0.15, 0); }
+    else if (q.k === "planter" || q.k === "flowers") {
+      const r = n || 1.3, C = col ? [new THREE.Color(col).getHex()] : [0xc2314f, 0xd9542e, 0xe8b23a, 0xb23a7a]; if (q.k === "planter") put(new THREE.CylinderGeometry(r, r * 0.85, 0.6, 14), 0xcfc7b6, 0, 0.3, 0); else put(new THREE.CylinderGeometry(r, r * 1.05, 0.12, 14), 0x5a3a28, 0, 0.05, 0);
+      const y = q.k === "planter" ? 0.62 : 0.12, N = Math.min(60, Math.round(r * r * 16)); for (let i = 0; i < N; i++) { const d = Math.sqrt((i + 0.5) / N) * r * 0.92, t = i * 2.39996, g = 0.13 + ((i * 37) % 10) / 70; put(new THREE.IcosahedronGeometry(g, 0), i % 3 ? C[i % C.length] : 0x3f6a33, Math.cos(t) * d, y + g * 0.9, Math.sin(t) * d, i, i * 2); }
+    }
+    else if (q.k === "signal") { const L = n || 11; put(new THREE.CylinderGeometry(0.15, 0.22, 7.4, 10), 0xb9bdbd, 0, 3.7, 0); put(new THREE.CylinderGeometry(0.07, 0.13, L, 8).rotateZ(Math.PI / 2), 0xb9bdbd, L / 2, 6.7, 0); for (let u = L - 0.6, i = 0; u > 3 && i < 3; u -= 3.5, i++) { put(box(0.42, 1.2, 0.3), 0x23262a, u, 6.45, 0.12); put(box(0.62, 1.4, 0.03), 0x17191b, u, 6.45, -0.05); [0xff3b2a, 0x5a4312, 0x12401f].forEach((c, k) => put(new THREE.SphereGeometry(0.13, 8, 6), c, u, 6.83 - k * 0.38, 0.25)); } if (col) put(box(2.2, 0.55, 0.05), col, 2.2, 6.35, 0.08); }
+    else if (q.k === "shelter") { put(box(4, 0.12, 1.7), col ?? 0x2d6a4f, 0, 2.55, 0); for (const x of [-1.85, 1.85]) for (const z of [-0.7, 0.7]) put(box(0.09, 2.5, 0.09), 0x3a3f42, x, 1.25, z); put(box(3.6, 1.7, 0.03), 0x9fb4bb, 0, 1.35, -0.7); put(box(2.2, 0.06, 0.4), 0x8a8d8f, 0, 0.48, -0.4); }
+    else if (q.k === "rock") { const r = n || 0.7; put(new THREE.IcosahedronGeometry(r, 1).scale(1.25, 0.7, 1), col ?? 0xa59c8c, 0, r * 0.3, 0, 0.2, q.x); }
+    else if (q.k === "column") { const h = n || 2.2; put(box(0.7, h, 0.7), col ?? 0xe3dccb, 0, h / 2, 0); put(box(0.92, 0.16, 0.92), 0xf4f2ec, 0, h + 0.08, 0); put(new THREE.SphereGeometry(0.2, 10, 8), 0xf7edcf, 0, h + 0.36, 0); }
+    else if (q.k === "gate") { const w = n || 5; for (const y of [0.25, 1.65]) put(box(w, 0.06, 0.05), 0x1d1f20, 0, y, 0); for (let i = 0; i <= w * 6; i++) put(box(0.022, 1.7, 0.022), 0x1d1f20, -w / 2 + i / 6, 0.95, 0); }
+    else if (q.k === "fountain") { const r = n || 2.4; put(new THREE.CylinderGeometry(r, r, 0.55, 24), 0xd8d1c1, 0, 0.27, 0); put(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.04, 24), 0x4f9fb4, 0, 0.56, 0); put(new THREE.CylinderGeometry(0.12, 0.3, 1.5, 10), 0xd8d1c1, 0, 1.1, 0); put(new THREE.CylinderGeometry(r * 0.42, 0.15, 0.3, 18), 0xd8d1c1, 0, 1.8, 0); for (let i = 0; i < 10; i++) { const t = (i / 10) * 6.283; put(new THREE.CylinderGeometry(0.02, 0.05, 1.2, 4), 0xdfeef2, Math.cos(t) * r * 0.45, 1.35, Math.sin(t) * r * 0.45); } }
+    else if (q.k === "tank") { put(box(1.1, 0.95, 0.9), col ?? 0x5f7f63, 0, 0.47, 0); put(box(1.2, 0.08, 1), 0x9a968b, 0, 0.02, 0); }
+  }
+  const m = new THREE.Mesh(s.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })); m.castShadow = m.receiveShadow = true; return m;
+}

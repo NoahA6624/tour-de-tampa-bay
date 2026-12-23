@@ -11,13 +11,16 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 from scipy.spatial import cKDTree
+import sections as detail
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CID = sys.argv[1]
 RAW, OUT = ROOT / "data/raw" / CID, ROOT / "public/courses" / CID
 load = lambda p: json.loads(p.read_text(encoding="utf8"))
 cfg, course, built = load(ROOT / f"tools/courses/{CID}.json"), load(OUT / "course.json"), load(RAW / "built.json")
-look, brands = cfg.get("look", {}), [(re.compile(b[0], re.I), b[1:]) for b in load(ROOT / "tools/brands.json")]
+look, stretches = cfg.get("look", {}), detail.load(ROOT, CID)
+detail.merge_look(look, stretches)
+brands = [(re.compile(b[0], re.I), b[1:]) for b in load(ROOT / "tools/brands.json")]
 LANDMARKS = [(re.compile(k), v) for k, v in load(ROOT / "tools/landmarks.json").items()]
 buildings, roads = built["buildings"], load(OUT / "roads.json")
 rng = np.random.default_rng(11)
@@ -255,6 +258,10 @@ for k, (b, p) in enumerate(zip(buildings, polys)):
                 y = b["y"] + (b["h"] - hs * .62 if b["h"] < 8 else 4.35)
                 signs.append(dict(t=q["n"], b=bg, f=fg, k=0, x=round(c[0], 1), y=round(y, 2), z=round(c[1], 1), a=round(math.atan2(nr[j, 0], nr[j, 1]), 3), w=round(w, 1), h=hs))
 
+placer = detail.Placer(stretches, buildings, polys, roads, C, hw, height)
+added_fences, felled = placer.run()
+signs += placer.signs
+
 # Signs on tall poles by the kerb, where the shop stands back behind its car park.
 POLE = {"fuel", "fast_food", "convenience", "supermarket", "motel", "hotel", "restaurant", "pharmacy", "bank", "car_wash", "bakery", "cafe", "laundry", "storage_rental", "car_repair", "tyres", "car_parts", "fishing", "veterinary", "alcohol"}
 stands = []
@@ -294,7 +301,7 @@ for c in built["canopies"]:
     canopies.append(dict(p=c["p"], y=round(float(height(*m)), 2), h=5.4 if near[0] < 60 else 4, c=accent.lstrip("#"), n=near[1] if near[0] < 60 else ""))
 
 # ---------------------------------------------------------------- planting
-OAK, COCO, FAN, ROYAL, DATE, PINE, MANGROVE, LEAFY, NORFOLK, SABAL, PALMETTO, DEAD, MOSSY, THICKET = range(14)
+OAK, COCO, FAN, ROYAL, DATE, PINE, MANGROVE, LEAFY, NORFOLK, SABAL, PALMETTO, DEAD, MOSSY, THICKET, QUEEN, CRAPE = range(16)
 raw = np.fromfile(RAW / "trees.bin", "<i2").reshape(-1, 4).astype(float) * [course["treeUnit"], course["treeUnit"], .1, 1]
 d, i = tree_c.query(raw[:, :2])
 km = i * step / 1000
@@ -374,6 +381,13 @@ for a, b, sides, what in look.get("fences", []):
                 run = run[-3:] if ok else []
 if fences:
     trees = trees[cKDTree(np.vstack([np.array(f["p"]).reshape(-1, 3)[:, :2] for f in fences])).query(trees[:, :2])[0] > 1.7]
+for x, z, r_ in felled:
+    trees = trees[np.hypot(trees[:, 0] - x, trees[:, 1] - z) > r_]
+if placer.trees:                                           # trees noted one by one replace whatever the photo suggested there
+    own = np.array(placer.trees, float)
+    trees = np.vstack([trees[cKDTree(own[:, :2]).query(trees[:, :2])[0] > 4], own])
+if added_fences:
+    fences += added_fences
 near = cKDTree(trees[:, :2])
 
 
@@ -413,10 +427,13 @@ for e in load(RAW / "osm.json")["elements"] + (load(RAW / "places.json")["elemen
     if away < hw + 5 or away > (120 if what == "pool" else 420):
         continue
     grounds.append(dict(t=what, p=np.round(p, 1).ravel().tolist(), y=round(float(np.max(height(p[:, 0], p[:, 1]))), 2)))
+grounds += placer.grounds
 if grounds:                                               # nothing grows on a court or in a pool
     lots = Image.new("L", (int(SX) + 1, int(SZ) + 1))
     dl = ImageDraw.Draw(lots)
     for q in grounds:
+        if q["t"] == "plain":
+            continue
         dl.polygon([(q["p"][n] + SX / 2, q["p"][n + 1] + SZ / 2) for n in range(0, len(q["p"]), 2)], fill=1)
     lots = ndimage.binary_dilation(np.array(lots), iterations=2)
     now = np.fromfile(OUT / "trees.bin", "<i2").reshape(-1, 4)
@@ -427,7 +444,7 @@ if grounds:                                               # nothing grows on a c
 buildings = [b for b in buildings if b["s"] != "drop"]
 compact = dict(separators=(",", ":"), ensure_ascii=False)
 (OUT / "buildings.json").write_text(json.dumps(buildings, **compact), encoding="utf8")
-scenery = dict(grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []), fences=fences, cattle=cattle, bales=bales)
+scenery = dict(grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []), fences=fences, cattle=cattle, bales=bales, props=placer.props)
 (OUT / "scenery.json").write_text(json.dumps(scenery, **compact), encoding="utf8")
 print(f"{CID}: {len(grounds)} courts, pools and greens, {len(towers)} towers, {len(signs)} signs ({sum(s['k'] == 1 for s in signs)} on poles, {sum(s['k'] == 2 for s in signs)} at parks), {len(canopies)} canopies, "
-      f"{sum(b['s'] == 'shop' for b in buildings)} shops, roofs {({k: sum(b.get('r') == k for b in buildings) for k in 'ghcf'})}, trees by kind {np.bincount(trees[:, 3].astype(int), minlength=14).tolist()}, {len(fences)} fence runs, {len(cattle)} cattle, {len(bales)} bales")
+      f"{sum(b['s'] == 'shop' for b in buildings)} shops, roofs {({k: sum(b.get('r') == k for b in buildings) for k in 'ghcf'})}, trees by kind {np.bincount(trees[:, 3].astype(int), minlength=16).tolist()}, {len(fences)} fence runs, {len(cattle)} cattle, {len(bales)} bales")

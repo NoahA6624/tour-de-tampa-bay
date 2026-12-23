@@ -11,7 +11,7 @@ describe.each(ids)("scenery of %s", (id) => {
   const d = json(`public/courses/${id}/course.json`) as CourseData, sc = json(`public/courses/${id}/scenery.json`) as Scenery, list = json(`public/courses/${id}/buildings.json`) as Building[], course = new Course(d);
   const gap = (x: number, z: number) => { let m = 1e9; for (let i = 0; i < d.x.length; i++) m = Math.min(m, Math.hypot(d.x[i] - x, d.z[i] - z)); return m; };
   it("keeps signs and courts off the road", () => {
-    for (const s of sc.signs) expect(gap(s.x, s.z), s.t).toBeGreaterThan(d.roadHalfWidth + (s.k ? 4 : 0.3));
+    for (const s of sc.signs) expect(gap(s.x, s.z), s.t).toBeGreaterThan(d.roadHalfWidth + ((s.k ?? 0) >= 4 ? 1.2 : s.k ? 4 : 0.3));
     for (const g of sc.grounds) for (let i = 0; i < g.p.length; i += 2) expect(gap(g.p[i], g.p[i + 1]), g.t).toBeGreaterThan(d.roadHalfWidth + 3);
     for (const c of sc.canopies) for (let i = 0; i < c.p.length; i += 2) expect(gap(c.p[i], c.p[i + 1])).toBeGreaterThan(d.roadHalfWidth + 2);
     for (const [km] of sc.billboards) expect(km * 1000).toBeLessThan(course.d.length);
@@ -19,6 +19,10 @@ describe.each(ids)("scenery of %s", (id) => {
   it("keeps fences, cattle and hay off the road", () => {
     for (const f of sc.fences ?? []) for (let i = 0; i < f.p.length; i += 3) expect(gap(f.p[i], f.p[i + 1]), f.k).toBeGreaterThan(d.roadHalfWidth + 3.3);
     for (const [x, z] of [...(sc.cattle ?? []), ...(sc.bales ?? [])]) expect(gap(x, z)).toBeGreaterThan(d.roadHalfWidth + 8);
+  });
+  it("keeps everything from the section files off the road", () => {
+    for (const p of sc.props ?? []) { expect(gap(p.x, p.z), p.k).toBeGreaterThan(d.roadHalfWidth + 2.9); expect(Number.isFinite(p.y), p.k).toBe(true); }
+    for (const b of list) if (b.e) { expect(Math.hypot(...b.e.d)).toBeCloseTo(1, 1); if (b.e.dl) { expect(b.e.dl).toBeLessThan(33); expect(b.e.dy?.length).toBe(5); } }
   });
   it("puts every mountain prize at the top of a climb", () => { for (const s of d.segments.filter((q) => q.type === "kom")) { const y = (m: number) => course.pose(m).y; expect(y(s.atKm * 1000) - y(s.atKm * 1000 - s.lengthM), s.name).toBeGreaterThan(d.rural ? 20 : 1); } });
   it("names and colors every sign", () => { for (const s of sc.signs) { expect(s.t.length).toBeGreaterThan(1); expect(s.b).toMatch(/^#[0-9a-f]{6}$/i); expect(s.f).toMatch(/^#[0-9a-f]{6}$/i); expect(s.b.toLowerCase()).not.toBe(s.f.toLowerCase()); } });
@@ -29,5 +33,5 @@ describe.each(ids)("scenery of %s", (id) => {
       const c = v.reduce((a, p) => a.add(p), new THREE.Vector2()).divideScalar(v.length); for (const q of parts) expect(Math.hypot(q.x - c.x, q.z - c.y)).toBeLessThan(140);
     }
   });
-  it("plants only kinds that exist", () => { const f = readFileSync(`public/courses/${id}/trees.bin`), t = new Int16Array(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); for (let i = 3; i < t.length; i += 4) expect(t[i] >= 0 && t[i] < 14).toBe(true); });
+  it("plants only kinds that exist", () => { const f = readFileSync(`public/courses/${id}/trees.bin`), t = new Int16Array(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); for (let i = 3; i < t.length; i += 4) expect(t[i] >= 0 && t[i] < 16).toBe(true); });
 });
