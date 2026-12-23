@@ -1,0 +1,25 @@
+{
+  "about": "Roads between the courses in a free ride. They are shortcuts, not the real distance. 'road' runs from a junction on the course (or on a street, with from: street) towards the other course, in metres from the middle of the map. A tunnel opens, and a bridge leaves the ground, 'mouth' metres along it.",
+  "roads": {
+    "prologue": [
+      { "to": "north-loop", "kind": "tunnel", "name": "Tunnel to the North Loop", "sign": "North Loop", "mouth": 78, "bend": 1, "road": [[590, -1165], [601, -1158], [607, -1140], [600, -1112], [588, -1088], [570, -1056], [545, -1014]] },
+      { "to": "pinellas-park", "kind": "tunnel", "name": "Tunnel to Pinellas Park", "sign": "Pinellas Park", "mouth": 70, "bend": -1, "road": [[263, -150], [285, -150], [312, -153], [340, -164], [366, -183], [388, -207]] }
+    ],
+    "north-loop": [
+      { "to": "prologue", "kind": "tunnel", "name": "Tunnel to the waterfront", "sign": "Downtown St. Pete", "mouth": 70, "bend": 1, "road": [[-330, -838], [-330, -880], [-334, -940], [-342, -1000]] },
+      { "to": "tampa-crit", "kind": "bridge", "name": "Gandy Bridge", "sign": "Tampa", "mouth": 1180, "rise": 170, "deck": 6, "width": 11, "humps": [[1650, 8, 260]], "road": [[-194, -5262], [100, -5344], [500, -5463], [850, -5566], [1000, -5598], [1200, -5622], [1500, -5650], [2100, -5706]] }
+    ],
+    "tampa-crit": [
+      { "to": "north-loop", "kind": "bridge", "name": "Gandy Bridge", "sign": "St. Petersburg", "mouth": 26, "rise": 150, "deck": 7, "width": 11, "humps": [[640, 4, 200]], "road": [[-40, 182], [-49, 212], [-66, 250], [-104, 292], [-160, 325], [-236, 345], [-476, 362], [-676, 372], [-760, 398], [-860, 470], [-960, 575], [-1040, 710], [-1105, 850], [-1185, 945], [-1290, 992], [-1420, 1010], [-1700, 1036]] },
+      { "to": "brooksville", "kind": "tunnel", "name": "Tunnel to San Antonio", "sign": "San Antonio", "mouth": 72, "bend": 1, "from": "street", "road": [[21, -330], [45, -330], [80, -331], [120, -335], [160, -340]] }
+    ],
+    "pinellas-park": [
+      { "to": "prologue", "kind": "tunnel", "name": "Tunnel to downtown St. Pete", "sign": "St. Petersburg", "mouth": 74, "bend": -1, "road": [[-361, 100], [-335, 102], [-280, 103], [-200, 103]] },
+      { "to": "brooksville", "kind": "tunnel", "name": "Tunnel to San Antonio", "sign": "San Antonio", "mouth": 74, "bend": 1, "road": [[389, 95], [420, 95], [480, 96], [550, 98]] }
+    ],
+    "brooksville": [
+      { "to": "pinellas-park", "kind": "tunnel", "name": "Tunnel to Pinellas Park", "sign": "Pinellas Park", "mouth": 74, "bend": 1, "road": [[-2481, -1000], [-2450, -1000], [-2400, -998], [-2320, -992]] },
+      { "to": "tampa-crit", "kind": "tunnel", "name": "Tunnel to Tampa", "sign": "Tampa", "mouth": 74, "bend": -1, "road": [[-1700, 3977], [-1700, 3950], [-1697, 3900], [-1692, 3820]] }
+    ]
+  }
+}
