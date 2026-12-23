@@ -7,6 +7,7 @@ import { simplify } from "./detail";
 import { at, Scatter, Shape, type Spot } from "./instances";
 import { MEDIAN, MOUTH } from "./road";
 import { fitLogo, logo } from "./logos";
+import type { Light } from "./signs";
 import { sponsorsFor } from "./sponsors";
 import { buildViaducts, type Viaduct } from "./viaduct";
 import type { Piece } from "./stream";
@@ -98,7 +99,7 @@ function person(detail: boolean): THREE.BufferGeometry {
   return s.build();
 }
 
-export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }) {
+export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }, lights: [number, number, Light][] = []) {
   const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, city = (d.city ?? "St. Petersburg").toUpperCase(), zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77);
   const STEEL = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), steel = STEEL, DARK = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
 
@@ -179,11 +180,22 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
 
   // ---- lamp posts with event flags
   const lamp = new Shape(); lamp.add(new THREE.CylinderGeometry(0.055, 0.1, 6.4, 8), 0x20262a, at(0, 3.2, 0)).add(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 8), 0x20262a, at(0, 0.25, 0)).add(new THREE.SphereGeometry(0.22, 10, 8), 0xf4efe0, at(0, 6.6, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 5.65, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 3.75, 0));
-  const poles: Spot[] = []; for (let s = 20; s < d.length; s += 34) for (const side of [-1, 1]) { const i = Math.floor(s / d.step) % n; if (gaps[side > 0 ? 1 : 0][i]) continue; const p = course.pose(s), u = side * (hw + 2.0); poles.push({ x: p.x - p.tz * u, y: p.y + 0.05, z: p.z + p.tx * u, rot: Math.atan2(-p.tz, p.tx) + Math.PI / 2 + (side > 0 ? 0 : Math.PI), sx: 1, sy: 1, seed: r(), frame: poles.length % 3 }); }
+  const kindAt = (s: number) => lights.find(([a, b]) => s >= a * 1000 && s < b * 1000)?.[2] ?? "globe", posts: Record<Light, Spot[]> = { globe: [], mast: [], wood: [], wild: [] }, GAP = { globe: 34, mast: 46, wood: 44, wild: 50 };
+  for (const side of [-1, 1]) for (let s = 20, k = kindAt(s); s < d.length; s += GAP[k], k = kindAt(s)) {
+    if (k === "wild" || (k === "wood" && side < 0)) continue; const i = Math.floor(s / d.step) % n; if (gaps[side > 0 ? 1 : 0][i]) continue;
+    const p = course.pose(s), u = side * (hw + (k === "wood" ? 4.5 : 2.0)), spot = { x: p.x - p.tz * u, y: p.y + 0.05, z: p.z + p.tx * u, rot: Math.atan2(-p.tz, p.tx) + Math.PI / 2 + (side > 0 ? 0 : Math.PI), sx: 1, sy: 1, seed: r(), frame: posts[k].length % 3 }; if (k === "wood") spot.y = Math.max(hts.at(spot.x, spot.z), p.y - 0.4); posts[k].push(spot);
+  }
+  const mast = new Shape(); mast.add(new THREE.CylinderGeometry(0.09, 0.16, 9.4, 8), 0x9ea4a6, at(0, 4.7, 0)).add(new THREE.CylinderGeometry(0.2, 0.22, 0.4, 8), 0x8b9193, at(0, 0.2, 0)).add(new THREE.BoxGeometry(2.6, 0.09, 0.09), 0x9ea4a6, at(1.3, 9.45, 0, 0, 0, 0.07)).add(new THREE.BoxGeometry(0.85, 0.13, 0.34), 0xc6c9c8, at(2.7, 9.52, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x9ea4a6, at(0.42, 5.65, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x9ea4a6, at(0.42, 3.75, 0));
+  const pine = new Shape(); pine.add(new THREE.CylinderGeometry(0.12, 0.19, 11.5, 8), 0x7b6a56, at(0, 5.75, 0)).add(new THREE.BoxGeometry(0.12, 0.14, 2.5), 0x7b6a56, at(0, 10.7, 0)).add(new THREE.CylinderGeometry(0.24, 0.24, 0.85, 9), 0xa7acad, at(0.34, 9.2, 0)).add(new THREE.BoxGeometry(2.1, 0.07, 0.07), 0x9ea4a6, at(1.05, 7.9, 0, 0, 0, 0.12)).add(new THREE.BoxGeometry(0.62, 0.13, 0.28), 0xc6c9c8, at(2.2, 8.02, 0)); for (const z of [-1.1, 0, 1.1]) pine.add(new THREE.CylinderGeometry(0.05, 0.06, 0.2, 6), 0xd9dcdb, at(0, 10.88, z));
+  // Three sagging wires from each wooden pole to the next.
+  for (let a = 0; a < posts.wood.length - 1; a += 6) { const run = posts.wood.slice(a, a + 7), c = run[Math.floor(run.length / 2)]; pieces.push({ x: c.x, z: c.z, r: 130, own: true, make: () => {
+    const v: number[] = []; for (let i = 0; i + 1 < run.length; i++) { const p = run[i], q = run[i + 1], L = Math.hypot(q.x - p.x, q.z - p.z); if (L > 105) continue; for (const o of [-1.1, 0, 1.1]) for (let k = 0; k < 8; k++) for (const t of [k / 8, (k + 1) / 8]) v.push(p.x + (q.x - p.x) * t + Math.sin(p.rot) * o, p.y + (q.y - p.y) * t + 10.95 - 4 * t * (1 - t) * L * 0.018, p.z + (q.z - p.z) * t + Math.cos(p.rot) * o); }
+    const w = new THREE.BufferGeometry(); w.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); return new THREE.LineSegments(w, new THREE.LineBasicMaterial({ color: 0x2b2e30, transparent: true, opacity: 0.75 })); } }); }
+  const poles = [...posts.globe, ...posts.mast];
   const flag = sign(3 * 160, 384, (c, w, h) => { [["#0a7f8c", "#ffffff"], ["#f4c430", INK], ["#ef6f51", "#ffffff"]].forEach(([b, f], i) => { c.save(); c.beginPath(); c.rect(i * 160, 0, 160, h); c.clip(); c.fillStyle = b; c.fillRect(i * 160, 0, 160, h); c.translate(i * 160 + 80, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = f; fit(c, "TOUR OF", HEAD, 330, 62); c.fillText("TOUR OF", 0, -36); fit(c, "TAMPA BAY", HEAD, 340, 66); c.fillText("TAMPA BAY", 0, 30); c.restore(); }); void w; });
   const flagMat = std({ map: flag, roughness: 0.8 });
   flagMat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aInst.y)/3.;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.z += sin(uTime*3.+position.y*2.5+aInst.x*20.)*.06*position.x;"); };
-  const lamps = [new Scatter(poles, lamp.build(), null, std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(poles, new Shape().add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0)).add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0, 0, Math.PI)).build(), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
+  const lampMat = std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), lamps = [new Scatter(posts.globe, lamp.build(), null, lampMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.mast, mast.build(), null, lampMat, 420, 420, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.wood, pine.build(), null, lampMat, 450, 450, { shadow: true, maxNear: 60, maxFar: 0 }), new Scatter(poles, new Shape().add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0)).add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0, 0, Math.PI)).build(), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
 
   // ---- elevated highways
   pieces.push(...buildViaducts(water.viaducts ?? [], hts));

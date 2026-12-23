@@ -42,7 +42,7 @@ export class Scatter {
     }
     [this.near, this.far].forEach((mesh, k) => {
       if (!mesh) return;
-      mesh.count = count[k]; if (!k && this.caster) this.caster.count = count[0];
+      mesh.count = count[k]; mesh.visible = count[k] > 0; if (!k && this.caster) { this.caster.count = count[0]; this.caster.visible = mesh.visible; } if (!mesh.visible) return;
       for (const a of [mesh.instanceMatrix, mesh.instanceColor!, mesh.geometry.getAttribute("aInst") as THREE.InstancedBufferAttribute]) { a.clearUpdateRanges(); a.addUpdateRange(0, count[k] * a.itemSize); a.needsUpdate = true; }
     });
   }

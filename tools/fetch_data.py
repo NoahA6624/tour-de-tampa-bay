@@ -108,6 +108,10 @@ def main():
              "way[amenity=parking];node[natural=tree];);out body geom;")
     job("osm.json", lambda: get("https://overpass-api.de/api/interpreter",
                                 urllib.parse.urlencode({"data": query}).encode(), 150))
+    # Shops, restaurants, parks and sights: their names go on signs along the course.
+    places = (f'[out:json][timeout:120][bbox:{y0},{x0},{y1},{x1}];(nwr[name][shop];nwr[name][amenity];nwr[name][tourism];'
+              'nwr[name][leisure];nwr[name][office];nwr[name][healthcare];nwr[name][historic];nwr[name][craft];);out tags center;')
+    job("places.json", lambda: get("https://overpass-api.de/api/interpreter", urllib.parse.urlencode({"data": places}).encode(), 150))
     dem = urllib.parse.urlencode(dict(bbox=f"{x0},{y0},{x1},{y1}", bboxSR=4326, imageSR=4326, size=f"1024,{round(1024 * (y1 - y0) / (x1 - x0))}",
                                       format="tiff", pixelType="F32", interpolation="RSP_BilinearInterpolation", f="image"))
     job("dem.tif", lambda: get(f"{DEM}?{dem}", timeout=60))

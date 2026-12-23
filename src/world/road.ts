@@ -33,6 +33,7 @@ export function mouths(course: Course, roads: SideRoad[]): [Uint8Array, Uint8Arr
 }
 
 const asphalt = /* glsl */ `
+  bool brick = vRoad.y > brickAt.x && vRoad.y < brickAt.y, trail = vRoad.y > trailAt.x && vRoad.y < trailAt.y;
   float far = length(vViewPosition), close = 1.-smoothstep(12.,55.,far);
   vec4 a1 = texture2D(noiseMap, vWorld.xz*1.7), a2 = texture2D(noiseMap, vWorld.xz*.19), a3 = texture2D(noiseMap, vWorld.xz*.021), a4 = texture2D(noiseMap, vWorld.xz*5.3);
   // Exposed stone: pale chips in darker binder, fading into an even grey further away.
@@ -40,7 +41,14 @@ const asphalt = /* glsl */ `
   float tone = .78 + .26*a3.r + .14*a2.b;
   diffuseColor.rgb *= tone * (.66 + .62*grain) * (1.+.22*chip*close);
   float seam = 0.;
-  if (len > 0.) {
+  if (brick) {                                          // red street brick laid across the road, worn and patched
+    vec2 b = vec2(vRoad.x/.215, vRoad.y/.105); b.x += .5*mod(floor(b.y),2.); vec2 bi = floor(b), bf = fract(b), e = fwidth(b)+.001; float r1_ = fract(sin(dot(bi,vec2(12.99,78.23)))*43758.5), near_ = 1.-smoothstep(10.,38.,far);
+    vec3 clay = mix(vec3(.25,.095,.06), vec3(.42,.19,.12), r1_)*(.8+.35*a2.r+.2*a3.b); float joint = max(1.-smoothstep(.03,.03+e.x+.02,min(bf.x,1.-bf.x)*1.), 1.-smoothstep(.06,.06+e.y+.02,min(bf.y,1.-bf.y)));
+    diffuseColor.rgb = mix(mix(vec3(.31,.135,.088)*(.8+.35*a2.r+.2*a3.b), clay, near_), vec3(.15,.12,.10), joint*near_*.75);
+  } else if (trail) {                                   // old pale surface: chips worn through, sand along the edges
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.47,.45,.41)*(.78+.2*a3.r+.22*a2.b)*(.82+.36*grain), .85);
+    float edge = smoothstep(hw-1.5+1.1*a2.g, hw, abs(vRoad.x)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.44,.38,.27)*(.8+.4*a1.r), edge*.85);
+  } else if (len > 0.) {
     float u = vRoad.x, s = vRoad.y, lane = abs(abs(u)-hw*.5);
     diffuseColor.rgb *= 1. - .10*exp(-pow((lane-.75)*2.6,2.))*(.6+.8*a2.r);                          // polished wheel tracks
     diffuseColor.rgb *= 1. - .13*exp(-pow(lane*2.2,2.))*smoothstep(.35,.7,a3.b);                      // oil down the lane centre
@@ -58,7 +66,7 @@ const asphalt = /* glsl */ `
 `;
 /** Painted lines are drawn in the shader, so they stay sharp up close and never flicker against the tarmac. */
 const lines = /* glsl */ `
-  float u = vRoad.x, au = abs(u), fw = fwidth(u)+.002, wear = smoothstep(.26,.50,a1.g*.35+a4.g*.25+a2.b*.55);
+  float u = vRoad.x, au = abs(u), fw = fwidth(u)+.002, wear = brick || trail ? 0. : smoothstep(.26,.50,a1.g*.35+a4.g*.25+a2.b*.55);
   #define STRIPE(c,w) (1.-smoothstep(w,w+fw,abs(c)))
   float yel = max(STRIPE(u-.13,.055), STRIPE(u+.13,.055))*vRoad.z, wht = STRIPE(au-(hw-.45),.06)*vRoad.z;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62,.40,.06), yel*wear*.9);
@@ -67,12 +75,12 @@ const lines = /* glsl */ `
   if (fs < 2.2) { vec2 sq = floor(vec2(u, vRoad.y < 50. ? vRoad.y : vRoad.y-len)/.55); diffuseColor.rgb = mix(vec3(.02), vec3(.82), mod(sq.x+sq.y,2.)); }
 `;
 
-export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: number; len: number } | null): THREE.MeshStandardMaterial {
+export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: number; len: number; brick: THREE.Vector2; trail: THREE.Vector2 } | null): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: marked ? -4 : -2, polygonOffsetUnits: marked ? -4 : -2 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.noiseMap = { value: noise }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
+    const none = new THREE.Vector2(1, 0); s.uniforms.noiseMap = { value: noise }; s.uniforms.brickAt = { value: marked?.brick ?? none }; s.uniforms.trailAt = { value: marked?.trail ?? none }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 road; varying vec3 vRoad, vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = road; vWorld = position;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len; float roadBump;").replace("#include <map_fragment>", asphalt + (marked ? lines : ""))
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len; uniform vec2 brickAt, trailAt; float roadBump;").replace("#include <map_fragment>", asphalt + (marked ? lines : ""))
       .replace("#include <normal_fragment_maps>", "{ vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition), r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1); normal=normalize(abs(det)*normal-sign(det)*(dFdx(roadBump)*r1+dFdy(roadBump)*r2)); }");
   };
   m.customProgramCacheKey = () => (marked ? "road-m" : "road");
@@ -87,10 +95,11 @@ function geometry(pos: number[], road: number[], idx: number[], color?: number[]
   return g;
 }
 
-export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture): Piece[] {
+export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture, surfaces: [number, number, "brick" | "trail"][] = []): Piece[] {
   const pieces: Piece[] = [], { d, n } = course, hw = d.roadHalfWidth;
   const CH = 100;                                         // stations per chunk (200 m)
-  const top = roadMaterial(noise, 0xa3a19c, { hw, len: d.length });
+  const part = (kind: string) => { const s = surfaces.find((q) => q[2] === kind); return s ? new THREE.Vector2(s[0] * 1000, s[1] * 1000) : new THREE.Vector2(1, 0); }, trail = part("trail");
+  const top = roadMaterial(noise, 0xa3a19c, { hw, len: d.length, brick: part("brick"), trail });
   const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   for (let c = 0; c < n; c += CH) { const mid = Math.min(n - 1, c + CH / 2); pieces.push({ x: d.x[mid], z: d.z[mid], r: (CH / 2) * d.step, make: () => {
     const g = new THREE.Group(), poses: Pose[] = []; for (let i = c; i <= Math.min(n, c + CH); i++) poses[i] = course.pose(i * d.step);
@@ -107,12 +116,15 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
     // Kerb, verge and pavement, broken wherever a street joins.
     [-1, 1].forEach((side, s) => {
       const prof: [number, number, number][] = [[0, 0, 0.55], [0.02, 0.13, 0.6], [0.26, 0.14, 0.6], [0.28, 0.09, 0.0], [2.2, 0.08, 0.0], [2.22, 0.1, 0.52], [3.9, 0.1, 0.52], [3.95, -0.1, 0.4]];
+      // A park road has no kerb or pavement, only sand and then dry grass.
+      const wild: [number, number, number][] = [[0, 0, -1], [0.5, 0.01, -1], [0.9, 0.03, -2], [2.6, 0.03, -2], [4.4, -0.12, -2], [4.4, -0.12, -2], [4.4, -0.12, -2], [4.4, -0.12, -2]];
       for (let i = c; i < e; i++) {
         if (gaps[s][i % n] || gaps[s][(i + 1) % n]) continue;
         const base = kp.length / 3;
-        for (const p of [poses[i], poses[i + 1]]) for (const [o, y, grey] of prof) {
+        const rough = i * d.step > trail.x && i * d.step < trail.y;
+        for (const p of [poses[i], poses[i + 1]]) for (const [o, y, grey] of rough ? wild : prof) {
           const u = side * (hw + o); kp.push(p.x - p.tz * u, p.y + y, p.z + p.tx * u); kr.push(u, 0, 0);
-          const t = 0.92 + 0.16 * ((i * 7919) % 13) / 13; if (grey) kc.push(grey * t, grey * 0.985 * t, grey * 0.94 * t); else kc.push(0.13 * t, 0.17 * t, 0.06 * t);
+          const t = 0.92 + 0.16 * ((i * 7919) % 13) / 13; if (grey === -1) kc.push(0.44 * t, 0.38 * t, 0.27 * t); else if (grey === -2) kc.push(0.33 * t, 0.30 * t, 0.15 * t); else if (grey) kc.push(grey * t, grey * 0.985 * t, grey * 0.94 * t); else kc.push(0.13 * t, 0.17 * t, 0.06 * t);
         }
         for (let q = 0; q < prof.length - 1; q++) { const a = base + q, b = a + prof.length; if (side > 0) ki.push(a, a + 1, b, b, a + 1, b + 1); else ki.push(a, b, a + 1, a + 1, b, b + 1); }
       }

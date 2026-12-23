@@ -1,10 +1,10 @@
 """Turn raw map data into the compact files the app loads.
 
-    python tools/build_course.py prologue      ->  public/courses/prologue/
+    python tools/build_course.py prologue      ->  public/courses/prologue/  (then runs dress_course.py)
 
 World frame: metres, x = east, z = south (three.js right-handed, y up), origin at the bbox centre.
 """
-import json, math, pathlib, sys
+import json, math, pathlib, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance
 from scipy import ndimage
@@ -265,10 +265,15 @@ for e in elements:                                          # nothing grows on p
         if len(e["geometry"]) > 3:
             draw.polygon(px(geom(e)), fill=1)
 
-buildings = []
+buildings, canopies = [], []
 for e in elements:
     t = e.get("tags", {})
-    if "building" not in t or t["building"] == "roof":     # canopies would become solid blocks
+    if t.get("building") == "roof" and e["type"] == "way":     # canopies would become solid blocks: they are drawn on columns
+        p = geom(e)
+        if len(p) > 3 and hw + 4 < tree_c.query(p)[0].min() < 260:
+            canopies.append(dict(p=np.round(p[:-1], 1).ravel().tolist(), n=t.get("name", ""), t=t.get("amenity", "")))
+        continue
+    if "building" not in t:
         continue
     rings = [geom(e)] if e["type"] == "way" else [geom(m) for m in e["members"] if m.get("role") == "outer"]
     for p in rings:
@@ -303,6 +308,12 @@ for e in elements:
         b_ = dict(h=round(h, 1), y=round(base, 2), s=style, p=np.round(p, 1).ravel().tolist())
         if t.get("name"):
             b_["n"] = t["name"]
+        # What it is and what its roof looks like, for dress_course.py.
+        b_["t"] = next((t[k_] for k_ in ("shop", "amenity", "tourism", "building") if t.get(k_, "yes") != "yes"), "")
+        if t.get("roof:shape"):
+            b_["rs"] = t["roof:shape"]
+        if lv:
+            b_["lv"] = lv
         buildings.append(b_)
 # Towers that stand on a lower building and are not drawn separately on the map: centre, half sizes, angle, height.
 for name, x, z, w_, d_, deg, h in cfg.get("towers", []):
@@ -310,7 +321,7 @@ for name, x, z, w_, d_, deg, h in cfg.get("towers", []):
     u, v, c_, s_ = np.cos(a) * w_, np.sin(a) * d_, math.cos(math.radians(deg)), math.sin(math.radians(deg))
     p = np.column_stack([x + u * c_ - v * s_, z + u * s_ + v * c_])
     buildings.append(dict(h=h, y=round(float(sample(ground, [x], [z])[0]), 2), s="tower", p=np.round(p, 1).ravel().tolist(), n=name))
-(OUT / "buildings.json").write_text(json.dumps(buildings, separators=(",", ":"), ensure_ascii=False), encoding="utf8")
+(RAW / "built.json").write_text(json.dumps(dict(buildings=buildings, canopies=canopies), separators=(",", ":"), ensure_ascii=False), encoding="utf8")
 
 # ---------------------------------------------------------------- side streets
 WIDTH = dict(motorway=11, trunk=11, primary=13, secondary=11, tertiary=10, residential=7.5, unclassified=8.5, service=4.5,
@@ -390,7 +401,7 @@ trees = np.vstack([trees, avenue])
 unit = .1 if max(SIZE_X, SIZE_Z) < 6500 else .25
 packed = np.round(trees * [1 / unit, 1 / unit, 10, 1])
 assert np.abs(packed).max() < 32767, "tree positions do not fit"
-packed.astype("<i2").tofile(OUT / "trees.bin")
+packed.astype("<i2").tofile(RAW / "trees.bin")
 course["treeUnit"] = unit
 
 # ---------------------------------------------------------------- waterfront: moored boats and piers
@@ -468,3 +479,5 @@ for rd in roads:
 ride_ = C + NRM * off[:, None]
 dr.line(px(ride_) + px(ride_[:1]), fill=(255, 0, 0), width=2)
 prev.save(RAW / "preview.png")
+# Shops, signs, roofs and planting are a separate step, so they can change without touching the road.
+subprocess.run([sys.executable, str(ROOT / "tools/dress_course.py"), cfg["id"]], check=True)

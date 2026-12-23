@@ -1,0 +1,28 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { Course, type CourseData } from "../src/sim/course";
+import type { Building } from "../src/world/buildings";
+import { rectangles } from "../src/world/roofs";
+import type { Scenery } from "../src/world/signs";
+
+const ids = readdirSync("public/courses").filter((d) => existsSync(`public/courses/${d}/course.json`)), json = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+describe.each(ids)("scenery of %s", (id) => {
+  const d = json(`public/courses/${id}/course.json`) as CourseData, sc = json(`public/courses/${id}/scenery.json`) as Scenery, list = json(`public/courses/${id}/buildings.json`) as Building[], course = new Course(d);
+  const gap = (x: number, z: number) => { let m = 1e9; for (let i = 0; i < d.x.length; i++) m = Math.min(m, Math.hypot(d.x[i] - x, d.z[i] - z)); return m; };
+  it("keeps signs and courts off the road", () => {
+    for (const s of sc.signs) expect(gap(s.x, s.z), s.t).toBeGreaterThan(d.roadHalfWidth + (s.k ? 4 : 0.3));
+    for (const g of sc.grounds) for (let i = 0; i < g.p.length; i += 2) expect(gap(g.p[i], g.p[i + 1]), g.t).toBeGreaterThan(d.roadHalfWidth + 3);
+    for (const c of sc.canopies) for (let i = 0; i < c.p.length; i += 2) expect(gap(c.p[i], c.p[i + 1])).toBeGreaterThan(d.roadHalfWidth + 2);
+    for (const [km] of sc.billboards) expect(km * 1000).toBeLessThan(course.d.length);
+  });
+  it("names and colors every sign", () => { for (const s of sc.signs) { expect(s.t.length).toBeGreaterThan(1); expect(s.b).toMatch(/^#[0-9a-f]{6}$/i); expect(s.f).toMatch(/^#[0-9a-f]{6}$/i); expect(s.b.toLowerCase()).not.toBe(s.f.toLowerCase()); } });
+  it("covers each pitched house with its roof", () => {
+    for (const b of list.filter((q) => q.r === "g" || q.r === "h").slice(0, 1500)) {
+      const v: THREE.Vector2[] = []; for (let i = 0; i < b.p.length; i += 2) v.push(new THREE.Vector2(b.p[i], b.p[i + 1])); const parts = rectangles(v);
+      expect(parts.length).toBeGreaterThan(0); for (const q of parts) { expect(Number.isFinite(q.x + q.z + q.l + q.w)).toBe(true); expect(q.w).toBeGreaterThan(0); }
+      const c = v.reduce((a, p) => a.add(p), new THREE.Vector2()).divideScalar(v.length); for (const q of parts) expect(Math.hypot(q.x - c.x, q.z - c.y)).toBeLessThan(140);
+    }
+  });
+  it("plants only kinds that exist", () => { const f = readFileSync(`public/courses/${id}/trees.bin`), t = new Int16Array(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); for (let i = 3; i < t.length; i += 4) expect(t[i] >= 0 && t[i] < 12).toBe(true); });
+});

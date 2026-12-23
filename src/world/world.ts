@@ -16,6 +16,8 @@ import { noiseTexture } from "./noise";
 import { buildRoads, mouths } from "./road";
 import { buildSky, HAZE, SUN } from "./sky";
 import { NEAR, Stream } from "./stream";
+import { buildLandmarks } from "./landmarks";
+import { buildScenery, type Scenery } from "./signs";
 import { buildTrees } from "./trees";
 
 export type Quality = "low" | "medium" | "high";
@@ -26,21 +28,21 @@ const Q = {
 };
 export const CAMERAS = ["Chase", "Close", "Side", "Front", "Helicopter", "First person"] as const;
 
-export interface CourseFiles { course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; base: string; overview: THREE.Texture; veg: THREE.Texture }
+export interface CourseFiles { scenery: Scenery; course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; base: string; overview: THREE.Texture; veg: THREE.Texture }
 
 export async function loadCourse(id: string, progress: (done: number, total: number) => void): Promise<CourseFiles> {
-  const base = `courses/${id}/`; let done = 0, total = 8;
+  const base = `courses/${id}/`; let done = 0, total = 9;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
   const riders = track(loadRiders());
   const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
-  const [buildings, roads, water, terrain, trees, veg, overview] = await Promise.all([
-    track(get("buildings.json").then((r) => r.json())), track(get("roads.json").then((r) => r.json())), track(get("water.json").then((r) => r.json())),
+  const [scenery, buildings, roads, water, terrain, trees, veg, overview] = await Promise.all([
+    track(get("scenery.json").then((r) => r.json() as Promise<Scenery>)), track(get("buildings.json").then((r) => r.json())), track(get("roads.json").then((r) => r.json())), track(get("water.json").then((r) => r.json())),
     track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
   ]);
   await riders;
-  return { course, buildings, roads, water, terrain, trees, veg, overview, base };
+  return { course, scenery, buildings, roads, water, terrain, trees, veg, overview, base };
 }
 
 export class World {
@@ -58,11 +60,11 @@ export class World {
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
     const sky = buildSky(r), s = this.scene; s.add(sky.background); s.environment = sky.environment; s.environmentIntensity = 0.62; s.fog = new THREE.FogExp2(HAZE, 0.00022);
     const { course } = files, hts = new Heights(files.terrain, course), noise = (this.noise = noiseTexture()), gaps = mouths(course, files.roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
-    const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water);
+    const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights);
     const houses = buildBuildings(files.buildings, course, noise);
     this.aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t));
     const land = buildTerrain(course, hts, this.aerial, files.overview, files.veg, noise);
-    this.stream = new Stream([...land.pieces, ...buildRoads(course, files.roads, gaps, noise), ...houses.pieces, ...fur.pieces]);
+    this.stream = new Stream([...land.pieces, ...buildRoads(course, files.roads, gaps, noise, files.scenery.surfaces), ...houses.pieces, ...fur.pieces, ...buildScenery(files.scenery, course, hts), ...buildLandmarks(files.scenery.landmarks, files.buildings, course, hts)]);
     s.add(land.far, water.mesh, houses.skyline, this.stream.group, trees.group, fur.group);
     if (quality !== "low") { const g = new Grass(course, hts, gaps, files.veg); s.add(g.mesh); this.grass = g; }
     // Layer 1 is what the water mirrors.

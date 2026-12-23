@@ -1,0 +1,15 @@
+{
+  "Vinoy Resort": { "s": "mid", "h": 23, "r": "h", "c": "f3c9b6", "k": "93503d", "a": "f3e6d2" },
+  "Vinoy Golf Club": { "s": "mid", "h": 8.5, "r": "h", "c": "f0e2c4", "k": "93503d" },
+  "Museum of Fine Arts": { "s": "blank", "h": 9.5, "r": "f", "c": "f3ecdb", "k": "d9d6cc" },
+  "Museum of History": { "s": "mid", "h": 7.5, "r": "f", "c": "e7ded0", "k": "d2cfc6" },
+  "Salvador Dal": { "s": "blank", "h": 17.7, "r": "f", "c": "c2beb5", "k": "b9b6ae" },
+  "Mahaffey": { "s": "blank", "h": 20.6, "r": "f", "c": "e9e4d9", "k": "cfccc4" },
+  "Doc Ford": { "s": "mid", "h": 7.6, "r": "h", "c": "f0ede4", "k": "8fa2a8" },
+  "Discovery Center": { "s": "mid", "h": 6, "r": "f", "c": "eceae3", "k": "dcdad2" },
+  "Spa Beach Bistro": { "s": "mid", "h": 5, "r": "f", "c": "f2efe8", "k": "dcdad2" },
+  "Weedon Island Preserve Cultural": { "s": "mid", "h": 8, "r": "h", "c": "b79f7c", "k": "77808a" },
+  "Brightwaters Towers": { "s": "tower", "c": "f2ede2" },
+  "Great Explorations": { "s": "mid", "h": 8, "r": "f", "c": "e6b84c" },
+  "Tampa Bay History Center": { "s": "glass", "c": "d8d2c4" }
+}

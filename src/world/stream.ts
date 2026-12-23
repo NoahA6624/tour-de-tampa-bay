@@ -39,7 +39,7 @@ export class Stream {
   private drop(p: Piece, o: THREE.Object3D | null) {
     this.live.delete(p); p.shown?.(false); if (!o) return; this.group.remove(o);
     o.traverse((q) => {
-      const m = q as THREE.Mesh; if (!m.isMesh) return; m.geometry.dispose(); if (!p.own) return;
+      const m = q as THREE.Mesh; if (!m.geometry) return; m.geometry.dispose(); if (!p.own) return;
       for (const t of [m.material].flat() as THREE.MeshStandardMaterial[]) { t.map?.dispose(); t.dispose(); }
     });
   }
