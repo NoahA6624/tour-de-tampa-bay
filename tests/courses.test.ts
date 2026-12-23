@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { barrierSpots, planZones } from "../src/world/furniture";
+import { mouths } from "../src/world/road";
 import { Course } from "../src/sim/course";
 import { makeRider, Ride } from "../src/sim/ride";
 import { Heights } from "../src/world/ground";
@@ -26,6 +28,11 @@ describe.each(ids)("course %s", { timeout: 30000 }, (id) => {
     for (const [x, z, len] of w.boats) { if (gap(x, z) < len / 2 + hw + 3) bad.push("boat"); if (hts.at(x, z) > 0) bad.push("boat on land"); }
     for (const p of w.piers) for (let i = 0; i < p.length; i += 2) if (gap(p[i], p[i + 1]) < hw + 2) bad.push("pier");
     expect(bad).toEqual([]);
+  });
+  it("never puts up more than one row of barriers on each side", () => {
+    const spots = barrierSpots(course, planZones(course, mouths(course, json("roads.json")), false)), grid = new Map<string, typeof spots>(), key = (x: number, z: number) => `${Math.floor(x / 5)},${Math.floor(z / 5)}`; for (const q of spots) (grid.get(key(q.x, q.z)) ?? grid.set(key(q.x, q.z), []).get(key(q.x, q.z))!).push(q);
+    let doubled = 0; for (const q of spots) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of grid.get(key(q.x + a * 5, q.z + b * 5)) ?? []) { if (o === q || Math.abs(Math.cos(o.rot - q.rot)) < 0.95) continue; const dx = o.x - q.x, dz = o.z - q.z, across = Math.abs(dx * Math.sin(q.rot) + dz * Math.cos(q.rot)), along = Math.abs(dx * Math.cos(q.rot) - dz * Math.sin(q.rot)); if (along < 1.2 && across < 4) doubled++; }
+    console.log(id, "barriers", spots.length, "shared", spots.filter((q) => q.shared).length, "doubled", doubled); expect(spots.length).toBeGreaterThan(300); expect(doubled).toBe(0);
   });
   it("keeps the ground below the road and within sane heights", () => {
     let over = 0; for (let i = 0; i < course.n; i++) if (hts.at(d.x[i], d.z[i]) > d.y[i] + 0.02) over++;

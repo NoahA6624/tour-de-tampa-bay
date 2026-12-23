@@ -152,7 +152,9 @@ export class Race {
   private hold(u: Unit, v: number) { const r = u.r, p = r.pose, e = this.ride.env, along = e.windX * p.tx + e.windZ * p.tz, across = -e.windX * p.tz + e.windZ * p.tx; return powerFor(Math.max(3, v), r.grade, r.cda, r.massKg + r.bike.massKg, e.rho, r.draft, along, across); }
   private control(u: Unit, dt: number) {
     const r = u.r, e = u.energy, t = this.time, cp = e.cp, slope = clamp(1 + r.grade * 5, 0.35, 1.25); let want: number, quick = 2.5; r.cap = Infinity;
-    if (e.left < 0.04) u.cracked = true; else if (e.left > 0.4) u.cracked = false;
+    // Empty riders lose their place at the front, but in the shelter of the bunch they come round in a minute or two.
+    if (e.left < 0.03) u.cracked = true; else if (e.left > 0.2) u.cracked = false;
+    const limp = cp * (0.98 + 6 * e.left);                  // a short surge to stay on a wheel is still there, a long one is not
     const wheel = (o: RiderState, space: number, stiff: number) => { const gap = o.s - r.s - space; if (gap < -0.9) r.cap = Math.max(2, o.v + clamp((gap + 0.9) * 0.5, -1.5, 0) + 0.25); const v = u.mode === "bunch" && u.lead && Math.abs(gap) < 4 ? o.v * 0.6 + u.lead.v * 0.4 : o.v; return this.hold(u, v) + (clamp(gap, -4, 10) * 0.05 * stiff + (v - r.v) * 0.55) * (r.massKg + r.bike.massKg) * Math.max(4, r.v); };
     const line = r.pose.line * 0.8;
     if (u.mode === "done") { want = cp * 0.35; r.lateralGoal = line + u.col; }
@@ -170,10 +172,10 @@ export class Race {
     } else {
       want = wheel(u.ahead, u.gap, 1); const p = r.pose, w = this.ride.env, across = -w.windX * p.tz + w.windZ * p.tx, shift = clamp((u.gap * across) / Math.max(4, r.v), -0.5, 0.5); r.lateralGoal = u.col ? line + u.col + shift : u.ahead.lateral + shift + (u.ahead.s < r.s ? 1.1 : 0);
       // Nobody burns a match to close every small gap, unless the race is being decided.
-      const cap = u.cracked ? cp * 0.94 : cp * (this.total - r.s < 6000 ? 2.4 : this.minutes && e.left > 0.2 ? 3 :   /* short, hard and sheltered: how you leave every corner */ e.left > 0.35 && u.ahead.s - r.s > 5 && u.ahead.s - r.s < 40 ? 2.1 : 1.7); want = Math.min(want, cap);
+      const cap = u.cracked ? limp : cp * (this.total - r.s < 6000 ? 2.4 : this.minutes && e.left > 0.2 ? 3 :   /* short, hard and sheltered: how you leave every corner */ e.left > 0.35 && u.ahead.s - r.s > 5 && u.ahead.s - r.s < 40 ? 2.1 : 1.7); want = Math.min(want, cap);
     }
     if (r.braking) want = 0;                                // nobody pedals through a corner
-    r.power += (clamp(want, 0, u.cracked ? cp : e.max) - r.power) * Math.min(1, dt * quick); r.cadence = r.power < 5 ? 0 : (u.mode === "sprint" ? 112 : 88 + (r.id % 7)) - clamp(r.grade * 200, 0, 14);
+    r.power += (clamp(want, 0, u.cracked ? limp : e.max) - r.power) * Math.min(1, dt * quick); r.cadence = r.power < 5 ? 0 : (u.mode === "sprint" ? 112 : 88 + (r.id % 7)) - clamp(r.grade * 200, 0, 14);
   }
   /** End of an attack or a chase after one: carry on together if it worked, drop back in if not. */
   private settle(u: Unit) { u.mode = "bunch"; u.target = null; u.turn = 0; const g = this.group(u); if (g && g.label.startsWith("E")) { u.worker = true; u.away = true; u.effort = 1; } else { u.worker = false; u.drift = -4; } }
@@ -312,7 +314,7 @@ export class Race {
   standings(): Standing[] {
     const done = this.units.filter((u) => u.finish !== null).sort((a, b) => b.covered - a.covered || a.finish! - b.finish!); let time = 0, prev = -9;
     // A rider who was lapped or taken off gets a time in proportion to how far they went.
-    return done.map((unit, i) => { if (unit.down) time = (done[0].finish! * this.total) / Math.max(unit.covered, 1); else if (unit.finish! - prev >= 1) time = unit.finish!; prev = unit.finish!; const got = (type: string, pts: number[], secs: (s: Segment) => number[] | undefined) => this.lines.reduce((a, l) => { const k = l.segment?.type === type ? l.taken.indexOf(unit) : -1; return k < 0 ? a : [a[0] + (pts[k] ?? 0), a[1] + (secs(l.segment!)?.[k] ?? 0)]; }, [0, 0]); const s = got("sprint", SPRINT_POINTS, (q) => q.bonusSeconds), c = got("kom", CLIMB_POINTS, () => undefined); return { place: i + 1, unit, team: this.team(unit).name, time, down: unit.down, bonus: s[1] + (FINISH_BONUS[i] ?? 0), points: s[0] + (FINISH_POINTS[i] ?? 0), climb: c[0] }; });
+    return done.map((unit, i) => { if (unit.down) time = Math.max(time, (done[0].finish! * this.total) / Math.max(unit.covered, 1)); else if (unit.finish! - prev >= 1) time = unit.finish!; prev = unit.finish!; const got = (type: string, pts: number[], secs: (s: Segment) => number[] | undefined) => this.lines.reduce((a, l) => { const k = l.segment?.type === type ? l.taken.indexOf(unit) : -1; return k < 0 ? a : [a[0] + (pts[k] ?? 0), a[1] + (secs(l.segment!)?.[k] ?? 0)]; }, [0, 0]); const s = got("sprint", SPRINT_POINTS, (q) => q.bonusSeconds), c = got("kom", CLIMB_POINTS, () => undefined); return { place: i + 1, unit, team: this.team(unit).name, time, down: unit.down, bonus: s[1] + (FINISH_BONUS[i] ?? 0), points: s[0] + (FINISH_POINTS[i] ?? 0), climb: c[0] }; });
   }
   /** Run on without graphics until the last riders are home. */
   playOut(limit = 1500) { const dt = 0.1; for (let t = 0; t < limit && this.units.some((u) => u.finish === null); t += dt) { if (this.me.finish !== null) this.me.r.power = 60; this.ride.step(dt); } }

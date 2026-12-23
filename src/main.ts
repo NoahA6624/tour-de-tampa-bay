@@ -1,5 +1,5 @@
 import { DeviceHub } from "./devices/hub";
-import { buildField, type Team } from "./sim/field";
+import { buildField, dress } from "./sim/field";
 import { CRIT_MINUTES, TACTICS } from "./sim/levels";
 import { airDensity } from "./sim/physics";
 import { aeroMultiplier, normal, rng } from "./sim/profiles";
@@ -18,7 +18,7 @@ import { showSetup } from "./ui/setup";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
 const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.2 mi)" }, { id: "tampa-crit", name: "Stage 2: Downtown Tampa Crit (0.9 mi laps)", crit: true }];
-const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], GROUP_KITS = ["team", "ybor", "gulf", "skyway", "pelican"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
+const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], GROUP_KITS = ["gibbs", "lakewood", "bocaciega", "northeast", "blake"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
 const ui = document.getElementById("ui")!, canvas = document.getElementById("view") as HTMLCanvasElement, hub = new DeviceHub();
 
 /** Sprint and climb points belong in free rides and road stages, never in a prologue that is being raced. */
@@ -33,8 +33,6 @@ function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>) {
   }
   return ride;
 }
-/** The player's team wears the jersey chosen on the setup page, so swap colours if it belongs to another team. */
-function dress(teams: Team[], kit: string) { const t = teams.find((q) => q.kit === kit); if (t && t !== teams[0]) { const { name, kit: k } = teams[0]; Object.assign(teams[0], { name: t.name, kit: t.kit }); Object.assign(t, { name, kit: k }); } }
 
 async function main() {
   const s = await loadSettings(), auto = new URLSearchParams(location.search), testing = auto.has("auto");
@@ -52,7 +50,7 @@ async function main() {
   const { course } = files, ride = makeRide(s, files), p = ride.player, rec = new Recorder(!testing), seed = Number(auto.get("seed")) || (Date.now() % 1e6) + 1;
   let race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
-    const teams = buildField(p, s.role, s.ability, course, seed); dress(teams, s.kit); if (s.win !== "auto") teams[0].plan = s.win;
+    const teams = buildField(p, s.role, s.ability, course, seed); dress(teams, s.kit, seed); if (s.win !== "auto") teams[0].plan = s.win;
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
     else { if (!testing) { load.remove(); await showBriefing(ui, teams[0], p, s.role); } race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), crit ? s.minutes || CRIT_MINUTES[s.ability] : 0); race.radio.imperial = s.imperial; }
   }

@@ -5,3 +5,6 @@ data/raw/
 .env
 *.fit
 __pycache__/
+
+# School and company logos stay on this computer
+public/logos/

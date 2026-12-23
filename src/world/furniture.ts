@@ -6,6 +6,7 @@ import { spectator } from "./human";
 import { simplify } from "./detail";
 import { at, Scatter, Shape, type Spot } from "./instances";
 import { MEDIAN, MOUTH } from "./road";
+import { fitLogo, logo } from "./logos";
 import { sponsorsFor } from "./sponsors";
 import { buildViaducts, type Viaduct } from "./viaduct";
 import type { Piece } from "./stream";
@@ -21,7 +22,9 @@ function boards(where?: string): THREE.CanvasTexture {
   const c = document.createElement("canvas"), W = 1024, H = 352; c.width = W; c.height = H * ROWS;
   const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle";
   sponsorsFor(where).forEach((s, i) => { g.fillStyle = s.bg; g.fillRect(0, i * H, W, H); g.fillStyle = s.fg; fit(g, s.name, s.font ?? "900 Arial, sans-serif", W * 0.88, 170); g.fillText(s.name, W / 2, (i + 0.5) * H); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  sponsorsFor(where).forEach((s, i) => void logo(s.name).then((p) => { if (!p) return; g.fillStyle = s.logoBg ?? s.bg; g.fillRect(0, i * H, W, H); fitLogo(g, p, W / 2, (i + 0.5) * H, W * 0.86, H * 0.8); t.needsUpdate = true; }));
+  return t;
 }
 function sign(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
   const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle"; draw(g, w, h);
@@ -32,6 +35,31 @@ function wave(g: CanvasRenderingContext2D, w: number, h: number, y: number, col:
   g.fillStyle = col; g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 8) g.lineTo(x, y + Math.sin((x / h) * 2.2) * h * 0.06); g.lineTo(w, h); g.fill();
 }
 
+/**
+ * Where every barrier stands: along both edges wherever the zones ask for one. Where the course runs beside itself, the
+ * two directions share a single row, marked `shared` so it can carry boards on both faces.
+ */
+export function barrierSpots(course: Course, zones: Zones): (Spot & { shared?: boolean })[] {
+  const { d, n } = course, LEN = 2.5, spots: (Spot & { shared?: boolean })[] = [], placed = new Map<string, { q: number; spot: Spot & { shared?: boolean } }[]>(), CELL = 5;
+  for (const k of [0, 1] as const) {
+    const side = k ? 1 : -1; let run = 0;
+    // Walk along the edge itself, so each barrier starts exactly where the last one ended, in corners too.
+    const edge = (q: number) => { const p = course.pose(q), o = side * (d.roadHalfWidth - 0.12); return [p.x - p.tz * o, p.y, p.z + p.tx * o]; };
+    let from = edge(0);
+    for (let q = 0.2; q < d.length; q += 0.2) {
+      const to = edge(q), dx = to[0] - from[0], dz = to[2] - from[2]; if (dx * dx + dz * dz < LEN * LEN) continue;
+      const x = (from[0] + to[0]) / 2, y = (from[1] + to[1]) / 2, z = (from[2] + to[2]) / 2, rot = Math.atan2(-dz, dx) + (k ? Math.PI : 0); from = to;
+      if (!zones.barrier[k][Math.floor((q - LEN / 2) / d.step + n) % n]) continue;
+      const a = Math.floor(x / CELL), b = Math.floor(z / CELL); let twin = false;
+      for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (const o of placed.get(`${u},${v}`) ?? []) {
+        const along = Math.abs(o.q - q); if (Math.min(along, d.length - along) > 40 && Math.hypot(o.spot.x - x, o.spot.z - z) < 4.5 && Math.abs(Math.cos(o.spot.rot - rot)) > 0.85) { twin = true; o.spot.shared = true; }
+      }
+      if (twin) continue;
+      const spot = { x, y, z, rot, sx: 1, sy: 1, seed: 0, frame: Math.floor(run++ / 4) % ROWS }, key = `${a},${b}`; spots.push(spot); (placed.get(key) ?? placed.set(key, []).get(key)!).push({ q, spot });
+    }
+  }
+  return spots;
+}
 export interface Zones { barrier: [Uint8Array, Uint8Array]; crowd: [Float32Array, Float32Array] }
 
 /** Where fences and people go: finish, sprint, climb and corners are packed, side streets are closed off, the rest is relaxed. */
@@ -75,17 +103,10 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   const STEEL = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), steel = STEEL, DARK = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
 
   // ---- barriers with sponsor boards
-  const spots: Spot[] = [], fans: Spot[] = [], LEN = 2.5;
+  const spots = barrierSpots(course, zones), signs: Spot[] = [...spots, ...spots.filter((s) => s.shared).map((s) => ({ ...s, rot: s.rot + Math.PI }))], fans: Spot[] = [], LEN = 2.5;
   const shirts = [0xd94f3d, 0xf2c230, 0x1b7fa6, 0xf2f2f2, 0x2a2f45, 0x0a9396, 0xe98a2b, 0x7fb069, 0xe56b8a, 0x5a5f69, 0xffffff];
   for (const k of [0, 1] as const) {
-    const side = k ? 1 : -1; let run = 0;
-    // Walk along the edge itself, so each barrier starts exactly where the last one ended, in corners too.
-    const edge = (q: number) => { const p = course.pose(q), o = side * (hw - 0.12); return [p.x - p.tz * o, p.y, p.z + p.tx * o]; };
-    let from = edge(0);
-    for (let q = 0.2; q < d.length; q += 0.2) {
-      const to = edge(q), dx = to[0] - from[0], dz = to[2] - from[2]; if (dx * dx + dz * dz < LEN * LEN) continue;
-      if (zones.barrier[k][Math.floor((q - LEN / 2) / d.step + n) % n]) spots.push({ x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2, z: (from[2] + to[2]) / 2, rot: Math.atan2(-dz, dx) + (k ? Math.PI : 0), sx: 1, sy: 1, seed: 0, frame: Math.floor(run++ / 4) % ROWS }); from = to;
-    }
+    const side = k ? 1 : -1;
     for (let s = 0; s < d.length; s += LEN) {
       const i = Math.floor(s / d.step) % n;
       const want = zones.crowd[k][i] * LEN; let count = Math.floor(want) + (r() < want % 1 ? 1 : 0);
@@ -102,7 +123,7 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   const board = new THREE.PlaneGeometry(2.38, 0.82).translate(0, 0.6, 0.026);
   const boardMat = std({ map: boards(d.city), roughness: 0.55, side: THREE.DoubleSide });
   boardMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst;").replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.y = (vMapUv.y + float(${ROWS - 1}) - aInst.y) / float(${ROWS});`); };
-  const fences = [new Scatter(spots, frame.build(), farFrame, steel, 45, 260, { shadow: true, maxNear: 160, maxFar: 420 }), new Scatter(spots, board, null, boardMat, 420, 420, { maxNear: 900, maxFar: 0 })];
+  const fences = [new Scatter(spots, frame.build(), farFrame, steel, 45, 260, { shadow: true, maxNear: 160, maxFar: 420 }), new Scatter(signs, board, null, boardMat, 420, 420, { maxNear: 900, maxFar: 0 })];
 
   // ---- spectators
   const fanMat = std({ vertexColors: true, roughness: 0.85 });

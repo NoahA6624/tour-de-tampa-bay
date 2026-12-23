@@ -1,5 +1,5 @@
 /** Tampa Bay names on the boards. Plain text only: no logos are copied, and nobody has endorsed this project. */
-export interface Sponsor { name: string; bg: string; fg: string; font?: string; /** Only shown in this city. */ city?: string }
+export interface Sponsor { name: string; bg: string; fg: string; font?: string; /** Board color behind the real logo, when it needs a different one. */ logoBg?: string; /** Only shown in this city. */ city?: string }
 const ALL: Sponsor[] = [
   { name: "Cigar City Brewing", bg: "#0e4a43", fg: "#f3d9a0", font: "800 Georgia" },
   { name: "Kahwa Coffee", bg: "#2a1a14", fg: "#ffffff", font: "700 Georgia" },
@@ -14,7 +14,8 @@ const ALL: Sponsor[] = [
   { name: "Bern's Steak House", bg: "#5a1220", fg: "#f2dfb6", font: "italic 700 Georgia", city: "Tampa" },
   { name: "TOUR OF TAMPA BAY", bg: "#0a7f8c", fg: "#ffffff" },
   { name: "St. Pete Bicycle & Fitness", bg: "#16324f", fg: "#ffd23f", city: "St. Petersburg" },
+  { name: "The Bikery", bg: "#1a1a1a", fg: "#ffffff" },
   { name: "Flying Fish Bikes", bg: "#f2b705", fg: "#12253a", city: "Tampa" },
 ];
-/** Ten boards for the city a course is in. */
+/** The boards for the city a course is in. */
 export const sponsorsFor = (city = "St. Petersburg") => ALL.filter((s) => !s.city || s.city === city);
