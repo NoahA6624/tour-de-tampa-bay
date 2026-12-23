@@ -28,7 +28,7 @@ export class Stopwatch {
 /** Rides the course for one opponent: steady at threshold, plus the reserve spread over the whole distance. */
 export function soloTimes(course: Course, env: Env, r: RiderState, cp: number, wPrime: number, checks: Check[]): number[] {
   const ride = new Ride(course, env, r, { cornerBraking: true, segments: false }), watch = new Stopwatch(checks), guess = checks.at(-1)!.at / 11.5, power = cp + (0.9 * wPrime) / guess;
-  while (watch.times.length < checks.length && ride.time < 4 * 3600) { r.power = power * Math.max(0.6, 1 + r.grade * 6); ride.step(0.2); watch.tick(r, ride.time); }
+  while (watch.times.length < checks.length && ride.time < 24 * 3600) { r.power = power * Math.max(0.6, 1 + r.grade * 6); ride.step(0.2); watch.tick(r, ride.time); }
   return watch.times;
 }
 

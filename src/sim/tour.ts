@@ -92,9 +92,18 @@ export function jerseys(t: Tour): Map<number, "leader" | "points" | "kom"> {
 export function overallNow(t: Tour): Overall | null { const all = overall(t); return all.length ? { leader: all[0].id, gaps: new Map(all.map((q) => [q.id, q.gap])), left: t.stages.length - t.results.length - 1 } : null; }
 
 const KEY = "totb-stage-races";
-const sound = (t: Tour) => t?.v === 1 && Array.isArray(t.stages) && t.stages.length > 0 && Array.isArray(t.teams) && Array.isArray(t.results) && Array.isArray(t.tired);
-export function loadTours(): Tour[] { try { const all = JSON.parse(localStorage.getItem(KEY) ?? "[]"); return Array.isArray(all) ? all.filter(sound) : []; } catch { return []; } }
-const write = (all: Tour[]) => { try { localStorage.setItem(KEY, JSON.stringify(all)); return true; } catch { return false; } };
-/** Saves one race, newest first. False when the browser has no room, or another tab has already saved a later stage. */
-export function saveTour(t: Tour): boolean { const all = loadTours(), old = all.find((q) => q.id === t.id); if (old && old.results.length > t.results.length) return false; return write([t, ...all.filter((q) => q.id !== t.id)]); }
-export const deleteTour = (id: string) => write(loadTours().filter((q) => q.id !== id));
+const sound = (t: Tour) => t?.v === 1 && Array.isArray(t.stages) && t.stages.length > 0 && Array.isArray(t.teams) && t.teams.every((q) => Array.isArray(q?.riders)) && Array.isArray(t.results) && t.results.length <= t.stages.length && t.results.every((q) => Array.isArray(q?.rows) && q.rows.length > 0) && Array.isArray(t.tired);
+function read(): { good: Tour[]; damaged: string | null } {
+  const raw = localStorage.getItem(KEY); if (!raw) return { good: [], damaged: null };
+  try { const all = JSON.parse(raw), good = Array.isArray(all) ? all.filter(sound) : []; return { good, damaged: Array.isArray(all) && good.length === all.length ? null : raw }; } catch { return { good: [], damaged: raw }; }
+}
+export function loadTours(): Tour[] { try { return read().good; } catch { return []; } }
+/** Data that cannot be read is put aside before it is replaced, so it could still be rescued. */
+const write = (change: (all: Tour[]) => Tour[]) => { try { const { good, damaged } = read(); if (damaged) localStorage.setItem(`${KEY}-damaged`, damaged); localStorage.setItem(KEY, JSON.stringify(change(good))); return true; } catch { return false; } };
+/** "full" when the browser has no room, "elsewhere" when another tab has already saved this stage or a later one. */
+export function saveTour(t: Tour): "saved" | "full" | "elsewhere" {
+  const old = loadTours().find((q) => q.id === t.id), n = t.results.length;
+  if (old && (old.results.length > n || (n > 0 && old.results.length === n && old.results[n - 1].at !== t.results[n - 1].at))) return "elsewhere";
+  return write((all) => [t, ...all.filter((q) => q.id !== t.id)]) ? "saved" : "full";
+}
+export const deleteTour = (id: string) => write((all) => all.filter((q) => q.id !== id));

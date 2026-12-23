@@ -68,12 +68,13 @@ export function showTours(root: HTMLElement, s: Settings, hub: DeviceHub, open?:
           el("section", { className: "wide" }, el("h2", { textContent: "Stages" }), el("ol", { className: "stages" }, ...stages), ...(days.length < 21 ? [act("Add a stage", () => { days.push(usual("north-loop", level, "road")); draw(); })] : []))),
           foot(act("Back", () => (first ? done(null) : list())), act("Create race", create, "go")));
       };
-      const create = async () => {
+      let busy = false; const create = async () => { if (busy) return; busy = true; await make(); busy = false; };
+      const make = async () => {
         const seed = (Date.now() % 1e9) + 1, me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM }, "tarmac-sl8", s.fit, s.ftp), file = await fetch(`courses/${days[0].course}/course.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (!file) { error.hidden = false; error.textContent = "The course did not load. Check that the launcher window is still open, then try again."; return; }
         const field = buildField(me, s.role, level, new Course(file), seed); dress(field, s.kit, seed);
         const bikes = { race: BIKES.find((b) => b.id === s.bike)?.kind === "tt" ? s.bike : BIKES.find((b) => b.kind === "tt")!.id, road: BIKES.find((b) => b.id === s.bike)?.kind === "tt" ? "tarmac-sl8" : s.bike };
         const t = createTour({ name: name.trim() || "Stage race", seed, ability: level, tactics, stages: days, bikes, role: s.role }, field);
-        if (!saveTour(t)) { error.hidden = false; error.textContent = "The browser has no room to save this race. Delete an old one, or save your unfinished ride from the setup page, then try again."; return; }
+        if (saveTour(t) !== "saved") { error.hidden = false; error.textContent = "The browser has no room to save this race. Delete an old one, or save your unfinished ride from the setup page, then try again."; return; }
         void navigator.storage?.persist?.().catch(() => {}); show(t);
       };
       draw();

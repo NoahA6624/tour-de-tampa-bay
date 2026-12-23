@@ -138,9 +138,10 @@ export class Race {
     if (!this.overall) return null; const own = bestPlaced(team, this.overall).gap; if (own > reach(this.overall)) return null;
     const m = Math.min(...units.filter((u) => this.team(u) !== team).map((u) => this.placed(u) - own).filter((d) => d >= 0)); return Number.isFinite(m) ? m : null;
   }
-  /** The gap a team will put up with: in a stage race a harmless break gets more, one that threatens its place gets less. */
-  private room(k: number, ahead: Unit[], allowed: number) {
-    const m = this.margin(ahead, this.teams[k]); if (m === null) return allowed; const yellow = this.holds(this.teams[k]);
+  /** The gap to the front a team will put up with, judging every group ahead by its own lead: in a stage race a harmless break gets more, one that threatens its place gets less. */
+  private room(k: number, ahead: Group[], allowed: number) { return Math.min(...ahead.map((g) => g.behind + this.roomFor(k, g.units, allowed))); }
+  private roomFor(k: number, ahead: Unit[], allowed: number) {
+    const m = this.margin(ahead, this.teams[k]), yellow = this.holds(this.teams[k]); if (m === null) return yellow ? 1e6 : allowed;   // only teammates: no reason to chase
     if (yellow) return clamp(m * 0.75, 4, this.teams[k].leader === this.teams[k].guard ? allowed * 2.5 : allowed); return m < allowed ? Math.max(4, (m + allowed) / 2) : allowed;
   }
   private push(u: Unit, finale: boolean) {
@@ -222,13 +223,15 @@ export class Race {
     // On short laps a break has to stay close: half a lap and it is out of sight, a whole one and it has lapped the field.
     const allowed = Math.min(Math.max(4, (T.leash * (rest - 3000)) / 10000), this.minutes ? 28 : Infinity) * this.patience * (big > 0.25 ? 0.4 : 1), finale = rest < 5000; for (const u of us) { u.worker = false; u.effort = 0.76; }
     this.gaps.push(gap); if (this.gaps.length > 16) this.gaps.shift(); const closing = away && this.gaps[0] > 0 ? (this.gaps[0] - gap) / (2 * this.gaps.length) : 0, ahead = this.groups[i - 1], reacting = t < this.reactUntil && (!ahead || gap - ahead.behind < 20);
-    const upRoad = this.groups.slice(0, i).flatMap((q) => q.units);
+    const upRoad = this.groups.slice(0, i);
     /** Yellow is riding away from this team. Everybody works then, near the end even the leader. */
-    const slipping = (k: number) => !!away && this.holds(this.teams[k]) && !upRoad.some((u) => u.r.id === this.overall!.leader) && gap > this.room(k, upRoad, allowed);
+    const slipping = (k: number) => !!away && this.holds(this.teams[k]) && g.units.some((u) => u.r.id === this.overall!.leader) && gap > this.room(k, upRoad, allowed);
     const pickers = (team: number, n: number, keep = away ? 0.18 : 0.35) => us.filter((u) => u.team === team && ((!this.saved(u) && this.team(u).leader.r !== u.r) || (this.saved(u) && slipping(team) && rest < 12000)) && u.energy.left > keep && !u.cracked).sort((a, b) => b.energy.cp - a.energy.cp).slice(0, n);
     let chasing = 0; const blockers = new Set<number>();
     // Never chase a teammate, unless a big group has gone with only one of ours in it and not the one we ride for.
     for (const q of this.groups.slice(0, Math.min(i, 2))) this.teams.forEach((team, k) => { const there = q.units.filter((u) => u.team === k && (u.away || u === this.me)); if (there.length && (q.units.length < 8 || there.length > 1 || there.some((u) => u.r === team.leader.r || u === this.me)) && !slipping(k)) blockers.add(k); });
+    // Nor pull the bunch away from a leader in yellow who has been dropped.
+    this.teams.forEach((team, k) => { if (this.holds(team) && !g.units.some((u) => u.r.id === this.overall!.leader)) blockers.add(k); });
     this.teams.forEach((team, k) => {
       const ours = k === 0 && this.order !== "plan"; if (blockers.has(k) && !ours) { this.commit[k] = 0; return; }        // never chase a teammate
       if (t > this.think[k]) {
@@ -306,11 +309,11 @@ export class Race {
     if (this.R() < rate / 3600) { const u = this.choose(g, rest); if (u) this.launch(u); }
     // Riding for a late move means softening everybody up first: our riders attack one after another.
     const ours = this.teams[0]; if (ours.plan === "late" && this.order === "plan" && rest > 11000 && front === g && t > this.nextProbe) {
-      this.nextProbe = t + 200 + this.R() * 140; const u = g.units.filter((q) => q.team === 0 && q !== this.me && q.r !== ours.leader.r && q.mode === "bunch" && q.energy.left > 0.6).sort((a, b) => b.energy.left - a.energy.left)[0]; if (u) this.launch(u);
+      this.nextProbe = t + 200 + this.R() * 140; const u = g.units.filter((q) => q.team === 0 && q !== this.me && q.r !== ours.leader.r && !this.saved(q) && q.mode === "bunch" && q.energy.left > 0.6).sort((a, b) => b.energy.left - a.energy.left)[0]; if (u) this.launch(u);
     }
     // The break races itself once it looks like staying away.
     if (front !== g && front.units.length > 1 && rest < 4000 && breakGap > 12 && this.R() < 1 / 60) { const u = this.choose(front, rest); if (u) this.launch(u); }
-    if (this.order === "attack") { const u = g.units.filter((q) => q.team === 0 && q !== this.me && q.mode === "bunch" && q.energy.left > 0.6).sort((a, b) => b.energy.cp - a.energy.cp)[0]; if (u) this.launch(u, true); this.order = "plan"; }
+    if (this.order === "attack") { const u = g.units.filter((q) => q.team === 0 && q !== this.me && !this.saved(q) && q.mode === "bunch" && q.energy.left > 0.6).sort((a, b) => b.energy.cp - a.energy.cp)[0]; if (u) this.launch(u, true); this.order = "plan"; }
     // A move by the player gets the same answer as anybody else's.
     const me = this.me; if (me.finish === null && me.r.power > me.energy.cp * 1.45 && me.r.s > g.head - 4 && me.r.v > (pace?.r.v ?? 0) + 0.8 && t > me.delay) { me.delay = t + 40; this.answer(me); }
   }

@@ -101,15 +101,15 @@ function forTheDay(team: Team, teams: Team[], course: Course, role: Role): Day {
 /** Race to the standings: defend yellow, attack it if it is close enough, and otherwise go for the stage. */
 function forTheTour(team: Team, teams: Team[], course: Course, role: Role, o: Overall): Day & Pick<Team, "guard"> {
   const day = forTheDay(team, teams, course, role), { racer: man, gap } = bestPlaced(team, o), you = man.r.id === 0, name = man.r.name, hilly = hilliness(course) > 9;
-  const climbs = hilly && teams.flatMap((t) => t.riders).filter((q) => climbing(q) > climbing(man)).length < 10, say = (s: number) => (s < 1 ? "no time at all" : s < 60 ? `${Math.round(s)} seconds` : `${Math.floor(s / 60)}:${`${Math.floor(s % 60)}`.padStart(2, "0")}`);
+  const climbs = hilly && teams.flatMap((t) => t.riders).filter((q) => climbing(q) > climbing(man)).length < 10, say = (s: number) => (s < 60 ? `${Math.round(s)} seconds` : `${Math.floor(s / 60)}:${`${Math.floor(s % 60)}`.padStart(2, "0")}`);
   // The player's own choice of role stands: the team rides for them, and looks after its best-placed rider too.
   const chosen = team.riders.some((q) => q.r.id === 0) && role !== "helper";
   if (man.r.id === o.leader) {
     const next = Math.min(...[...o.gaps].filter(([id]) => id !== o.leader).map(([, g]) => g)), both = day.suggested === "sprint" && day.leader !== man;
-    return { suggested: climbs ? "climb" : "sprint", leader: chosen || (both && !climbs) ? day.leader : man, guard: man, why: `${you ? "You lead" : `${name} leads`} overall by ${say(next)}. Control the race and only chase riders who are close on time.${both && !climbs ? ` ${day.leader.r.id === 0 ? "You go" : `${day.leader.r.name} goes`} for the sprint.` : ""}` };
+    return { suggested: climbs ? "climb" : "sprint", leader: chosen || (both && !climbs) ? day.leader : man, guard: man, why: `${you ? "You lead" : `${name} leads`} overall${next < 1 ? " on a tie-break" : ` by ${say(next)}`}. Control the race and only chase riders who are close on time.${both && !climbs ? ` ${day.leader.r.id === 0 ? "You go" : `${day.leader.r.name} goes`} for the sprint.` : ""}` };
   }
   if (gap > reach(o)) return { ...day, guard: null, why: `Our best rider is ${say(gap)} down overall, so today is about winning the stage. ${day.why}` };
-  const start = `${you ? "You are" : `${name} is`} ${say(gap)} off yellow.`;
+  const start = `${you ? "You are" : `${name} is`} ${gap < 1 ? "level on time with" : `${say(gap)} off`} yellow.`;
   if (chosen) return { ...day, guard: man, why: `${start} ${day.why}` };
   if (climbs) return { suggested: "climb", leader: man, guard: man, why: `${start} Make the climbs hard and take time there.` };
   if (day.suggested === "sprint") return { ...day, guard: man, why: `${start} Keep ${you ? "yourself" : "them"} safe near the front, and ride for the sprint.` };

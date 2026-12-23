@@ -38,7 +38,7 @@ A one-day race is ridden to win that day. In a stage race the directors also loo
 - **A team with a rider close to yellow** keeps them out of the wind. The first few overall make the climbs hard or go late to take time back, and go for bonus seconds when it is tight.
 - **Everybody else** goes for the stage. Riders far down overall get more room, and know it.
 
-"Close" means within 40 seconds, plus 30 for every stage still to come. That and the size of these effects are **estimates**. In 16 simulated stages with made-up standings, yellow survived 7 times, so the lead is worth having but not safe.
+"Close" means within 40 seconds, plus 30 for every stage still to come. That and the size of these effects are **estimates**. In 16 simulated stages with made-up standings, yellow survived 8 times, so the lead is worth having but not safe.
 
 Rivals carry about 15% of a day's work into the next stage, and their threshold varies by about 1% from day to day. Both are **estimates**. Your own legs are your own, so nothing is added to you.
 

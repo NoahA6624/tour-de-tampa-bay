@@ -72,7 +72,7 @@ async function main() {
   else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit));
   load.remove();
 
-  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, begun = sim > 0, shoot = false; const held = new Set<string>();
+  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0, shoot = false; const held = new Set<string>();
   const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };
   const pause = () => { if (over) return; paused = !paused; hud.toast(paused ? "Paused" : "Riding", paused ? "Press P to carry on" : "", paused ? 1e6 : 1); };
   const shot = () => { shoot = true; }, video = new ScreenRecorder(canvas, (on, note) => { hud.recording(on); hud.toast(on ? "Recording" : "Recording stopped", note, 3); }), record = () => { void video.toggle(); };
@@ -88,7 +88,7 @@ async function main() {
     if (keyboard && k === " ") sprint = true; if (e.repeat) return; if (k === "c") camera(); if (k === "p") pause(); if (k === "h") document.body.classList.toggle("bare"); if (/^[1-5]$/.test(k)) hud.orders?.give(+k - 1);
   });
   addEventListener("keyup", (e) => { held.delete(e.key); if (e.key === " ") sprint = false; }); addEventListener("blur", () => { held.clear(); sprint = false; });
-  addEventListener("beforeunload", (e) => { if (!over && rec.samples.length > 60) e.preventDefault(); });
+  addEventListener("beforeunload", (e) => { if (unsaved || (!over && rec.samples.length > 60)) e.preventDefault(); });
   const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 
   function finish(heading: string) {
@@ -99,8 +99,8 @@ async function main() {
     if (heading !== "Ride over" && timing) { if (!testing && keepBest(s.course, s.laps, [...timing.watch.times])) heading = "Your best time here"; table = trialTable(timing); if (tour) { rows = trialRows(timing.field, timing.watch.times.at(-1)!); const n = rows.find((q) => !q.id)!.place; heading = n === 1 ? "You won" : `You finished ${ordinal(n)}`; } }
     if (tour && rows) {
       const t = tour, had = wears.get(0) === "leader"; addStage(t, rows, field); const all = overallNow(t)!, mine = all.gaps.get(0) ?? 0, last = !nextStage(t), note = el("p"), again = button("Save the stage", () => keep());
-      const keep = () => { const ok = (testing && !import.meta.env.DEV) || saveTour(t); again.hidden = ok; note.textContent = ok ? (last ? "" : `Stage ${day} is saved. Stage ${day + 1}, ${stageTitle(nextStage(t)!)}, is ready whenever you are.`) : "The stage could not be saved. Save your ride file first to make room, then save the stage. If this race is open in another tab, close that tab."; }; keep();
-      if (last) heading = all.leader ? `${t.name}: you finished ${ordinal(1 + [...all.gaps.keys()].indexOf(0))} overall` : `You won the ${t.name}`; else if (!all.leader) heading = had ? "You keep the yellow jersey" : "You take the yellow jersey"; else if (had) heading = `You lose the yellow jersey by ${clock(mine)}`;
+      const keep = () => { const got = testing && !import.meta.env.DEV ? "saved" : saveTour(t); unsaved = got === "full"; again.hidden = !unsaved; note.textContent = got === "saved" ? (last ? "" : `Stage ${day} is saved. Stage ${day + 1}, ${stageTitle(nextStage(t)!)}, is ready whenever you are.`) : unsaved ? "The browser has no room to save this stage. Save your ride file first to make room, then save the stage." : "This stage was already ridden and saved in another tab, and that result stands."; }; keep();
+      if (last) heading = all.leader ? `${t.name}: you finished ${ordinal(1 + [...all.gaps.keys()].indexOf(0))} overall` : `${t.name}: you won!`; else if (!all.leader) heading = had ? "You keep the yellow jersey" : "You take the yellow jersey"; else if (had) heading = mine ? `You lose the yellow jersey by ${clock(mine)}` : "You lose the yellow jersey on a tie-break";
       after = [el("section", {}, el("h2", { textContent: last ? "Final standings" : `Standings after stage ${day}` }), standings(t)), el("div", { className: "acts" }, note, again)];
     } else if (tour) after = [el("p", { textContent: `Stage ${day} does not count until you finish it. Ride it again from the stage race page.` })];
     const save = el("button", { className: "go", textContent: "Save ride file" }); save.disabled = rec.samples.length < 2; save.onclick = () => { rec.save(ride); save.textContent = "Saved to Downloads"; };

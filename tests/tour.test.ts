@@ -32,11 +32,15 @@ describe("standings", () => {
 
 describe("saving", () => {
   it("brings back the same rivals, and never replaces a later stage with an earlier one", () => {
-    const t = fresh([road, road]), stale = structuredClone(t); expect(saveTour(t)).toBe(true); const back = loadTours()[0], a = tourField(t, player(), "helper", flat), b = tourField(back, player(), "helper", flat);
+    const t = fresh([road, road]), stale = structuredClone(t); expect(saveTour(t)).toBe("saved"); const back = loadTours()[0], a = tourField(t, player(), "helper", flat), b = tourField(back, player(), "helper", flat);
     expect(b.map((s) => [s.name, s.kit, s.plan, ...s.riders.map((q) => [q.r.name, q.energy.cp0])])).toEqual(a.map((s) => [s.name, s.kit, s.plan, ...s.riders.map((q) => [q.r.name, q.energy.cp0])]));
-    record(t, [row(1, 1, 10)], a); expect(saveTour(t)).toBe(true); expect(saveTour(stale)).toBe(false); expect(loadTours()[0].results).toHaveLength(1);
+    record(t, [row(1, 1, 10)], a, 1); expect(saveTour(t)).toBe("saved"); expect(saveTour(t)).toBe("saved"); expect(saveTour(stale)).toBe("elsewhere"); expect(loadTours()[0].results).toHaveLength(1);
+    record(stale, [row(2, 1, 10)], b, 2); expect(saveTour(stale)).toBe("elsewhere"); expect(loadTours()[0].results[0].rows[0].id).toBe(1);
   });
-  it("ignores damaged data", () => { store.set("totb-stage-races", '[{"v":1},5,null]'); expect(loadTours()).toEqual([]); store.set("totb-stage-races", "{"); expect(loadTours()).toEqual([]); });
+  it("ignores damaged data, and puts it aside instead of throwing it away", () => {
+    const bad = fresh([road]); for (const raw of ['[{"v":1},5,null]', "{", JSON.stringify([{ ...bad, results: [{}] }])]) { store.set("totb-stage-races", raw); expect(loadTours()).toEqual([]); expect(saveTour(fresh([road], 4))).toBe("saved"); expect(store.get("totb-stage-races-damaged")).toBe(raw); expect(loadTours()).toHaveLength(1); }
+  });
+  it("says so when the browser is full", () => { const set = localStorage.setItem; localStorage.setItem = () => { throw new Error("full"); }; expect(saveTour(fresh([road], 5))).toBe("full"); localStorage.setItem = set; });
   it("knows the length of every course", () => { for (const c of COURSES) expect(Math.abs(course(c.id).length / 1000 - c.km)).toBeLessThan(0.02); });
 });
 
@@ -52,6 +56,20 @@ describe("directors", () => {
     expect(g[2].guard!.r.id).toBe(yellow); expect(["sprint", "climb"]).toContain(g[2].plan); expect(g[3].guard!.r.id).toBe(near); expect(g[4].guard).toBeNull(); expect(g[2].why).toContain("20 seconds");
   });
   it("rate a move as more dangerous when it threatens our place overall", () => { const m = { size: 3, strength: 1, reserve: 0.8, gap: 20, left: 20000, leaders: 0 }; expect(danger({ ...m, overall: 10 })).toBeGreaterThan(danger(m)); expect(danger({ ...m, overall: 900 })).toBeLessThan(danger(m)); });
+});
+
+describe("the team in yellow", () => {
+  /** Puts one rider up the road, holds the gap past what the team accepts, and says how often the yellow team is committed to the chase. */
+  const pulling = (ahead: "mate" | "rival", dropped = false) => {
+    const me = player(), ride = new Ride(flat, env, me, { cornerBraking: true, segments: false }), f = buildField(me, "helper", "cat4", flat, 21), T = f[2], yellow = T.riders[1], out = ahead === "mate" ? T.riders[2] : f[4].riders[1];
+    const ids = f.flatMap((t) => t.riders.map((q) => q.r.id)).filter((id) => id !== yellow.r.id && id !== out.r.id), overall: Overall = { leader: yellow.r.id, gaps: new Map([[yellow.r.id, 0], [out.r.id, 10], ...ids.map((id) => [id, 600] as [number, number])]), left: 1 };
+    planAll(f, flat, "helper", overall); const race = new Race(ride, f, { ...TACTICS.cat4, attacks: 0, attacksAfterBreak: 0 }, 1, "helper", 5, false, 0, overall); let n = 0, all = 0;
+    for (let t = 0; t < 600; t += 0.1) { me.power = 180; ride.step(0.1); const front = Math.max(...race.units.filter((u) => u.r !== out.r).map((u) => u.r.s)); if (t > 60) { race.units.find((u) => u.r === out.r)!.away = true; out.r.s = Math.max(out.r.s, front + 12 * Math.min(240, t - 60)); } if (dropped && t > 60) yellow.r.s = Math.min(yellow.r.s, front - 900);
+      if (t > 350) { all++; if ((race as unknown as { commit: number[] }).commit[2] === 1) n++; } }
+    return n / all;
+  };
+  it("chases a rival who would take the lead", () => expect(pulling("rival")).toBeGreaterThan(0.7));
+  it("does not chase its own rider, or ride away from a leader who has been dropped", () => { expect(pulling("mate")).toBe(0); expect(pulling("rival", true)).toBe(0); });
 });
 
 describe("a short tour", () => {
