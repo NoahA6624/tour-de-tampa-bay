@@ -1,20 +1,21 @@
+import type { Sample } from "../devices/fit";
 import type { Race } from "../sim/race";
 import type { Ride } from "../sim/ride";
+import { zoneColor } from "./analysis";
 import { button, clock, el } from "./dom";
 import { checkMarks, drawMap, drawProfile, fitMap, segmentMarks, type Fit } from "./maps";
 import { GroupsPanel, OrdersPanel, RadioPanel, type Timing } from "./panels";
-import type { Settings } from "./settings";
+import { remember, type Settings } from "./settings";
+import { Strip } from "./strip";
 
-const ZONES: [number, string][] = [[0.6, "#9aa5a8"], [0.76, "#3b8fd1"], [0.9, "#37b26c"], [1.05, "#f4c430"], [1.18, "#f08a35"], [99, "#e0433b"]];
-const zoneColor = (p: number, ftp: number) => ZONES.find(([z]) => p / ftp < z)![1];
 const YOU = "#f4c430", MW = 380, MH = 440, PW = 1400, PH = 124;
 
-export interface HudOptions { keyboard: boolean; race: Race | null; timing: Timing | null; camera(): void; pause(): void; end(): void; shot(): void; record(): void }
+export interface HudOptions { keyboard: boolean; race: Race | null; timing: Timing | null; samples: Sample[]; camera(): void; pause(): void; end(): void; shot(): void; record(): void }
 
 export class Hud {
   private e: Record<string, HTMLElement> = {}; private map = el("canvas", { width: MW, height: MH }); private prof = el("canvas", { width: PW, height: PH }); private mapBase = el("canvas", { width: MW, height: MH }); private profBase = el("canvas", { width: PW, height: PH });
   private toastUntil = 0; private last = 0; private power3: number[] = []; private seen = 0; private laps = 0; private fit: Fit;
-  private goalName: HTMLElement;
+  private goalName: HTMLElement; private strip: Strip;
   private groups = new GroupsPanel(); private radio = new RadioPanel(); readonly orders: OrdersPanel | null;
 
   constructor(root: HTMLElement, readonly ride: Ride, readonly s: Settings, readonly o: HudOptions) {
@@ -26,12 +27,15 @@ export class Hud {
     const key = others && !o.race ? [el("p", { className: "key", innerHTML: "<i></i>you <i class=w></i>others" })] : [];
     const right = el("div", { className: "right" }, el("div", { className: "panel map" }, this.map, ...key, n("g", "num grade")), ...(o.race ? [this.groups.node] : o.timing ? [o.timing.node] : []));
     this.e.rec = button("Record", o.record);
-    const keys = el("div", { className: "panel keys" }, el("div", { innerHTML: `${o.keyboard ? "<b>↑ ↓</b> power, <b>Shift</b> bigger steps<br><b>Space</b> sprint<br>" : ""}<b>← →</b> steer, <b>C</b> camera, <b>H</b> hide panels<br><b>S</b> screenshot, <b>R</b> record, <b>P</b> pause` }), el("div", { className: "acts" }, button("Camera", o.camera), button("Pause", o.pause), button("Photo", o.shot), this.e.rec, button("End ride", o.end)));
+    const keys = el("div", { className: "panel keys" }, el("div", { innerHTML: `${o.keyboard ? "<b>↑ ↓</b> power, <b>Shift</b> bigger steps<br><b>Space</b> sprint<br>" : ""}<b>← →</b> steer, <b>C</b> camera, <b>G</b> graph<br><b>H</b> hide panels, <b>P</b> pause<br><b>S</b> screenshot, <b>R</b> record` }), el("div", { className: "acts" }, button("Camera", o.camera), button("Pause", o.pause), button("Photo", o.shot), button("Graph", () => this.graph()), this.e.rec, button("End ride", o.end)));
     this.orders = o.race ? new OrdersPanel(o.race) : null; this.e.toast = el("div", { className: "panel toast hide" });
-    root.append(power, top, right, el("div", { className: "panel prof" }, this.prof), el("div", { className: "left" }, ...(this.orders ? [this.orders.node] : []), keys), this.radio.node, this.e.toast);
+    this.strip = new Strip(o.samples, s.ftp, s.maxHr); this.strip.show(s.graph); this.e.prof = el("div", { className: s.graph ? "panel prof shared" : "panel prof" }, this.prof);
+    root.append(power, top, right, this.e.prof, this.strip.node, el("div", { className: "left" }, ...(this.orders ? [this.orders.node] : []), keys), this.radio.node, this.e.toast);
     this.fit = fitMap(ride.course, MW, MH); this.drawBases();
   }
 
+  /** Shows or hides the power graph. The course profile makes room for it. */
+  graph() { const on = (this.s.graph = !this.s.graph); this.strip.show(on); this.e.prof.classList.toggle("shared", on); remember("graph", on); }
   recording(on: boolean) { this.e.rec.textContent = on ? "Stop" : "Record"; this.e.rec.classList.toggle("on", on); }
   private at(s: number) { const p = this.ride.course.pose(s); return { x: p.x * this.fit.k + this.fit.ox, y: p.z * this.fit.k + this.fit.oz, tx: p.tx, tz: p.tz }; }
   /** Stretches to colour on the map: sprints and climbs, or the time checks of a time trial. */
@@ -63,7 +67,7 @@ export class Hud {
     const fixed = p.bike.kind === "tt" || p.ttKit; this.set("draft", p.draft > 0.03 ? `Draft ${Math.round(p.draft * 100)}%` : "In the wind"); this.e.draft.classList.toggle("on", p.draft > 0.03); this.set("pos", p.braking ? "Easing for the corner" : fixed ? "TT tuck" : p.tuck > 0.5 ? "Racing tuck" : "Relaxed");
     const goal = s.mode === "free" ? (ride.lap + 1) * L : s.laps * L, gone = Math.max(0, p.s);
     this.set("v", ((p.v * 3600) / U).toFixed(1)); this.set("d", (gone / U).toFixed(2)); this.set("t", clock(ride.time)); this.set("lap", o.race?.minutes ? (o.race.counting ? `${o.race.lapsToGo}` : clock(Math.max(0, o.race.minutes * 60 - ride.time))) : (Math.max(0, goal - gone) / U).toFixed(1)); if (o.race?.minutes) this.goalName.textContent = o.race.counting ? (o.race.lapsToGo === 1 ? "last lap" : "laps to go") : "time left"; this.set("up", `${Math.round(ride.elevationGain * (imp ? 3.281 : 1))}`); this.set("g", `${p.grade >= 0 ? "" : "-"}${Math.abs(p.grade * 100).toFixed(1)}%`);
-    this.drawDots();
+    this.drawDots(); this.strip.update();
     const h = this.prof.getContext("2d")!; h.clearRect(0, 0, PW, PH); h.drawImage(this.profBase, 0, 0); h.fillStyle = YOU; h.fillRect((c.wrap(p.s) / L) * PW - 3, 0, 6, PH);
     if (o.race) { const left = o.race.me.energy.left; this.groups.update(o.race); this.orders!.mark(); this.radio.update(o.race.radio.log, o.race.time); this.e.tank.style.width = `${left * 100}%`; this.e.tank.style.background = left > 0.5 ? "#37b26c" : left > 0.2 ? YOU : "#e0433b"; }
     o.timing?.update();

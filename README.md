@@ -18,7 +18,7 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 | ↑ ↓ (Shift for bigger steps) | Power, when no trainer is paired |
 | Space | Sprint, when no trainer is paired |
 | ← → | Steer; let go and you drift back to a wheel or the racing line |
-| C, P, H | Camera, pause, hide the panels |
+| C, P, H, G | Camera, pause, hide the panels, show or hide the power graph |
 | 1-5 | Team orders in a road race |
 | S, R | Screenshot; start or stop a screen recording (the browser asks which tab to share) |
 
@@ -30,7 +30,7 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **Weather:** by default the ride has St. Pete's weather right now: sun, clouds, rain, wind and temperature. Wind and air change your speed, and wet roads mean slower corners. You can also pick clear, cloudy, rain or storm. After dark the light stays at dusk or dawn, so you can still see the road.
 
-**After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the home screen offers *Save unfinished ride* next time.
+**After the ride** you get a report with the race results, averages, a timeline, time in each zone and your best power from 5 seconds to an hour. Set your maximum heart rate under *Rider and bike* for proper heart rate zones. Choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the home screen offers *Save unfinished ride* next time.
 
 **See a course without riding it:** pick it under *Ride* or *Race*, then choose *Preview course*. It flies the route at up to 240 mph, from the road or from above. Jump to a named place or drag the slider to go anywhere, and drag the picture to look around.
 
