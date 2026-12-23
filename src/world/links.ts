@@ -64,7 +64,7 @@ function tunnel(p: Portal, hts: Heights, noise: THREE.Texture, g: { ground: THRE
   let begin = 12; while (begin < p.mouth && deep(begin) < 0.12) begin++;
   let under = p.mouth; while (under < e && deep(under) < ROOF + 0.35) under++;
   const strip = (list: THREE.Vector4[], a: number, b: number, n: number) => { for (let k = 0; k < n; k++) { const f = frame(q, a + ((b - a) * k) / n), h = frame(q, a + ((b - a) * (k + 1)) / n); list.push(new THREE.Vector4(f.x, f.z, h.x, h.z)); } };
-  strip(g.ground, begin, under, 2); strip(g.water, begin, e + 40, 5);
+  strip(g.ground, begin, under, 5); strip(g.water, begin, p.mouth + 85, 6);
   const inside = tunnelMaterial(noise, hw, p.mouth - e), verge = vergeMaterial(), top = roadMaterial(noise, 0xa3a19c, { hw, len: 1e7, brick: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)), trail: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) });
   const add = (a: number, b: number, make: () => THREE.Object3D) => { const f = frame(q, (a + b) / 2); pieces.push({ x: f.x, z: f.z, r: (b - a) / 2 + 12, make }); };
   // The road down to the mouth, between walls that hold back the ground.
@@ -152,7 +152,7 @@ function corner(arms: Arm[], [x, z, y]: [number, number, number], pos: number[],
   list.forEach((p, i) => {
     const q = list[(i + 1) % list.length]; let open = q.t - p.t; if (open <= 0) open += Math.PI * 2; if (open > 2.6 || open < 0.35) return;
     const h1 = p.a.street.hw, h2 = q.a.street.hw, R = 6, half = open / 2, T = Math.min(14, R / Math.tan(half)), r = T * Math.tan(half), [ax, az, bx, bz] = [p.a.tx, p.a.tz, q.a.tx, q.a.tz], sin = Math.sin(open), a = (h2 + h1 * Math.cos(open)) / sin, cx = x + ax * a - az * h1, cz = z + az * a + ax * h1;
-    const mx = Math.cos(p.t + half), mz = Math.sin(p.t + half), D = r / Math.sin(half), ox = cx + mx * D, oz = cz + mz * D, base = pos.length / 3, put = (u: number, v: number) => { pos.push(u, y + 0.045, v); road.push(0, 0, 0); };
+    const mx = Math.cos(p.t + half), mz = Math.sin(p.t + half), D = r / Math.sin(half), ox = cx + mx * D, oz = cz + mz * D, base = pos.length / 3, put = (u: number, v: number) => { pos.push(u, y + 0.045, v); road.push(u - x, v - z, 0); };
     put(cx - mx * 1.5, cz - mz * 1.5); const N = 8, s0 = Math.atan2(cz + az * T - oz, cx + ax * T - ox), s1 = Math.atan2(cz + bz * T - oz, cx + bx * T - ox); let turn = s1 - s0; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); for (let k = 0; k <= N; k++) { const s = s0 + (turn * k) / N; put(ox + Math.cos(s) * r, oz + Math.sin(s) * r); if (k) idx.push(base, base + k + 1, base + k, base, base + k, base + k + 1); }
   });
 }

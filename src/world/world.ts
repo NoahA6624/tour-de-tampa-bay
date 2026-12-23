@@ -71,7 +71,7 @@ export class World {
   fly: { height: number; yaw: number; pitch: number } | null = null;
   private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
   private riders = new Map<RiderState, Cyclist>();
-  private t = 0; private slow = 0; private camLat = 0; private heading = 0; private swing = 0; private facing = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise = noiseTexture(); private place!: Place; private light!: ReturnType<typeof lightFor>; private reveal: THREE.Object3D[] = [];
+  private t = 0; private slow = 0; private camLat = 0; private heading = 0; private swing = 0; private facing = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise = noiseTexture(); private place!: Place; private light!: ReturnType<typeof lightFor>; private reveal: THREE.Object3D[] = []; private left: Place[] = [];
   private rain = new Rain(); private sky!: ReturnType<typeof buildSky>;
 
   constructor(canvas: HTMLCanvasElement, readonly quality: Quality, readonly race: boolean, readonly weather: Weather) {
@@ -125,7 +125,7 @@ export class World {
     if (!old || !shift) return; const { cos, sin } = shift, move = (v: THREE.Vector3) => v.set(v.x * cos - v.z * sin + shift.x, v.y + shift.y, v.x * sin + v.z * cos + shift.z), a = Math.atan2(sin, cos); move(this.camera.position); move(this.look); this.heading -= a;
     // Nobody can see out here, so what is new goes to the graphics card a little at a time.
     this.reveal = [...place.bare, ...place.stream.group.children.filter((o) => { const g = o.userData.near as boolean | undefined; return !g; })]; for (const o of this.reveal) o.visible = false;
-    this.scene.remove(old.group); this.retire(old);
+    this.scene.remove(old.group); this.left.push(old);
   }
   /** Frees a course that was loaded but not needed after all. */
   discard(p: Place) { this.retire(p); }
@@ -185,6 +185,7 @@ export class World {
     const on = way && (way.leaving(s) ?? way.arriving(s)), e = on ? on.portal.street.n - 1 : 0, tunnel = on?.portal.kind === "tunnel", deep = tunnel ? on!.along - on!.portal.mouth : -1, mist = on && !tunnel ? smooth(e - 620, e - 260, on.along) : 0;
     this.roofed = deep > -4; this.place.water.mesh.visible = deep < 75; this.scene.environmentIntensity = this.light.ambient * (1 - 0.5 * smooth(5, 60, deep)); const fog = this.light.fog + mist * mist * 0.0085; (this.scene.fog as THREE.FogExp2).density = fog; this.place.water.mist(fog);
     for (let k = 0; k < 2 && this.reveal.length; k++) this.reveal.pop()!.visible = true;
+    if (!this.reveal.length && this.left.length) this.retire(this.left.pop()!);   // only now, so that the shaders both courses use are not built again
   }
   private roofed = false;
 

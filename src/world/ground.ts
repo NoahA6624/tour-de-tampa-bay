@@ -81,7 +81,8 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
   if (coarse) {
     const m = new THREE.MeshStandardMaterial({ map: overview, roughness: 0.95 });
     // The coarse sheet steps aside wherever the detailed ground is loaded.
-    m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D mask;").replace("#include <map_fragment>", "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
+    m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; if (holes) s.uniforms.holes = holes.ground; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D mask;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "")).replace("#include <map_fragment>", (holes ? holeTest("holes", HOLES.ground, 5.6, "vWorld.xz") : "") + "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
+    m.customProgramCacheKey = () => (holes ? "coarse-open" : "coarse");
     g.add(new THREE.Mesh(coarse, m));
   }
   // The mainland carries on beyond the mapped area.
