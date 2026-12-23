@@ -123,11 +123,11 @@ Riders and races are drawn at random, and not everything follows a bell curve.
 |---|---|---|
 | Threshold, sprint and one-minute power, for a type of rider in a category | Normal | No study found tests the shape within a category. A category is a narrow slice, so a small bell curve is the plain choice. **Estimate.** |
 | Height, and drag for a given size | Normal | Height is normal within each sex (Brainard and Burmaster 1992). Drag is an estimate. |
-| Body weight | Lognormal: a few riders well above the average, fewer well below | The same study fits it for men. The spread is from 76 WorldTour riders: climbers 63.8 ± 3.6 kg, flat specialists 74.5 ± 5.6 kg. |
+| Body weight | Lognormal: a few riders well above the average, fewer well below | The same study fits it for men. The spread is from 76 WorldTour riders: climbers 63.8 ± 3.6 kg, flat specialists 74.5 ± 5.6 kg (read as a search summary). Every type except climbers uses the wider one. |
 | Reserve above threshold (W′) | Gamma on top of what sprint and threshold imply, about 19% in all | It differs far more between riders than threshold does. Tests give about 24%, part of it measurement error. The gamma shape is an estimate. |
-| When attacks come | Poisson: at any moment, whatever came before | The usual model for separate events. |
-| How many attacks a race has | More varied than Poisson, because the rate changes between lively and quiet spells (gamma) | Goals in football behave this way. No counts for bike races were found, so the size is an estimate. |
-| How long an attack lasts | Gamma | Most are short and a few go on. Criterium studies describe repeated efforts of 10 to 30 seconds. The shape is an estimate. |
+| When attacks come | Poisson, at a rate that depends on the race: higher just after a catch or on a climb, lower once a break is away | The usual model for events at random moments. |
+| How many attacks a race has | More varied than Poisson, because the rate changes between lively and quiet spells (gamma) | Counts of goals in football also vary more than Poisson allows. No counts for bike races were found, so the lively and quiet spells and their size are estimates. |
+| How long an attack lasts | Gamma, close to even around the average for the level, with a shortest and a longest | From about 15 seconds in Cat 5 to 80 for pros. Criterium studies describe repeated efforts of 10 to 30 seconds. The shape is an estimate. |
 | How good a director is at judging riders | Beta: always between hopeless and perfect | Estimate. |
 | Whether a break succeeds | Not drawn at all | It comes out of the race. Over many races it is a yes or no each time, which is a binomial count. |
 
