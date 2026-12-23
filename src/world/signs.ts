@@ -22,12 +22,19 @@ const TILE = 200, std = (o: THREE.MeshStandardMaterialParameters) => new THREE.M
 export const painted = () => std({ vertexColors: true, roughness: 0.7 });
 const luma = (h: string) => { const c = new THREE.Color(h); return c.r * 0.3 + c.g * 0.6 + c.b * 0.1; };
 
+/** Corners of a stop sign on a board of width 1, going round from the right. */
+const OCTAGON = Array.from({ length: 8 }, (_, i) => { const t = ((i + 0.5) * Math.PI) / 4, r = 0.5 / Math.cos(Math.PI / 8); return [Math.cos(t) * r, Math.sin(t) * r]; }), isStop = (s: Sign) => s.k === 5 && s.t === "STOP";
+
 /** Fills one cell of the sheet: the name, or the real logo when there is a file for it. */
 function letter(g: CanvasRenderingContext2D, s: Sign, x: number, y: number) {
   if (s.k === 3) {                                         // raised letters on stucco, with an optional line below
     const k = CELL_W / CELL_H / (s.w / s.h); g.fillStyle = s.b; g.fillRect(x, y, CELL_W, CELL_H); g.save(); g.translate(x + CELL_W / 2, y + CELL_H / 2); g.scale(k, 1);
     const line = (t: string, px0: number, dy: number, font: string) => { let px = px0; do { g.font = font.replace("#", String(px)); px -= 2; } while (px > 12 && g.measureText(t).width > (CELL_W * 0.86) / k); g.fillStyle = "rgba(0,0,0,.28)"; g.fillText(t, 2, dy + 3); g.fillStyle = s.f; g.fillText(t, 0, dy); };
     line(s.t, s.u ? 74 : 92, s.u ? -26 : 2, "600 #px Georgia, 'Times New Roman', serif"); if (s.u) line(s.u, 34, 44, "500 #px Georgia, 'Times New Roman', serif"); g.restore(); return;
+  }
+  if (isStop(s)) {
+    g.fillStyle = "#b3202a"; g.fillRect(x, y, CELL_W, CELL_H); g.save(); g.translate(x + CELL_W / 2, y + CELL_H / 2); g.scale(CELL_W / CELL_H, 1); g.beginPath(); for (const [a, b] of OCTAGON) g.lineTo(a * CELL_H * 0.93, b * CELL_H * 0.93); g.closePath(); g.strokeStyle = "#f6f5f1"; g.lineWidth = 5; g.stroke();
+    g.fillStyle = "#f6f5f1"; g.font = "900 58px 'Arial Narrow', Arial, sans-serif"; g.fillText("STOP", 0, 3, CELL_H * 0.76); g.restore(); return;
   }
   const pad = 10, seed = [...s.t].reduce((a, c) => a + c.charCodeAt(0), 0), font = SCRIPT[seed % SCRIPT.length], k = CELL_W / CELL_H / (s.w / s.h);    // undo the stretch of the panel
   g.fillStyle = s.b; g.fillRect(x, y, CELL_W, CELL_H); g.strokeStyle = s.f; g.globalAlpha = 0.5; g.lineWidth = 3; g.strokeRect(x + 6, y + 6, CELL_W - 12, CELL_H - 12); g.globalAlpha = 1; g.fillStyle = s.f;
@@ -47,12 +54,17 @@ function signTile(list: Sign[]): THREE.Object3D {
     const cx = (i % cols) * CELL_W, cy = Math.floor(i / cols) * CELL_H; letter(g, s, cx, cy);
     void logo(s.t).then((p) => { if (!p) return; g.fillStyle = luma(s.b) > 0.5 ? s.b : "#ffffff"; g.fillRect(cx, cy, CELL_W, CELL_H); g.save(); const k = CELL_W / CELL_H / (s.w / s.h); g.translate(cx + CELL_W / 2, cy + CELL_H / 2); g.scale(k, 1); fitLogo(g, p, 0, 0, (CELL_W * 0.9) / k, CELL_H * 0.84); g.restore(); tex.needsUpdate = true; });
     const y = s.k === 0 ? s.y : s.y + (s.k === 1 ? 5.6 + (s.x * 13 % 1.6 + 1.6) % 1.6 : s.k === 3 ? 0.55 + s.h / 2 : s.k === 4 ? 2.9 : s.k === 5 ? 2.2 + s.h / 2 : 0.45 + s.h / 2), nx = Math.sin(s.a), nz = Math.cos(s.a), rx = nz, rz = -nx, D = s.k === 0 ? 0.11 : s.k === 3 ? 0.26 : s.k > 3 ? 0.03 : 0.19;
-    for (const side of s.k === 0 ? [1] : [1, -1]) {
+    const spin = at(s.x, y, s.z, 0, s.a);
+    if (isStop(s)) {                                       // the back is bare metal, as on a real one
+      const o = pos.length / 3; for (const [a, b] of OCTAGON) { pos.push(s.x + rx * a * s.w + nx * D, y + b * s.h, s.z + rz * a * s.w + nz * D); nor.push(nx, 0, nz); uv.push((cx + (a + 0.5) * CELL_W) / c.width, 1 - (cy + (0.5 - b) * CELL_H) / c.height); }
+      for (let j = 1; j < 7; j++) idx.push(o, o + j, o + j + 1);
+      frame.add(new THREE.CylinderGeometry(0.54 * s.w, 0.54 * s.w, D * 2 - 0.02, 8).rotateY(Math.PI / 8).rotateX(Math.PI / 2), "#a9adad", spin.clone().multiply(at(0, 0, 0))); bones++;
+    } else for (const side of s.k === 0 ? [1] : [1, -1]) {
       const o = pos.length / 3; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { pos.push(s.x + rx * a * side * s.w / 2 + nx * D * side, y + b * s.h / 2, s.z + rz * a * side * s.w / 2 + nz * D * side); nor.push(nx * side, 0, nz * side); uv.push((cx + (a > 0 ? CELL_W - 1 : 1)) / c.width, 1 - (cy + (b < 0 ? CELL_H - 1 : 1)) / c.height); }
       idx.push(o, o + 1, o + 2, o + 2, o + 1, o + 3);
     }
-    const spin = at(s.x, y, s.z, 0, s.a), part = (w: number, h: number, d: number, col: string | number, px: number, py: number) => box(w, h, d, col, spin.clone().multiply(at(px, py, 0)));
-    part(s.w + 0.1, s.h + 0.1, D * 2 - 0.02, luma(s.b) > 0.7 ? "#8a8d8f" : "#26292b", 0, 0);
+    const part = (w: number, h: number, d: number, col: string | number, px: number, py: number) => box(w, h, d, col, spin.clone().multiply(at(px, py, 0)));
+    if (!isStop(s)) part(s.w + 0.1, s.h + 0.1, D * 2 - 0.02, luma(s.b) > 0.7 ? "#8a8d8f" : "#26292b", 0, 0);
     if (s.k === 1) { const H = y - s.y - s.h / 2; if (s.w > 2.8) for (const u of [-0.32, 0.32]) part(0.16, H + 0.4, 0.16, "#d5d6d3", u * s.w, -s.h / 2 - H / 2); else part(0.24, H + 0.4, 0.24, "#c9cac6", 0, -s.h / 2 - H / 2); part(s.w * 0.86, 0.5, 0.2, "#eceae2", 0, -s.h / 2 - 0.45); }
     if (s.k > 3) part(0.07, y - s.y + s.h / 2, 0.05, "#a9adad", 0, (s.y - y - s.h / 2) / 2 + s.h / 2);
     if (s.k === 3) {                                       // wall, base course, cap and a pier at each end
