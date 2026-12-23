@@ -11,7 +11,7 @@ export class GroupsPanel {
     const all = race.groups, own = all.findIndex((g) => g.player), bunch = all.findIndex((g) => g.label === "P");
     // Room for eight rows: the front, the bunch and the player's group always stay.
     const keep = new Set([0, own, bunch]); for (let i = 0; i < all.length && keep.size < 8; i++) keep.add(i);
-    this.node.replaceChildren(...all.filter((_, i) => keep.has(i)).map((g) => el("div", { className: g.player ? "me" : "" }, el("b", { textContent: g.label }), el("span", { textContent: g.units.length === 1 ? "1 rider" : `${g.units.length} riders` }, ...(g.threat > 40 ? [el("i", { className: g.threat > 62 ? "risk high" : "risk", title: `Danger ${Math.round(g.threat)} of 100`, textContent: g.threat > 62 ? "danger" : "watch" })] : [])), el("span", { className: "num", textContent: g.behind >= 1 ? gapText(g.behind) : "" }))));
+    this.node.replaceChildren(...all.filter((_, i) => keep.has(i)).map((g) => el("div", { className: g.player ? "me" : "" }, el("b", { textContent: g.label }), el("span", { textContent: g.units.length === 1 ? "1 rider" : `${g.units.length} riders` }, ...(race.overall && g.units.some((u) => u.r.id === race.overall!.leader) ? [el("i", { className: "yellow", title: "The overall leader is here" })] : []), ...(g.threat > 40 ? [el("i", { className: g.threat > 62 ? "risk high" : "risk", title: `Danger ${Math.round(g.threat)} of 100`, textContent: g.threat > 62 ? "danger" : "watch" })] : [])), el("span", { className: "num", textContent: g.behind >= 1 ? gapText(g.behind) : "" }))));
   }
 }
 

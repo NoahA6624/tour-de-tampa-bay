@@ -5,7 +5,7 @@ import type { Env } from "./physics";
 import { makeRider, Ride, type RiderState } from "./ride";
 
 export interface Check { name: string; at: number }
-export interface Splits { name: string; team: string; times: number[] }
+export interface Splits { id: number; name: string; team: string; times: number[] }
 
 /** The course's intermediate time checks on every lap, then the finish. */
 export function timeChecks(course: Course, laps: number): Check[] {
@@ -28,7 +28,7 @@ export class Stopwatch {
 /** Rides the course for one opponent: steady at threshold, plus the reserve spread over the whole distance. */
 export function soloTimes(course: Course, env: Env, r: RiderState, cp: number, wPrime: number, checks: Check[]): number[] {
   const ride = new Ride(course, env, r, { cornerBraking: true, segments: false }), watch = new Stopwatch(checks), guess = checks.at(-1)!.at / 11.5, power = cp + (0.9 * wPrime) / guess;
-  while (watch.times.length < checks.length && ride.time < 4 * 3600) { r.power = power * Math.max(0.6, 1 + r.grade * 6); ride.step(0.2); watch.tick(r, ride.time); }
+  while (watch.times.length < checks.length && ride.time < 24 * 3600) { r.power = power * Math.max(0.6, 1 + r.grade * 6); ride.step(0.2); watch.tick(r, ride.time); }
   return watch.times;
 }
 
@@ -36,8 +36,8 @@ export function soloTimes(course: Course, env: Env, r: RiderState, cp: number, w
 export async function fieldTimes(course: Course, env: Env, teams: Team[], player: RiderState, pro: boolean, checks: Check[], progress: (part: number) => void): Promise<Splits[]> {
   const tt = player.bike.kind === "tt", bikes = BIKES.filter((b) => b.kind === "tt"), all = teams.flatMap((t) => t.riders.filter((q) => q.r !== player).map((q) => ({ q, team: t.name }))), out: Splits[] = [];
   for (const { q, team } of all) {
-    const r = makeRider(q.r.id, q.r.name, { massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero, ttKit: player.ttKit }, tt ? bikes[q.r.id % bikes.length].id : q.r.bike.id, pro ? "pro" : "amateur", q.energy.cp0);
-    out.push({ name: q.r.name, team, times: soloTimes(course, env, r, q.energy.cp0, q.energy.wPrime0, checks) });
+    const r = makeRider(q.r.id, q.r.name, { massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero, ttKit: player.ttKit }, tt ? bikes[q.r.id % bikes.length].id : q.r.bike.id, pro ? "pro" : "amateur", q.energy.cp);
+    out.push({ id: q.r.id, name: q.r.name, team, times: soloTimes(course, env, r, q.energy.cp, q.energy.wPrime0, checks) });
     if (out.length % 4 === 0) { progress(out.length / all.length); await new Promise((f) => setTimeout(f)); }
   }
   return out;

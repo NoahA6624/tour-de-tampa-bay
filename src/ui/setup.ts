@@ -4,14 +4,16 @@ import { PLAN_NAME, ROLE_NAME, type Plan, type Role as RaceRole } from "../sim/f
 import { CRIT_MINUTES, LEVEL_NAME, LEVELS } from "../sim/levels";
 import { KITS } from "../world/kits";
 import { describe, liveWeather, WEATHER_NAME, type Weather, type WeatherChoice } from "../sim/weather";
+import { loadTours, nextStage } from "../sim/tour";
 import { el } from "./dom";
 import { softwareRendering } from "./graphics";
+import { progress } from "./stagerace";
 import { saveSettings, type Settings } from "./settings";
 
 const LB = 2.20462;
 
-/** Resolves with true when the rider asked for a preview of the course, false for a ride. */
-export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, courses: { id: string; name: string; crit?: boolean }[], recover: (() => void) | null): Promise<boolean> {
+/** Resolves with what the rider chose to do. */
+export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, courses: { id: string; name: string; crit?: boolean }[], recover: (() => void) | null): Promise<"ride" | "preview" | "tour"> {
   return new Promise((go) => {
     const slow = softwareRendering() ? el("p", { className: "warn", textContent: "This browser is not using your graphics card, so the ride will be very slow. In Chrome, open chrome://settings/system (in Edge, edge://settings/system), turn on graphics acceleration and relaunch the browser." }) : null;
     let now: Weather | null | undefined; liveWeather().then((w) => { now = w; }, () => { now = null; }).finally(() => { const p = page.querySelector(".sky"); if (p) p.textContent = sky(); });
@@ -57,10 +59,13 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
       }
       const pct: [number, string][] = [[1, "100% (real gradient)"], [0.75, "75%"], [0.5, "50%"], [0.25, "25%"], [0, "Flat"]];
       dev.append(row("Trainer difficulty", pick("difficulty", pct)), row("Feel the draft", tick("feelDraft")));
-      const start = el("button", { className: "go", textContent: "Ride" }); start.onclick = () => { save(); clearInterval(timer); hub.onChange = () => {}; page.remove(); go(false); };
-      const look = el("button", { textContent: "Preview course" }); look.onclick = () => { save(); clearInterval(timer); hub.onChange = () => {}; page.remove(); go(true); };
+      const leave = (to: "ride" | "preview" | "tour") => { save(); clearInterval(timer); hub.onChange = () => {}; page.remove(); go(to); };
+      const going = loadTours().find(nextStage), stages = el("button", { textContent: going ? "Continue" : "Set one up" }); stages.onclick = () => leave("tour");
+      const band = el("div", { className: "band" }, el("div", {}, el("b", { textContent: going?.name ?? "Stage race" }), el("small", { textContent: going ? progress(going) : "Several courses in a row with overall standings and leader jerseys. It is saved after every stage, so you can spread it over days." })), stages);
+      const start = el("button", { className: "go", textContent: "Ride" }); start.onclick = () => { leave("ride"); };
+      const look = el("button", { textContent: "Preview course" }); look.onclick = () => { leave("preview"); };
       const bar = el("div", { className: "start" }, el("span", { textContent: hub.slots.trainer ? "Your trainer sets the power." : "No trainer paired: use the up and down arrows for power." })); if (recover) { const b = el("button", { textContent: "Save unfinished ride" }); b.onclick = recover; bar.append(b); } bar.append(look, start);
-      page.append(el("header", {}, el("h1", { innerHTML: "Tour of<br>Tampa Bay" }), el("p", { textContent: "Race the real streets of St. Petersburg and Tampa." })), ...(slow ? [slow] : []), el("div", { className: "cols" }, ride, you, bike, dev), bar);
+      page.append(el("header", {}, el("h1", { innerHTML: "Tour of<br>Tampa Bay" }), el("p", { textContent: "Race the real streets of St. Petersburg and Tampa." })), ...(slow ? [slow] : []), band, el("div", { className: "cols" }, ride, you, bike, dev), bar);
     };
     hub.onChange = draw; draw(); root.append(page);
     // Live values refresh without rebuilding a form somebody is typing in.
