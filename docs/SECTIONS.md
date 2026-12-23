@@ -36,7 +36,7 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `rename` | `[old, new, km?]`: a business the map still calls by an old name; `""` as the new name removes it, `km` limits it to the one near there |
 | `signs` | `text`, `under` (second line), `at`, `face`, `w`, `h`, `board`, `letters`, `masonry`, `cap`; `kind`: `"entrance"` (a masonry wall), `"street"` (blade on a post), `"traffic"`, `"wall"`, `"pole"`, `"low"`; `up` metres |
 | `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting), `"guard"` (steel road rail); a fence here replaces the course file's own fence beside it; `p` [x,z,x,z,…]; `h` height, `color` |
-| `grounds` | `kind` `"plain"` with `color`, or `"tennis"`, `"basketball"`, `"pool"`…, or `"pond"` for still fresh water; `p` outline; `up` |
+| `grounds` | `kind` `"plain"` with `color`, or `"tennis"`, `"basketball"`, `"pool"`…, `"pond"` for still fresh water, or `"lot"` with `color` for paving that follows the ground; `p` outline; `up` |
 | `props` | `kind`, `at`, `face`, `size`, `color`. Kinds: parasol, lounger, shade, flag, bench, pavilion, planter, flowers, signal, shelter, rock, column, gate, fountain, tank, kayaks (a rack) |
 | `trees` | `[kind, x, z, radius?]`. Kinds: oak, mossy (oak with Spanish moss), leafy, pine, queen, sabal, washingtonia, royal, date, coco, crape, mangrove, palmetto, thicket, norfolk, dead |
 | `cut` | `[x, z, r]`: removes trees found from the air in that circle |

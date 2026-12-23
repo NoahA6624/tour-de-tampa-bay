@@ -442,7 +442,8 @@ for e in load(RAW / "osm.json")["elements"] + (load(RAW / "places.json")["elemen
     away = tree_c.query(p)[0].min()
     if away < hw + 5 or away > (120 if what == "pool" else 420):
         continue
-    grounds.append(dict(t=what, p=np.round(p, 1).ravel().tolist(), y=round(float(np.max(height(p[:, 0], p[:, 1]))), 2)))
+    level = np.vstack([p.mean(0) + (np.roll(p, k, 0) * w + p * (1 - w) - p.mean(0)) * f for f in (1, .75, .5, .25) for k, w in ((0, 0), (1, .33), (1, .67))]) if what in ("tennis", "pickleball", "basketball") else p   # a flat court has to clear the ground under all of it
+    grounds.append(dict(t=what, p=np.round(p, 1).ravel().tolist(), y=round(float(np.max(height(level[:, 0], level[:, 1]))), 2)))
 grounds += placer.grounds
 if grounds:                                               # nothing grows on a court or in a pool
     lots = Image.new("L", (int(SX) + 1, int(SZ) + 1))
