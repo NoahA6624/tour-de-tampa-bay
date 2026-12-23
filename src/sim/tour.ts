@@ -1,6 +1,8 @@
+import { courseInfo } from "../courses";
 import type { Course } from "./course";
 import { Energy } from "./energy";
 import { planAll, playerRacer, type Overall, type Role, type Team } from "./field";
+import { chooseGoals, HILLY, type Aim, type Day, type Goal } from "./goals";
 import { ABILITY, type Level } from "./levels";
 import { normal, rng, type Specialty } from "./profiles";
 import type { Race } from "./race";
@@ -11,7 +13,7 @@ import type { Splits } from "./timetrial";
 export interface Stage { course: string; mode: "race" | "road"; laps: number; minutes: number }
 interface SavedRider { id: number; name: string; specialty: Specialty; massKg: number; heightM: number; aero: number; bike: string; cp: number; wPrime: number; peak: number }
 /** A gap in `riders` is the player's place, whose own numbers come from the setup page every day. */
-interface SavedTeam { name: string; kit: string; riders: (SavedRider | null)[] }
+interface SavedTeam { name: string; kit: string; riders: (SavedRider | null)[]; /** Missing in races saved before teams had goals. */ goal?: Goal }
 export interface Row { id: number; place: number; time: number; bonus: number; points: number; climb: number; down: number }
 export interface Result { mode: Stage["mode"]; at: number; rows: Row[] }
 /** A stage race as it is saved: the same rivals from the first day to the last. */
@@ -24,17 +26,24 @@ const FORM = 0.012;
 /** A time trial gives fewer points than a sprint finish, and no time bonus. */
 const TRIAL_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
+/** The stages as a director sees them in the race book. */
+export const raceBook = (stages: Stage[]): Day[] => stages.map((s) => { const c = courseInfo(s.course); return { title: c?.title ?? s.course, kind: s.mode === "race" ? "trial" : (c?.up ?? 0) > HILLY ? "hills" : "flat", km: s.minutes ? (s.minutes / 60) * 40 : (c?.km ?? 0) * s.laps }; });
+/** A team's goal. The player can change role from day to day: a leader rides for the overall, a sprinter for the sprints. */
+export function goalOf(t: Tour, i: number, role = t.role): Goal | undefined { const g = t.teams[i].goal; return g && !i ? { ...g, gc: role === "leader" ? 0 : g.gc, fast: role === "sprinter" ? 0 : g.fast } : g; }
+/** Our own team's goal can be changed at any time. */
+export function setAim(t: Tour, aim: Aim) { const g = t.teams[0].goal; if (g) g.aim = aim; }
+
 export function createTour(o: Pick<Tour, "name" | "seed" | "ability" | "tactics" | "stages" | "bikes" | "role">, field: Team[]): Tour {
-  const teams = field.map((t) => ({ name: t.name, kit: t.kit, riders: t.riders.map((q) => (q.r.id === 0 ? null : { id: q.r.id, name: q.r.name, specialty: q.specialty, massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero ?? 1, bike: q.r.bike.id, cp: q.energy.cp0, wPrime: q.energy.wPrime0, peak: q.energy.peak })) }));
+  const goals = chooseGoals(field, raceBook(o.stages), o.role), teams = field.map((t, i) => ({ name: t.name, kit: t.kit, riders: t.riders.map((q) => (q.r.id === 0 ? null : { id: q.r.id, name: q.r.name, specialty: q.specialty, massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero ?? 1, bike: q.r.bike.id, cp: q.energy.cp0, wPrime: q.energy.wPrime0, peak: q.energy.peak })), goal: goals[i] }));
   return { v: 1, id: `${o.seed}`, ...o, teams, results: [], tired: Array(teams.flatMap((t) => t.riders).length).fill(0) };
 }
 export const nextStage = (t: Tour): Stage | undefined => t.stages[t.results.length];
 export const stageSeed = (t: Tour) => t.seed + 7919 * (t.results.length + 1);
 
-/** The field on the morning of the next stage, with plans for the day. */
-export function tourField(t: Tour, player: RiderState, role: Role, course: Course): Team[] {
+/** Everybody on the start line, with the legs they have today. */
+function lineUp(t: Tour, player: RiderState, role: Role): Team[] {
   const R = rng(stageSeed(t) + 5), fit = t.ability === "pro" || t.ability === "cat1" ? "pro" : "amateur";
-  const teams = t.teams.map((s, team) => {
+  return t.teams.map((s, team) => {
     const riders = s.riders.map((q) => {
       if (!q) return playerRacer(player, role, t.ability);
       const day = 1 + FORM * Math.max(-2, Math.min(2, normal(R))), r = makeRider(q.id, q.name, { massKg: q.massKg, heightM: q.heightM, aero: q.aero }, q.bike, fit, q.cp), energy = new Energy(q.cp * day, q.wPrime, q.peak, q.massKg, ABILITY[t.ability]);
@@ -42,7 +51,13 @@ export function tourField(t: Tour, player: RiderState, role: Role, course: Cours
     });
     return { name: s.name, kit: s.kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0] } as Team;
   });
-  planAll(teams, course, role, overallNow(t)); return teams;
+}
+/** Gives every team a goal in a race saved before teams had them. */
+export function ensureGoals(t: Tour, player: RiderState, teams = lineUp(t, player, t.role)) { if (t.teams.some((s) => !s.goal)) chooseGoals(teams, raceBook(t.stages), t.role).forEach((g, i) => { t.teams[i].goal ??= g; }); }
+/** The field on the morning of the next stage, with plans for the day. */
+export function tourField(t: Tour, player: RiderState, role: Role, course: Course): Team[] {
+  const teams = lineUp(t, player, role); ensureGoals(t, player, teams); teams.forEach((s, i) => { s.goal = goalOf(t, i, role); });
+  planAll(teams, course, role, overallNow(t), raceBook(t.stages.slice(t.results.length))); return teams;
 }
 
 /** Everybody gets a time, including riders still out on the road when the race was called. */

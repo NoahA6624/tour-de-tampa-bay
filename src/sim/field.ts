@@ -2,17 +2,20 @@ import type { Course } from "./course";
 import { Energy } from "./energy";
 import { ABILITY, type Level } from "./levels";
 import { makeRider, type RiderState } from "./ride";
+import { HILLY, projection, type Day, type Goal } from "./goals";
 import { TEAM_KITS } from "../world/kits";
 import { aeroMultiplier, normal, rng, type Specialty } from "./profiles";
 
-export type Plan = "sprint" | "break" | "late" | "climb";
-export const PLAN_NAME: Record<Plan, string> = { sprint: "Keep it together for a sprint", break: "Get someone in the break", late: "Attack in turns, then send one late", climb: "Pace the climbs hard" };
+export type Plan = "sprint" | "break" | "late" | "climb" | "save";
+export const PLAN_NAME: Record<Plan, string> = { sprint: "Keep it together for a sprint", break: "Get someone in the break", late: "Attack in turns, then send one late", climb: "Pace the climbs hard", save: "Stay safe and save legs" };
+/** Plans for a one-day race: there is nothing to save legs for. */
+export const DAY_PLANS: Plan[] = ["sprint", "break", "late", "climb"];
 export type Role = "leader" | "sprinter" | "attacker" | "helper";
 export const ROLE_NAME: Record<Role, string> = { leader: "Team leader", sprinter: "Sprinter", attacker: "Breakaway rider", helper: "Domestique" };
 export const SPECIALTY_NAME: Record<Specialty, string> = { gc: "All-round leader", sprinter: "Sprinter", climber: "Climber", rouleur: "Rouleur", puncheur: "Puncheur", tt: "Time triallist" };
 
 export interface Racer { r: RiderState; team: number; specialty: Specialty; energy: Energy }
-export interface Team { name: string; kit: string; riders: Racer[]; plan: Plan; suggested: Plan; why: string; /** Who the team rides for today. */ leader: Racer; /** Best placed in the overall standings: kept out of the wind and out of early moves. */ guard?: Racer | null }
+export interface Team { name: string; kit: string; riders: Racer[]; plan: Plan; suggested: Plan; why: string; /** Who the team rides for today. */ leader: Racer; /** Best placed in the overall standings: kept out of the wind and out of early moves. */ guard?: Racer | null; /** Stage races: what the team is here for. */ goal?: Goal; /** Riding for two people today, so one helper stays with the rider for the overall. */ split?: boolean }
 
 export const TEAMS: [string, string][] = TEAM_KITS.map((k) => [k.name, k.id]);
 /** Give every team its colors: the player's own first, Lakewood always, then a draw from the rest. */
@@ -59,33 +62,33 @@ export function buildField(player: RiderState, playerRole: Role, level: Level, c
   return teams;
 }
 
-const sprintScore = (q: Racer) => q.energy.peak / Math.sqrt(q.r.baseCda * 1000);
-const engine = (q: Racer) => q.energy.cp0 / Math.sqrt(q.r.baseCda * 1000);
+export const sprintScore = (q: Racer) => q.energy.peak / Math.sqrt(q.r.baseCda * 1000);
+export const engine = (q: Racer) => q.energy.cp0 / Math.sqrt(q.r.baseCda * 1000);
 /** Chance of winning a bunch sprint, as a softmax over every team's fastest rider. */
 export function sprintOdds(team: Team, teams: Team[]) { const best = teams.map((t) => Math.max(...t.riders.map(sprintScore))), top = Math.max(...best), w = best.map((b) => Math.exp(((b - top) / top) * 14)); return w[teams.indexOf(team)] / w.reduce((a, b) => a + b, 0); }
 
-const climbing = (q: Racer) => q.energy.cp0 / q.r.massKg;
+export const climbing = (q: Racer) => q.energy.cp0 / q.r.massKg;
 /** Metres climbed per kilometre. */
 function hilliness(course: Course) { let up = 0; for (let i = 1; i < course.n; i++) up += Math.max(0, course.d.y[i] - course.d.y[i - 1]); return up / (course.length / 1000); }
 
 /** The overall standings at the start of a stage. One-day races have none. */
 export interface Overall { /** Rider in yellow. */ leader: number; /** Seconds behind yellow, by rider, best placed first. */ gaps: Map<number, number>; /** Stages still to come after this one. */ left: number }
 /** A gap that could still be closed: less as the race runs out of stages. Our estimate. */
-export const reach = (o: Overall) => 40 + 30 * o.left;
+export const reach = (o: Pick<Overall, "left">) => 40 + 30 * o.left;
 export function bestPlaced(team: Team, o: Overall) { const racer = [...team.riders].sort((a, b) => (o.gaps.get(a.r.id) ?? 1e9) - (o.gaps.get(b.r.id) ?? 1e9) || +(b.r.id === o.leader) - +(a.r.id === o.leader))[0]; return { racer, gap: o.gaps.get(racer.r.id) ?? 1e9 }; }
 
-/** Every director's plan for the day. */
-export function planAll(teams: Team[], course: Course, role: Role, overall: Overall | null = null) {
-  const plans = teams.map((t) => (overall ? forTheTour(t, teams, course, role, overall) : { ...forTheDay(t, teams, course, role), guard: null }));
+/** Every director's plan for the day. `days` are the stages of a stage race still to ride, today's first. */
+export function planAll(teams: Team[], course: Course, role: Role, overall: Overall | null = null, days: Day[] | null = null) {
+  const plans = teams.map((t) => (overall || days ? forTheTour(t, teams, course, role, overall, days ?? []) : { ...forTheDay(t, teams, course, role), guard: null, split: false }));
   teams.forEach((t, i) => Object.assign(t, plans[i], { plan: plans[i].suggested }));
 }
 
-type Day = Pick<Team, "suggested" | "why" | "leader">;
+type Orders = Pick<Team, "suggested" | "why" | "leader">;
 /** Race to win today, for the rider the course suits best. */
-function forTheDay(team: Team, teams: Team[], course: Course, role: Role): Day {
+function forTheDay(team: Team, teams: Team[], course: Course, role: Role): Orders {
   const by = (f: (q: Racer) => number) => [...team.riders].sort((a, b) => f(b) - f(a))[0], best = (t: Team, f: (q: Racer) => number) => Math.max(...t.riders.map(f)), fast = by(sprintScore), strong = by(engine), odds = sprintOdds(team, teams);
   const you = team.riders.find((q) => q.r.id === 0), named = (q: Racer) => (q === you ? "You are" : `${q.r.name} is`);
-  if (hilliness(course) > 9 && role !== "sprinter" && role !== "attacker" || hilliness(course) > 9 && !you) {
+  if (hilliness(course) > HILLY && (!you || (role !== "sprinter" && role !== "attacker"))) {
     const goat = you && role === "leader" ? you : by(climbing), rank = teams.filter((t) => best(t, climbing) > climbing(goat)).length;
     if (rank < 4) return { suggested: "climb", leader: goat, why: `${named(goat)} one of the best climbers here.` };
     // Heavy sprinters seldom see the finish of a hilly race with the bunch, so the others gamble on a move.
@@ -98,22 +101,36 @@ function forTheDay(team: Team, teams: Team[], course: Course, role: Role): Day {
   return rank < 3 ? { suggested: "late", leader: strong, why: `Other teams have faster sprinters, but ${strong.r.name} can hold off the bunch over the last few miles.` } : { suggested: "break", leader: strong, why: "Other teams have faster sprinters, so a bunch finish is a losing bet." };
 }
 
-/** Race to the standings: defend yellow, attack it if it is close enough, and otherwise go for the stage. */
-function forTheTour(team: Team, teams: Team[], course: Course, role: Role, o: Overall): Day & Pick<Team, "guard"> {
-  const day = forTheDay(team, teams, course, role), { racer: man, gap } = bestPlaced(team, o), you = man.r.id === 0, name = man.r.name, hilly = hilliness(course) > 9;
-  const climbs = hilly && teams.flatMap((t) => t.riders).filter((q) => climbing(q) > climbing(man)).length < 10, say = (s: number) => (s < 60 ? `${Math.round(s)} seconds` : `${Math.floor(s / 60)}:${`${Math.floor(s % 60)}`.padStart(2, "0")}`);
-  // The player's own choice of role stands: the team rides for them, and looks after its best-placed rider too.
-  const chosen = team.riders.some((q) => q.r.id === 0) && role !== "helper";
-  if (man.r.id === o.leader) {
-    const next = Math.min(...[...o.gaps].filter(([id]) => id !== o.leader).map(([, g]) => g)), both = day.suggested === "sprint" && day.leader !== man;
-    return { suggested: climbs ? "climb" : "sprint", leader: chosen || (both && !climbs) ? day.leader : man, guard: man, why: `${you ? "You lead" : `${name} leads`} overall${next < 1 ? " on a tie-break" : ` by ${say(next)}`}. Control the race and only chase riders who are close on time.${both && !climbs ? ` ${day.leader.r.id === 0 ? "You go" : `${day.leader.r.name} goes`} for the sprint.` : ""}` };
+/**
+ * A day in a stage race. The team's goal was set before the start. The standings and the stages still to come decide
+ * whether it still holds: a climber who is down on time is worth protecting while there are hills ahead.
+ */
+function forTheTour(team: Team, teams: Team[], course: Course, role: Role, o: Overall | null, days: Day[]): Orders & Pick<Team, "guard" | "split"> {
+  const day = forTheDay(team, teams, course, role), field = teams.flatMap((t) => t.riders), end = projection(field, days, o), goal = team.goal, aim = goal?.aim ?? "both", behind = (q: Racer) => (o ? o.gaps.get(q.r.id) ?? 1e9 : 0);
+  const first = o ? bestPlaced(team, o).racer : null, place = o && first ? [...o.gaps.keys()].indexOf(first.r.id) : 99, ahead = days.slice(1), boss = role === "leader" && aim !== "stages" ? team.riders.find((q) => q.r.id === 0) : undefined;
+  // Hopeless only if both the clock and the stages to come say so.
+  const out = (q: Racer) => !!o && behind(q) > reach(o) && end.get(q.r.id)! > reach(o);
+  // Yellow always comes first, then a player who leads the team. With nothing decisive to come, a place in the first three beats any forecast.
+  // Otherwise the rider chosen before the race keeps the job, unless a teammate is clearly better placed to win it.
+  const keep = o && first && first.r.id === o.leader ? first : boss && !out(boss) ? boss : (first && place < 3 && (aim === "stages" || ahead.every((d) => d.kind === "flat")) ? first : null), chances = (q: Racer) => end.get(q.r.id)! - (q.r.id === goal?.gc ? 15 : 0), pick = keep ?? [...team.riders].sort((a, b) => chances(a) - chances(b) || behind(a) - behind(b))[0], man = out(pick) && first && !out(first) ? first : pick, gap = behind(man);
+  const you = man.r.id === 0, name = man.r.name, short = (q: Racer) => (q.r.id === 0 ? "you" : q.r.name.split(" ").at(-1)!), hilly = hilliness(course) > HILLY, hills = ahead.find((d) => d.kind === "hills"), turn = hills ?? ahead.find((d) => d.kind === "trial");
+  const climbs = hilly && field.filter((q) => climbing(q) > climbing(man)).length < 10, say = (s: number) => (s < 60 ? `${Math.round(s)} second${Math.round(s) === 1 ? "" : "s"}` : `${Math.floor(s / 60)}:${`${Math.floor(s % 60)}`.padStart(2, "0")}`), alone = { guard: null, split: false };
+  // The player's own choice of role stands: the team rides for them, and looks after its rider for the overall too.
+  const chosen = team.riders.some((q) => q.r.id === 0) && role !== "helper", two = aim === "both" && day.leader !== man;
+  if (o && man.r.id === o.leader) {
+    const next = Math.min(...[...o.gaps].filter(([id]) => id !== o.leader).map(([, g]) => g)), both = aim !== "gc" && day.suggested === "sprint" && day.leader !== man;
+    return { suggested: climbs ? "climb" : "sprint", leader: chosen || (both && !climbs) ? day.leader : man, guard: man, split: false, why: `${you ? "You lead" : `${name} leads`} overall${next < 1 ? " on a tie-break" : ` by ${say(next)}`}. Control the race and only chase riders who are close on time.${both && !climbs ? ` ${day.leader.r.id === 0 ? "You go" : `${day.leader.r.name} goes`} for the sprint.` : ""}` };
   }
-  if (gap > reach(o)) return { ...day, guard: null, why: `Our best rider is ${say(gap)} down overall, so today is about winning the stage. ${day.why}` };
-  const start = `${you ? "You are" : `${name} is`} ${gap < 1 ? "level on time with" : `${say(gap)} off`} yellow.`;
-  if (chosen) return { ...day, guard: man, why: `${start} ${day.why}` };
-  if (climbs) return { suggested: "climb", leader: man, guard: man, why: `${start} Make the climbs hard and take time there.` };
-  if (day.suggested === "sprint") return { ...day, guard: man, why: `${start} Keep ${you ? "yourself" : "them"} safe near the front, and ride for the sprint.` };
+  if (aim === "stages" && place > 2) return { ...day, ...alone, why: `We are here for stage wins. ${day.why}` };
+  if (out(man)) return { ...day, ...alone, why: `Our best rider is ${say(behind(first!))} down overall, so today is about winning the stage. ${day.why}` };
+  const start = !o ? `${you ? "You are" : `${name} is`} our rider for the overall.` : aim === "stages" ? `We came for stages, but ${you ? "you are" : `${name} is`} ${ordinal(place + 1)} overall, so look after ${you ? "yourself" : "them"}.` : `${you ? "You are" : `${name} is`} ${gap < 1 ? "level on time with" : `${say(gap)} off`} yellow${gap > 40 && turn ? `, with ${turn.title} still to come` : ""}.`;
+  if (chosen && !(role === "leader" && aim === "gc" && you)) return { ...day, guard: man, split: two, why: `${start} ${day.why}` };
+  if (climbs) return { suggested: "climb", leader: chosen ? day.leader : man, guard: man, split: false, why: `${start} Make the climbs hard and take time there.` };
+  // A team here only for the overall has nothing to win on a flat day before the hills, and a lot to lose.
+  if (aim === "gc" && !hilly && hills) return { suggested: "save", leader: man, guard: man, split: false, why: `${start} Nothing to win for us today. Stay near the front, stay out of trouble and save your legs for ${hills.title}.` };
+  if (day.suggested === "sprint") return { ...day, guard: man, split: two, why: `${start} Keep ${you ? "yourself" : "them"} safe near the front, and ${day.leader === man ? "ride for the sprint" : day.leader.r.id === 0 ? "go for the sprint yourself" : `ride for ${short(day.leader)} in the sprint`}.` };
   // Only the first few overall, within touching distance, gamble the day on it. The others race their own race and stay out of trouble.
-  if (gap > reach(o) / 2 || [...o.gaps.keys()].indexOf(man.r.id) > 4) return { ...day, guard: man, why: `${start} ${day.why}` };
-  return { suggested: "late", leader: man, guard: man, why: `${start} Wear them down, then send ${you ? "you" : name.split(" ").at(-1)} late.` };
+  if (!o || gap > reach(o) / 2 || [...o.gaps.keys()].indexOf(man.r.id) > 4) return { ...day, guard: man, split: two, why: `${start} ${day.why}` };
+  return { suggested: "late", leader: man, guard: man, split: false, why: `${start} Wear them down, then ${you ? "go late yourself" : `send ${short(man)} late`}.` };
 }
+const ordinal = (n: number) => ["", "first", "second", "third"][n] ?? `${n}th`;
