@@ -59,5 +59,5 @@ function suggest(team: Team, teams: Team[], course: Course, role: Role): Pick<Te
   if (you && role === "attacker") return { suggested: "break", leader: you, why: "You are here to get up the road." };
   if (odds > 0.15 || (you && role === "sprinter")) return { suggested: "sprint", leader: you && role === "sprinter" ? you : fast, why: `${you && role === "sprinter" ? "You are" : `${fast.r.name} is`} fast enough to win a bunch sprint.` };
   const rank = [...teams].sort((a, b) => Math.max(...b.riders.map(engine)) - Math.max(...a.riders.map(engine))).indexOf(team);
-  return rank < 3 ? { suggested: "late", leader: strong, why: `No fast finisher, but ${strong.r.name} can hold off the bunch over the last few miles.` } : { suggested: "break", leader: strong, why: "No fast finisher here, so a sprint is a losing bet." };
+  return rank < 3 ? { suggested: "late", leader: strong, why: `Other teams have faster sprinters, but ${strong.r.name} can hold off the bunch over the last few miles.` } : { suggested: "break", leader: strong, why: "Other teams have faster sprinters, so a bunch finish is a losing bet." };
 }

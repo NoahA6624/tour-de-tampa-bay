@@ -8,11 +8,12 @@ import { Race } from "../src/sim/race";
 import { makeRider, Ride } from "../src/sim/ride";
 
 const course = new Course(JSON.parse(readFileSync("public/courses/north-loop/course.json", "utf8")));
-export function run(ability: Level, tactics: Level, seed: number, dt = 0.1, watch?: (race: Race) => void) {
+/** `solo`: ride alone at this share of threshold from the gun, instead of sitting in the bunch. */
+export function run(ability: Level, tactics: Level, seed: number, dt = 0.1, watch?: (race: Race) => void, solo = 0) {
   const A = ABILITY[ability], me = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac-sl8", "amateur", A.cp * 75), ride = new Ride(course, { rho: airDensity(24, 0.65), windX: 1.5, windZ: 1 }, me, { cornerBraking: true, segments: true });
   const teams = buildField(me, "helper", ability, course, seed), race = new Race(ride, teams, TACTICS[tactics], 1, "helper", seed, true);
   // Stand-in for a person: holds the wheel of a rider in the middle of the bunch.
-  for (let t = 0; t < 9000 && !race.finished; t += dt) { const w = ride.wheelAhead(me, 14); me.power = Math.min(race.me.energy.max, w ? Math.max(0, me.ftp * 0.72 + (w.s - me.s - 2.4) * 30 + (w.v - me.v) * 130) : me.ftp * 0.68); ride.step(dt); if (watch && Math.floor(t) > Math.floor(t - dt)) watch(race); }
+  for (let t = 0; t < 9000 && !race.finished; t += dt) { const w = solo ? null : ride.wheelAhead(me, 14); me.power = Math.min(race.me.energy.max, w ? Math.max(0, me.ftp * 0.72 + (w.s - me.s - 2.4) * 30 + (w.v - me.v) * 130) : me.ftp * (solo || 0.68)); ride.step(dt); if (watch && Math.floor(t) > Math.floor(t - dt)) watch(race); }
   race.playOut(); return { ride, race, teams };
 }
 const SPEED: Record<Level, [number, number]> = { cat5: [32, 38], cat4: [36, 41], cat3: [38, 43], cat2: [40.5, 46], cat1: [43, 48], pro: [45, 51] };

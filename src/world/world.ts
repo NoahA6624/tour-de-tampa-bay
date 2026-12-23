@@ -100,7 +100,7 @@ export class World {
     if (first && this.riders.get(r)) {
       // Sit just behind the rider's own shoulders, so forearms, hands and bars fill the bottom of the picture. The view leans half as much as the bike.
       const c = this.riders.get(r)!, g = c.group; g.updateMatrixWorld(); cam.position.copy(c.eye.applyMatrix4(g.matrixWorld)); const e = new THREE.Vector3(b.x - b.tz * (b.line * 0.35 + r.lateral * 0.65), b.y + 0.2, b.z + b.tx * (b.line * 0.35 + r.lateral * 0.65)), side = Math.sin(g.rotation.z) * 0.5;
-      this.look.lerp(e, this.snap ? 1 : Math.min(1, dt * 10)); cam.up.set(-r.pose.tz * -side, 1, r.pose.tx * -side); cam.lookAt(this.look); cam.up.set(0, 1, 0); cam.rotateX(-0.20); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } this.snap = false; c.firstPerson = true; return;
+      this.look.lerp(e, this.snap ? 1 : Math.min(1, dt * 10)); cam.up.set(-r.pose.tz * -side, 1, r.pose.tx * -side); cam.lookAt(this.look); cam.up.set(0, 1, 0); cam.rotateX(r.bike.kind === "tt" ? -0.2 : -0.27); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } this.snap = false; c.firstPerson = true; return;
     }
     const v = this.view === 5 ? b.line * 0.5 + r.lateral * 0.5 : lat, target = new THREE.Vector3(b.x - b.tz * v, b.y + lookUp, b.z + b.tx * v);
     this.look.lerp(target, this.snap ? 1 : Math.min(1, dt * 14)); cam.lookAt(this.look); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } this.snap = false;

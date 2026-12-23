@@ -41,11 +41,11 @@ export class Radio {
   missed() { this.line("missed", 60, ["That's gone. Sit back in, we'll find another way.", "Too late for that one. Get back on a wheel and recover."]); }
   caught(me: string) { if (me === "P") this.line("caught", 40, this.by({ attacker: ["All back together. Wait for the lull, then go again.", "They're caught. Someone will counter now, be ready."], sprinter: ["All together. Move up and find a wheel.", "Break's done. This suits us."], any: ["That's the break caught. Expect a counter straight away.", "All back together. Stay near the front."] })); }
   award(a: Award, me: Unit) { const k = a.riders.indexOf(me); if (k >= 0) this.say(k ? `${["", "Second", "Third"][k]} at ${a.segment.name}. Good, now recover.` : `You took ${a.segment.name}! Now get back on a wheel and breathe.`); }
-  order(o: Order) { this.say({ plan: "Okay, back to the plan.", chase: "Right, everyone on the front. Bring them back.", sit: "Nobody pulls. Make the other teams do it.", attack: "Send one. Go when it slows.", leadout: "Line it out. Get him to the front." }[o]); }
+  order(o: Order) { this.say({ plan: "Okay, back to the plan.", chase: "Right, everyone on the front. Bring them back.", sit: "Nobody pulls. Make the other teams do it.", attack: "Send one. Go when it slows.", leadout: "Line it out. Get our sprinter to the front." }[o]); }
 
   tick(q: Situation) {
     this.now = q.time; const { left } = q, once = 1e9;
-    if (q.time > 4) this.line("start", once, this.by({ leader: [`Long way to go. Stay sheltered, stay fed, and stay in the front third.`], sprinter: ["Quiet day until the finish. Every watt you save now you get back in the sprint."], attacker: ["First moves will come early. Don't chase everything, pick one with good legs in it."], any: [`We ride for ${first(this.team.leader.r.name)} today. Keep him out of the wind.`] }));
+    if (q.time > 4) this.line("start", once, this.by({ leader: [`Long way to go. Stay sheltered, stay fed, and stay in the front third.`], sprinter: ["Quiet day until the finish. Every watt you save now you get back in the sprint."], attacker: ["First moves will come early. Don't chase everything, pick one with good legs in it."], any: [q.protected ? "The team rides for you today. Stay sheltered and stay near the front." : `We ride for ${first(this.team.leader.r.name)} today. Keep them out of the wind.`] }));
     if (q.group !== this.was) {
       if (q.group[0] === "E" && this.was === "P") this.line("away", 90, ["You've got a gap. Settle in, short turns, everyone works.", "Nice. Don't look back. Find a pace you can hold."]);
       if (q.group === "P" && this.was[0] === "A") this.line("back", 60, ["You're back in. Drink, sit in, recover."]);

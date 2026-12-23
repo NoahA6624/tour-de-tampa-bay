@@ -83,9 +83,9 @@ export class Cyclist {
   }
 
   /** Head and shoulders are left out when looking through this rider's eyes; the arms, hands and bike stay. */
-  set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.mat.look.armCut.value = this.tt ? 0.03 : 0.62; this.headGear.visible = !on; for (const e of this.extras) if (e.parent === this.bones.head) e.visible = !on; }
+  set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.mat.look.armCut.value = 0.03; this.headGear.visible = !on; for (const e of this.extras) if (e.parent === this.bones.head) e.visible = !on; }
   /** Where the camera sits for the rider's own view, in the bike's space. */
-  get eye() { return this.tt ? V(0, 1.36, 0.24) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.04 + 0.10 * this.stand); }
+  get eye() { return this.tt ? V(0, 1.36, 0.33) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.15 + 0.10 * this.stand); }
 
   update(r: RiderState, dt: number, distance = 0) {
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);

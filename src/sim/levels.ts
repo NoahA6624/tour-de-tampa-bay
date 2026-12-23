@@ -36,10 +36,10 @@ export interface Tactics {
   sprintFrom: [number, number];
 }
 export const TACTICS: Record<Level, Tactics> = {
-  cat5: { attacks: 40, attacksAfterBreak: 34, shut: 0.88, attackFor: [10, 20], attackAt: 2.0, order: 0.2, temperature: 0.9, leash: 16, sprintFrom: [160, 420] },
-  cat4: { attacks: 44, attacksAfterBreak: 34, shut: 0.88, attackFor: [15, 30], attackAt: 1.95, order: 0.35, temperature: 0.7, leash: 17, sprintFrom: [170, 380] },
-  cat3: { attacks: 40, attacksAfterBreak: 26, shut: 0.88, attackFor: [20, 45], attackAt: 1.85, order: 0.5, temperature: 0.5, leash: 18, sprintFrom: [180, 330] },
-  cat2: { attacks: 34, attacksAfterBreak: 16, shut: 0.82, attackFor: [30, 60], attackAt: 1.75, order: 0.68, temperature: 0.35, leash: 20, sprintFrom: [180, 300] },
+  cat5: { attacks: 36, attacksAfterBreak: 20, shut: 0.88, attackFor: [10, 20], attackAt: 2.0, order: 0.2, temperature: 0.9, leash: 16, sprintFrom: [160, 420] },
+  cat4: { attacks: 38, attacksAfterBreak: 20, shut: 0.88, attackFor: [15, 30], attackAt: 1.95, order: 0.35, temperature: 0.7, leash: 17, sprintFrom: [170, 380] },
+  cat3: { attacks: 36, attacksAfterBreak: 16, shut: 0.88, attackFor: [20, 45], attackAt: 1.85, order: 0.5, temperature: 0.5, leash: 18, sprintFrom: [180, 330] },
+  cat2: { attacks: 32, attacksAfterBreak: 12, shut: 0.82, attackFor: [30, 60], attackAt: 1.75, order: 0.68, temperature: 0.35, leash: 20, sprintFrom: [180, 300] },
   cat1: { attacks: 28, attacksAfterBreak: 8, shut: 0.72, attackFor: [40, 80], attackAt: 1.65, order: 0.82, temperature: 0.22, leash: 19, sprintFrom: [180, 270] },
   pro: { attacks: 24, attacksAfterBreak: 2, shut: 0.66, attackFor: [50, 110], attackAt: 1.55, order: 0.96, temperature: 0.1, leash: 17, sprintFrom: [170, 240] },
 };
