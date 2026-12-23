@@ -168,6 +168,23 @@ class Site:
             i = int(km * 1000 / self.step)
             self.taken[np.hypot(*(np.mgrid[0:self.shape[0], 0:self.shape[1]] - (self.C[i][::-1] + [self.sz / 2, self.sx / 2])[:, None, None])) < 45] = True
 
+    def mown(self):
+        """Parks and golf courses, where grass is cut under the trees, unless the map calls that part a wood."""
+        im, o = Image.new("L", self.shape[::-1]), self.course["origin"]
+        g, wild = ImageDraw.Draw(im), ("wood", "scrub", "wetland", "heath")
+        shapes = []
+        for e in load(ROOT / "data/raw" / self.cid / "osm.json")["elements"]:
+            t = e.get("tags", {})
+            kind = 0 if t.get("natural") in wild or t.get("landuse") == "forest" else 1 if t.get("leisure") in ("park", "golf_course", "garden", "marina", "playground") or t.get("landuse") in ("cemetery", "recreation_ground", "grass", "residential", "commercial", "retail") else None
+            if kind is None:
+                continue
+            for w in [e] + e.get("members", []):
+                if len(w.get("geometry") or []) > 3 and w.get("role") != "inner":
+                    shapes.append((kind, [((q["lon"] - o["lon"]) * o["mx"] + self.sx / 2, -(q["lat"] - o["lat"]) * o["my"] + self.sz / 2) for q in w["geometry"]]))
+        for kind, p in sorted(shapes, key=lambda q: -q[0]):
+            g.polygon(p, fill=kind)
+        return np.array(im) > 0
+
     def px(self, p):
         p = np.atleast_2d(p)
         return np.clip((p[:, 1] + self.sz / 2).astype(int), 0, self.shape[0] - 1), np.clip((p[:, 0] + self.sx / 2).astype(int), 0, self.shape[1] - 1)
@@ -279,6 +296,7 @@ def plant(cid, write=True):
             new.append((x, z, r / .85 if kind == LEAFY else r, kind))
     # Undergrowth: thick along the edge of a wood, thinner inside. Gardens under old oaks are not a wood.
     woods = (ndimage.uniform_filter((real | scrub).astype(np.float32), 31) > .7) & (real | scrub)
+    woods &= ~s.mown()
     if s.houses:
         v, u = s.px(np.array(s.houses))
         lots = np.ones(s.shape, bool)
