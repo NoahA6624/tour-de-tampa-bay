@@ -16,6 +16,7 @@ import { Hud } from "./ui/hud";
 import { Timing } from "./ui/panels";
 import { preview } from "./ui/preview";
 import { Recorder } from "./ui/recorder";
+import { report } from "./ui/report";
 import { raceTable, trialTable } from "./ui/results";
 import { loadSettings, type Settings } from "./ui/settings";
 import { showMenu } from "./ui/menu";
@@ -83,7 +84,7 @@ async function main() {
   const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };
   const pause = () => { if (over) return; paused = !paused; hud.toast(paused ? "Paused" : "Riding", paused ? "Press P to carry on" : "", paused ? 1e6 : 1); };
   const shot = () => { shoot = true; }, video = new ScreenRecorder(canvas, (on, note) => { hud.recording(on); hud.toast(on ? "Recording" : "Recording stopped", note, 3); }), record = () => { void video.toggle(); };
-  const hud = new Hud(ui, ride, s, { keyboard, race, timing, camera, pause, shot, record, end: () => { if (!tour || !begun || confirm("Stop this stage? It will not count, and you will have to ride it again from the start.")) finish("Ride over"); } });
+  const hud = new Hud(ui, ride, s, { keyboard, race, timing, samples: rec.samples, camera, pause, shot, record, end: () => { if (!tour || !begun || confirm("Stop this stage? It will not count, and you will have to ride it again from the start.")) finish("Ride over"); } });
   // The weather moves on during a long ride. A time trial keeps the conditions its field was timed in.
   const watching = s.weather === "live" && !timing ? setInterval(() => { void liveWeather().then((w) => { Object.assign(ride.env, rideEnv(w)); world.setWeather(w); if (w.words !== weather.words && begun && !paused && !over) hud.toast(describe(w, s.imperial), "Weather", 5); weather = w; }).catch(() => {}); }, 15 * 60e3) : 0;
   if (!begun) hud.toast(race ? "On the start line" : "Start pedalling", (keyboard ? "Press the up arrow to add power" : "The clock starts with your first pedal stroke") + (noForecast ? ". The weather service did not answer, so it is a clear day" : ""), 1e6);
@@ -92,14 +93,14 @@ async function main() {
     if (!e.repeat) { if (k === "s") shot(); if (k === "r") record(); } if (over) return;
     if (k.startsWith("Arrow") || k === " ") e.preventDefault(); held.add(k); if (!e.repeat && (k === "ArrowLeft" || k === "ArrowRight")) tapped = k === "ArrowRight" ? 1 : -1;
     if (keyboard && k === "ArrowUp") sim = Math.min(1500, sim + (e.shiftKey ? 50 : 10)); if (keyboard && k === "ArrowDown") sim = Math.max(0, sim - (e.shiftKey ? 50 : 10));
-    if (keyboard && k === " ") sprint = true; if (e.repeat) return; if (k === "c") camera(); if (k === "p") pause(); if (k === "h") document.body.classList.toggle("bare"); if (/^[1-5]$/.test(k)) hud.orders?.give(+k - 1);
+    if (keyboard && k === " ") sprint = true; if (e.repeat) return; if (k === "c") camera(); if (k === "g") hud.graph(); if (k === "p") pause(); if (k === "h") document.body.classList.toggle("bare"); if (/^[1-5]$/.test(k)) hud.orders?.give(+k - 1);
   });
   addEventListener("keyup", (e) => { held.delete(e.key); if (e.key === " ") sprint = false; }); addEventListener("blur", () => { held.clear(); sprint = false; });
   addEventListener("beforeunload", (e) => { if (unsaved || (!over && rec.samples.length > 60)) e.preventDefault(); });
   const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 
   function finish(heading: string) {
-    if (over) return; over = true; clearInterval(watching); const U = s.imperial ? 1609.344 : 1000, item = (k: string, v: string) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: v }));
+    if (over) return; over = true; clearInterval(watching); const stopped = heading === "Ride over", laps = [...ride.laps], segments = [...ride.results];
     const done = s.mode === "race" ? timing!.watch.times.at(-1) : race?.me.finish, t = heading === "Ride over" ? ride.time : done ?? ride.time, gone = Math.max(0, p.s), climbed = ride.elevationGain; let table: Node | null = null;
     let rows: Row[] | null = null, after: HTMLElement[] = [];
     if (heading !== "Ride over" && race) { race.playOut(); ride.elevationGain = climbed; const all = race.standings(), me = all.find((q) => q.unit === race!.me)!; heading = me.place === 1 ? "You won" : `You finished ${ordinal(me.place)}`; table = raceTable(race, all, !tour); if (tour) rows = roadRows(race); }
@@ -111,7 +112,12 @@ async function main() {
       after = [el("section", {}, el("h2", { textContent: last ? "Final standings" : `Standings after stage ${day}` }), standings(t)), el("div", { className: "acts" }, note, again)];
     } else if (tour) after = [el("p", { textContent: `Stage ${day} does not count until you finish it. Ride it again from the stage race page.` })];
     const save = el("button", { className: "go", textContent: "Save ride file" }); save.disabled = rec.samples.length < 2; save.onclick = () => { rec.save(ride); save.textContent = "Saved to Downloads"; };
-    ui.append(el("div", { className: "end" }, el("h1", { textContent: heading }), el("dl", {}, item("Time", clock(t, true)), item(s.imperial ? "Miles" : "Kilometres", (gone / U).toFixed(2)), item(s.imperial ? "Average mph" : "Average km/h", t ? ((gone / t) * 3600 / U).toFixed(1) : "0"), item("Average watts", `${Math.round(rec.averagePower)}`)), ...(table ? [el("div", { className: "tables" }, el("section", {}, ...(tour ? [el("h2", { textContent: `Stage ${day}: ${stageTitle(stage!)}` })] : []), table), ...after.slice(0, 1))] : after), ...(table ? after.slice(1) : []), el("div", { className: "acts" }, save, ...(tour ? [button("Back to the stage race", () => { location.hash = `race=${tour!.id}`; location.reload(); }, "go")] : []), button("Back to the home screen", () => { location.href = location.pathname; })), el("p", { textContent: "Upload the file at strava.com/upload/select, or in Garmin Connect under Import Data. Strava files it as a Virtual Ride." })));
+    // A race stopped early has no result, except to say what that means for a stage.
+    const results = table ? [el("h2", { className: "result", textContent: heading }), ...after.slice(1), el("div", { className: "tables" }, el("section", {}, ...(tour ? [el("h2", { textContent: `Stage ${day}: ${stageTitle(stage!)}` })] : []), table), ...after.slice(0, 1))] : after.length ? [el("h2", { className: "result", textContent: heading }), ...after] : null;
+    const kind = s.mode === "free" ? "Free ride" : `${s.mode === "race" ? "Time trial" : crit ? "Criterium" : "Road race"}${stopped ? ", stopped early" : ""}`, title = COURSES.find((c) => c.id === s.course)!.title;
+    const page = report({ name: tour ? `${tour.name}, stage ${day}: ${title}` : title, kind, s, samples: rec.samples, seconds: t, meters: gone, climbed, laps, segments, results, note: "Upload the file at strava.com/upload/select, or in Garmin Connect under Import Data. Strava files it as a Virtual Ride.",
+      buttons: [save, ...(tour ? [button("Back to the stage race", () => { location.hash = `race=${tour!.id}`; location.reload(); }, "go")] : []), button("Back to the home screen", () => { location.href = location.pathname; })] });
+    document.body.classList.add("over"); ui.append(page.node); page.focus();
   }
 
   let last = performance.now();

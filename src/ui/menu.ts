@@ -30,7 +30,8 @@ export function showMenu(root: HTMLElement, s: Settings, hub: DeviceHub, recover
     const head = (title: string, text: string) => el("header", {}, el("h1", { textContent: title }), el("p", { textContent: text })), foot = (...b: HTMLElement[]) => el("div", { className: "start" }, el("span", {}), ...b);
     const num = (get: () => number, set: (v: number) => void, min: number, max: number) => { const i = el("input", { type: "number", min: `${min}`, max: `${max}`, step: "any", value: `${+get().toFixed(1)}` }); i.onchange = () => { const v = Number(i.value); if (i.value !== "" && Number.isFinite(v)) set(Math.min(max, Math.max(min, v))); i.value = `${+get().toFixed(1)}`; save(); }; return i; };
     const pick = <K extends keyof Settings>(k: K, opts: [Settings[K], string][], redraw = false) => select(opts, s[k], (v) => { s[k] = v; save(); if (redraw) draw(); });
-    const tick = (k: "ttKit" | "feelDraft" | "cornerBraking") => { const i = el("input", { type: "checkbox", checked: s[k] }); i.onchange = () => { s[k] = i.checked; save(); draw(); }; return i; };
+    const tick = (k: "ttKit" | "feelDraft" | "cornerBraking" | "graph") => { const i = el("input", { type: "checkbox", checked: s[k] }); i.onchange = () => { s[k] = i.checked; save(); draw(); }; return i; };
+    const beats = () => { const i = el("input", { type: "number", min: "100", max: "230", value: s.maxHr ? `${s.maxHr}` : "" }), show = () => { i.value = s.maxHr ? `${s.maxHr}` : ""; }; i.onchange = () => { const v = Math.round(Number(i.value)); if (i.value === "" && !i.validity.badInput) s.maxHr = 0; else if (v > 0) s.maxHr = Math.min(230, Math.max(100, v)); show(); save(); }; return i; };
     const far = (km: number) => `${(s.imperial ? km / 1.609344 : km).toFixed(1)} ${s.imperial ? "mi" : "km"}`, high = (m: number) => `${Math.round(s.imperial ? m * 3.28084 : m)} ${s.imperial ? "ft" : "m"}`;
 
     /** One card for each course that suits this kind of ride. */
@@ -94,12 +95,12 @@ export function showMenu(root: HTMLElement, s: Settings, hub: DeviceHub, recover
         el("div", { className: "cols" }, part("Rider", row("Units", pick("imperial", [[true, "Miles, pounds"], [false, "Kilometres, kilos"]], true)),
           row(`Weight (${imp ? "lb" : "kg"})`, imp ? num(() => s.weightKg * LB, (v) => { s.weightKg = v / LB; }, 80, 330) : num(() => s.weightKg, (v) => { s.weightKg = v; }, 36, 150)),
           row(`Height (${imp ? "in" : "cm"})`, imp ? num(() => s.heightM / INCH, (v) => { s.heightM = v * INCH; }, 54, 84) : num(() => s.heightM * 100, (v) => { s.heightM = v / 100; }, 137, 213)),
-          row("Threshold power (W)", num(() => s.ftp, (v) => { s.ftp = v; }, 60, 550))),
+          row("Threshold power (W)", num(() => s.ftp, (v) => { s.ftp = v; }, 60, 550)), row("Maximum heart rate (optional)", beats()), hint("Sets the heart rate zones in the ride report.")),
           part("Bikes", row("Road bike", pick("bike", BIKES.filter((b) => b.kind !== "tt").map((b) => [b.id, `${bikeName(b.id)} (${kinds[b.kind].toLowerCase()})`])), true),
             row("Time trial bike", pick("ttBike", [...BIKES.filter((b) => b.kind === "tt").map((b): [string, string] => [b.id, bikeName(b.id)]), ["", "None, use my road bike"]], true), true),
             s.ttBike ? row("Time trial position", pick("fit", [["amateur", "Typical amateur"], ["pro", "Wind-tunnel pro"]])) : row("Aero suit and TT helmet", tick("ttKit")), hint(s.ttBike ? "Road races and criteriums are always on the road bike." : "The suit and helmet are for riding against the clock. You hold a full tuck and get no draft.")),
           part("Trainer", row("Difficulty", pick("difficulty", [[1, "100% (real gradient)"], [0.75, "75%"], [0.5, "50%"], [0.25, "25%"], [0, "Flat"]])), row("Feel the draft", tick("feelDraft")), hint("With this on, the trainer eases off when you sit on a wheel.")),
-          part("Game", row("Slow down for corners", tick("cornerBraking")), row("Graphics", pick("quality", [["low", "Low (720p)"], ["medium", "Medium (900p)"], ["high", "High (Full HD)"]])))),
+          part("Game", row("Slow down for corners", tick("cornerBraking")), row("Power graph while riding", tick("graph")), row("Graphics", pick("quality", [["low", "Low (720p)"], ["medium", "Medium (900p)"], ["high", "High (Full HD)"]])))),
         part("Jersey", kits), foot(act("Done", () => show(home), "go")));
     };
 
