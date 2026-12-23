@@ -130,6 +130,8 @@ export class Race {
   }
   /** The team's best-placed rider in a stage race, who is spared the work. */
   private saved(u: Unit) { return this.team(u).guard?.r === u.r; }
+  /** Rides for the rider in yellow. Never true in a one-day race. */
+  private holds(team: Team) { return !!this.overall && team.guard?.r.id === this.overall.leader; }
   private placed(u: { r: RiderState }) { return this.overall?.gaps.get(u.r.id) ?? 1e9; }
   /** Seconds the best-placed of these riders has to gain on this team's own best before passing them, or null when that is no concern. */
   private margin(units: Unit[], team: Team) {
@@ -138,7 +140,7 @@ export class Race {
   }
   /** The gap a team will put up with: in a stage race a harmless break gets more, one that threatens its place gets less. */
   private room(k: number, ahead: Unit[], allowed: number) {
-    const m = this.margin(ahead, this.teams[k]); if (m === null) return allowed; const yellow = this.teams[k].guard?.r.id === this.overall!.leader;
+    const m = this.margin(ahead, this.teams[k]); if (m === null) return allowed; const yellow = this.holds(this.teams[k]);
     if (yellow) return clamp(m * 0.75, 4, this.teams[k].leader === this.teams[k].guard ? allowed * 2.5 : allowed); return m < allowed ? Math.max(4, (m + allowed) / 2) : allowed;
   }
   private push(u: Unit, finale: boolean) {
@@ -222,7 +224,7 @@ export class Race {
     this.gaps.push(gap); if (this.gaps.length > 16) this.gaps.shift(); const closing = away && this.gaps[0] > 0 ? (this.gaps[0] - gap) / (2 * this.gaps.length) : 0, ahead = this.groups[i - 1], reacting = t < this.reactUntil && (!ahead || gap - ahead.behind < 20);
     const upRoad = this.groups.slice(0, i).flatMap((q) => q.units);
     /** Yellow is riding away from this team. Everybody works then, near the end even the leader. */
-    const slipping = (k: number) => !!away && !!this.overall && this.teams[k].guard?.r.id === this.overall.leader && !upRoad.some((u) => u.r.id === this.overall!.leader) && gap > this.room(k, upRoad, allowed);
+    const slipping = (k: number) => !!away && this.holds(this.teams[k]) && !upRoad.some((u) => u.r.id === this.overall!.leader) && gap > this.room(k, upRoad, allowed);
     const pickers = (team: number, n: number, keep = away ? 0.18 : 0.35) => us.filter((u) => u.team === team && ((!this.saved(u) && this.team(u).leader.r !== u.r) || (this.saved(u) && slipping(team) && rest < 12000)) && u.energy.left > keep && !u.cracked).sort((a, b) => b.energy.cp - a.energy.cp).slice(0, n);
     let chasing = 0; const blockers = new Set<number>();
     // Never chase a teammate, unless a big group has gone with only one of ours in it and not the one we ride for.
@@ -251,7 +253,7 @@ export class Race {
     // A chase of one or two gets help from whoever else is tired of waiting.
     if (chasing < (away ? 6 : 4)) {
       // Tempo: at pro level the teams with a sprinter share it, lower down whoever feels like it.
-      const can = us.filter((u) => u.energy.left > (chasing ? 0.25 : 0.5) && !u.cracked && !this.saved(u) && !(u.team === 0 && this.order === "sit")), free = can.filter((u) => !blockers.has(u.team)), fresh = free.length ? free : can, duty = T.order > 0.6 ? fresh.filter((u) => (this.team(u).plan === "sprint" || this.team(u).guard?.r.id === this.overall?.leader) && this.team(u).leader.r !== u.r) : fresh;
+      const can = us.filter((u) => u.energy.left > (chasing ? 0.25 : 0.5) && !u.cracked && !this.saved(u) && !(u.team === 0 && this.order === "sit")), free = can.filter((u) => !blockers.has(u.team)), fresh = free.length ? free : can, duty = T.order > 0.6 ? fresh.filter((u) => (this.team(u).plan === "sprint" || this.holds(this.team(u))) && this.team(u).leader.r !== u.r) : fresh;
       const slot = Math.floor(t / 75), pool = (duty.length ? duty : fresh).sort((a, b) => ((a.r.id * 7 + slot * 5) % 41) - ((b.r.id * 7 + slot * 5) % 41)); for (const u of pool.filter((q) => !q.worker).slice(0, (away ? 6 : 4) + Math.round(T.order * 2) - chasing)) { u.worker = true; u.effort = blockers.has(u.team) ? 0.82 : clamp((chasing ? this.chase : 0.88 + 0.08 * T.order + (away && gap < 60 ? 0.04 : 0)) + normal(this.R) * 0.06 * (1 + T.temperature) + (rest < 12000 ? 0.05 : 0) + (away ? 0.02 : 0), 0.7, 1.4); }
     }
   }
@@ -331,7 +333,7 @@ export class Race {
     const fresh = this.units.filter((u) => u.team === 0 && u !== me && P.units.includes(u)), ours = this.teams[0], lead = ours.leader.r === me.r || ours.guard?.r === me.r, tired = P.units.reduce((a, u) => a + u.energy.left, 0) / P.units.length;
     const onFront = mine.label === "P" && mine.head - me.r.s < 1.5; this.frontSince = onFront ? this.frontSince + 1 : 0;
     const virtual = this.virtual();
-    this.radio.tick({ virtual: virtual && { name: virtual.unit.r.name, by: virtual.by, you: virtual.unit === me, mate: virtual.unit.team === 0, own: this.team(virtual.unit).guard?.r.id === this.overall!.leader, defend: ours.guard?.r.id === this.overall!.leader }, threat: front === P ? 0 : front.threat, able: fresh.filter((u) => u.energy.left > 0.6 && !u.cracked && u.r !== ours.leader.r).map((u) => u.r.name), spent: fresh.filter((u) => u.energy.left < 0.3).map((u) => u.r.name), protected: lead, plan: ours.plan, edge: me.energy.left - tired, climbing: me.r.grade > 0.02, time: this.time, left: this.left, group: mine.label, gap: mine.behind - P.behind, breakGap: front === P ? 0 : P.behind, breakSize: front === P ? 0 : front.units.length, mates: front === P ? [] : front.units.filter((u) => u.team === 0 && u !== me).map((u) => u.r.name), reserve: me.energy.left, onFront: this.frontSince, position: P.units.indexOf(me) / P.units.length, laps: this.minutes ? (this.counting ? this.lapsToGo : 99) : null, half: this.time > this.minutes * 30, next: this.lines.find((l) => l.segment && l.at > me.r.s) ?? null, s: me.r.s, tired: this.units.find((u) => u.team === 0 && u !== me && u.cracked)?.r.name ?? null });
+    this.radio.tick({ virtual: virtual && { name: virtual.unit.r.name, by: virtual.by, you: virtual.unit === me, mate: virtual.unit.team === 0, own: this.holds(this.team(virtual.unit)), defend: this.holds(ours) }, threat: front === P ? 0 : front.threat, able: fresh.filter((u) => u.energy.left > 0.6 && !u.cracked && u.r !== ours.leader.r).map((u) => u.r.name), spent: fresh.filter((u) => u.energy.left < 0.3).map((u) => u.r.name), protected: lead, plan: ours.plan, edge: me.energy.left - tired, climbing: me.r.grade > 0.02, time: this.time, left: this.left, group: mine.label, gap: mine.behind - P.behind, breakGap: front === P ? 0 : P.behind, breakSize: front === P ? 0 : front.units.length, mates: front === P ? [] : front.units.filter((u) => u.team === 0 && u !== me).map((u) => u.r.name), reserve: me.energy.left, onFront: this.frontSince, position: P.units.indexOf(me) / P.units.length, laps: this.minutes ? (this.counting ? this.lapsToGo : 99) : null, half: this.time > this.minutes * 30, next: this.lines.find((l) => l.segment && l.at > me.r.s) ?? null, s: me.r.s, tired: this.units.find((u) => u.team === 0 && u !== me && u.cracked)?.r.name ?? null });
   }
 
   /** A rider up the road who would take yellow if the race stopped here. */
