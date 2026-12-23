@@ -19,6 +19,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 from scipy.spatial import cKDTree
+import sections as detail
 from fetch_data import NAIP, get
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -26,6 +27,7 @@ REACH = 330          # metres on both sides of the road that get a photo
 TILE = 1000          # metres per photo, at one pixel per metre
 NEAR = 75            # from here on clumps stand in for single trees
 BAND = 150           # cover is compared within this distance of the road
+BACK = 30            # trees this far from the road need no shadow; src/world/trees.ts knows them by 32 added to their kind
 OAK, COCO, FAN, ROYAL, DATE, PINE, MANGROVE, LEAFY, NORFOLK, SABAL, PALMETTO, DEAD, MOSSY, THICKET, QUEEN, CRAPE, WOOD, PINEWOOD, SWAMP = range(19)
 
 
@@ -97,7 +99,7 @@ def canopy(a):
     mean = ndimage.uniform_filter(lum, 7)
     rough = np.sqrt(np.maximum(ndimage.uniform_filter(lum ** 2, 7) - mean ** 2, 0)) / (mean + 20)
     green = ndimage.uniform_filter((n - r) / (n + r + 1), 3) > .13
-    k = green & (mean < 115) & (rough > .075)
+    k = green & (mean < 115) & (rough > .075) & (ndimage.uniform_filter(lum, 11) > 46)     # darker still is the shadow of a tall building
     k = ndimage.binary_opening(ndimage.binary_closing(k))
     gaps = ndimage.binary_closing(k, iterations=3) & ~k    # shade between crowns, but no clearing
     k |= gaps & (mean < 80)
@@ -112,6 +114,8 @@ class Site:
         self.cid, out = cid, ROOT / "public/courses" / cid
         self.course, self.cfg = load(out / "course.json"), load(ROOT / f"tools/courses/{cid}.json")
         c, sc = self.course, load(out / "scenery.json")
+        self.look = self.cfg.get("look", {})
+        detail.merge_look(self.look, [q for b in self.cfg.get("borrow", []) for q in detail.borrow(ROOT, cid, b)] + detail.load(ROOT, cid))
         self.C, self.hw, self.step, (self.sx, self.sz) = np.column_stack([c["x"], c["z"]]), c["roadHalfWidth"], c["step"], c["size"]
         self.shape, self.road = (int(np.ceil(self.sz)), int(np.ceil(self.sx))), cKDTree(self.C)
         (gw, gh), t = c["terrain"], np.fromfile(out / "terrain.bin", "<i2")
@@ -155,7 +159,7 @@ class Site:
             dot(q["x"], q["z"], 3.5)
         for x, z, *_ in sc.get("cattle", []) + sc.get("bales", []) + sc.get("towers", []):
             dot(x, z, 4)
-        for x, z, r in self.cfg.get("look", {}).get("clear", []):
+        for x, z, r in self.look.get("clear", []):
             dot(x, z, r)
         for q in sc["signs"]:                              # and riders still have to be able to read the signs
             dot(q["x"], q["z"], 4)
@@ -234,6 +238,14 @@ def plant(cid, write=True):
     # New trees take after the natural ones around them; street palms and the like do not spread.
     wild = s.trees[np.isin(s.trees[:, 3], [OAK, PINE, MANGROVE, LEAFY, SABAL, MOSSY])]
     kin = cKDTree(wild[:, :2])
+    shores = s.look.get("mangroves", [])
+
+    def tidal(x, z):
+        """On ground the tide reaches, along the stretches known for their mangroves, nothing else makes a forest."""
+        v, u = [int(q[0]) for q in s.px([x, z])]
+        km = s.near[v, u] * s.step / 1000
+        return s.ground[v, u] < 1 and any(a - .1 < km < b + .1 for a, b in shores)
+
     trunks = {}
     for x, z, size, k in s.trees:
         if k not in (THICKET, PALMETTO):
@@ -271,7 +283,7 @@ def plant(cid, write=True):
         x, z = p[k]
         r = rng.uniform(6.5, 9)
         if fine(x, z, NEAR - 10) and crown(x, z, r, .62):
-            q = wild[rng.choice(kin.query([x, z], 6)[1]), 3]
+            q = MANGROVE if tidal(x, z) else wild[rng.choice(kin.query([x, z], 6)[1]), 3]
             new.append((x, z, r, PINEWOOD if q == PINE else SWAMP if q == MANGROVE else WOOD))
     for turn in range(3):
         v, u, p = spots(bare & (s.away < REACH), 1.6)
@@ -282,6 +294,10 @@ def plant(cid, write=True):
                 continue
             kind = int(wild[rng.choice(kin.query([x, z], 8)[1]), 3])
             r = np.clip(depth[v[k], u[k]] * 1.15, 2.3, 6.2) * rng.uniform(.8, 1.05)
+            if r < 3 and s.away[v[k], u[k]] > BAND:        # too small to be missed from there
+                continue
+            if tidal(x, z):
+                kind = MANGROVE
             if kind == SABAL and r > 3 and rng.random() < .5:
                 kind = LEAFY
             if kind == PINE:
@@ -296,7 +312,7 @@ def plant(cid, write=True):
             new.append((x, z, r / .85 if kind == LEAFY else r, kind))
     # Undergrowth: thick along the edge of a wood, thinner inside. Gardens under old oaks are not a wood.
     woods = (ndimage.uniform_filter((real | scrub).astype(np.float32), 31) > .7) & (real | scrub)
-    woods &= ~s.mown()
+    woods &= ~s.mown() | (ndimage.uniform_filter(real.astype(np.float32), 71) > .85)     # a solid forest is one whatever the map says
     if s.houses:
         v, u = s.px(np.array(s.houses))
         lots = np.ones(s.shape, bool)
@@ -316,7 +332,7 @@ def plant(cid, write=True):
         a, b = int(x // 6), int(z // 6)
         if any((x - q) ** 2 + (z - w) ** 2 < gap * gap for i in (-1, 0, 1) for j in (-1, 0, 1) for q, w in grown.get((a + i, b + j), ())):
             continue
-        q = wild[rng.choice(kin.query([x, z], 4)[1]), 3]
+        q = MANGROVE if tidal(x, z) else wild[rng.choice(kin.query([x, z], 4)[1]), 3]
         if q == MANGROVE:
             continue
         grown.setdefault((a, b), []).append((x, z))
@@ -332,8 +348,11 @@ def plant(cid, write=True):
     names = ["oak", "coco", "fan", "royal", "date", "pine", "mangrove", "leafy", "norfolk", "sabal", "palmetto", "dead", "mossy", "thicket", "queen", "crape", "wood", "pinewood", "swamp"]
     print("  planted:", {names[k]: int(c_) for k, c_ in enumerate(np.bincount(new[:, 3].astype(int))) if c_})
     if write:
+        new[(new[:, 3] < WOOD) & (s.road.query(new[:, :2])[0] > BACK), 3] += 32
         unit = s.course["treeUnit"]
         np.round(new * [1 / unit, 1 / unit, 10, 1]).astype("<i2").tofile(ROOT / f"public/courses/{cid}/cover.bin")
+        # What was measured, for the tests: share of the ground under real trees, and under those in the game before and after.
+        (ROOT / f"public/courses/{cid}/cover.json").write_text(json.dumps(dict(real=round(w(a), 4), before=round(w(b), 4), after=round(w(c), 4))), encoding="utf8")
     return s, real, scrub, new
 
 
