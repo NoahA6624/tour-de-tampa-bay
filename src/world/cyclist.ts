@@ -121,7 +121,7 @@ export class Cyclist {
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);
     this.t += dt; this.lean = ease(this.lean, Math.atan((r.v * r.v * r.pose.curv) / 9.81), 5); this.low = ease(this.low, r.tuck, 3); this.tired = ease(this.tired, r.fatigue ?? 0, 0.5);
     const hard = r.power / r.ftp, less = this.up ? 0.8 : 1;   // once standing, a rider sits again only when the effort really drops
-    this.up = !this.suit && r.cadence > 0 && (hard > 1.9 * less || (r.grade > 0.05 * less && hard > 1.15 * less)); this.rise = ease(this.rise, this.up ? 1 : 0, 5); this.stand = ease(this.stand, this.rise, 5); this.cad = ease(this.cad, r.cadence, 4); this.drops = ease(this.drops, !this.tt && r.v > 9 && (hard > 1.9 || r.v > 16) ? 1 : 0, 3);
+    this.up = !this.suit && r.cadence > 0 && (hard > 1.9 * less || (r.grade > 0.05 * less && hard > (this.up ? 1.05 : 1.15))); this.rise = ease(this.rise, this.up ? 1 : 0, 5); this.stand = ease(this.stand, this.rise, 5); this.cad = ease(this.cad, r.cadence, 4); this.drops = ease(this.drops, !this.tt && r.v > 9 && (hard > 1.9 || r.v > 16) ? 1 : 0, 3);
     this.roll += (r.v * dt) / R; this.angle += (this.cad / 60) * Math.PI * 2 * dt; const g = this.group;
     // A little slack at each border, so nobody flickers between two levels.
     const slack = 0.6, was = this.level, level = distance < MID - (was > 0 ? slack : 0) ? 0 : distance < FAR - (was > 1 ? slack : 0) ? 1 : 2;
