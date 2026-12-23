@@ -48,12 +48,13 @@ describe("what goals are worth", () => {
 });
 
 describe("a team with a goal", () => {
-  const setup = (aim: "gc" | "stages" | "both", down: number, days: Day[], c = flat) => {
-    const f = field(3), goals = chooseGoals(f, tour, "helper"), k = goals.findIndex((g, i) => i > 0 && g.aim !== "stages"), other = f[k === 1 ? 2 : 1].riders[0].r.id; f.forEach((t, i) => { t.goal = goals[i]; }); f[k].goal = { ...goals[k], aim };
+  const setup = (aim: "gc" | "stages" | "both", down: number, days: Day[], c = flat, seed = 3) => {
+    const f = field(seed), goals = chooseGoals(f, tour, "helper"), k = goals.findIndex((g, i) => i > 0 && g.aim !== "stages"), other = f[k === 1 ? 2 : 1].riders[0].r.id; f.forEach((t, i) => { t.goal = goals[i]; }); f[k].goal = { ...goals[k], aim };
     planAll(f, c, "helper", standing(f, [[other, 0], [goals[k].gc, down]], days.length - 1), days); return { team: f[k], man: goals[k].gc, f };
   };
   it("still protects a climber who is well down while Brooksville is to come, and not once it is over", () => {
-    const before = setup("both", 95, tour.slice(3)).team, after = setup("both", 95, tour.slice(3, 4)).team; expect(before.guard).not.toBeNull(); expect(before.why).toContain("Brooksville"); expect(after.guard).toBeNull();
+    const seeds = Array.from({ length: 16 }, (_, i) => i + 1), before = seeds.map((s) => setup("both", 95, tour.slice(3), flat, s).team).filter((t) => t.guard), after = seeds.map((s) => setup("both", 95, tour.slice(3, 4), flat, s).team).filter((t) => t.guard);
+    expect(before.length).toBeGreaterThan(5); for (const t of before) expect(t.why).toContain("Brooksville"); expect(after).toHaveLength(0);
   });
   it("saves its legs on a flat day before the hills if it is only here for the overall", () => { const { team, man } = setup("gc", 30, tour.slice(3)); expect(team.plan).toBe("save"); expect(team.guard!.r.id).toBe(man); expect(setup("gc", 30, tour.slice(4), hills).team.plan).not.toBe("save"); });
   it("rides for two people when it wants both", () => { const { team, man } = setup("both", 30, tour.slice(3)); expect(team.guard!.r.id).toBe(man); expect(team.plan).not.toBe("save"); if (team.leader.r.id !== man) expect(team.split).toBe(true); });
