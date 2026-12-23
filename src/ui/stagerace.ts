@@ -6,7 +6,7 @@ import { buildField, dress, ROLE_NAME, type Role } from "../sim/field";
 import { AIM_NAME, type Aim } from "../sim/goals";
 import { CRIT_MINUTES, LEVEL_NAME, LEVELS, type Level } from "../sim/levels";
 import { makeRider } from "../sim/ride";
-import { createTour, deleteTour, goalOf, jerseys, loadTours, nextStage, overall, ranking, riderOf, saveTour, setAim, teamRanking, type Stage, type Tour } from "../sim/tour";
+import { createTour, deleteTour, ensureGoals, goalOf, jerseys, loadTours, nextStage, overall, ranking, riderOf, saveTour, setAim, teamRanking, type Stage, type Tour } from "../sim/tour";
 import { clock, el, gapText, ordinal } from "./dom";
 import { table } from "./results";
 import type { Settings } from "./settings";
@@ -48,6 +48,8 @@ export function showTours(root: HTMLElement, s: Settings, hub: DeviceHub, open?:
     const head = (title: string, text: string) => el("header", {}, el("h1", { textContent: title }), el("p", { textContent: text })), foot = (...b: HTMLElement[]) => el("div", { className: "start" }, el("span", {}), ...b);
     const erase = (t: Tour, after: () => void) => { const b = act("Delete", () => { if (b.textContent === "Delete") { b.textContent = "Delete for good"; return; } deleteTour(t.id); after(); }); return b; };
 
+    const you = () => makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM }, "tarmac-sl8", s.fit, s.ftp);
+
     function list() {
       const all = loadTours(); if (!all.length) return build(true);
       page.replaceChildren(head("Stage races", "Your races are saved in this browser after every stage. Come back whenever you like."),
@@ -77,7 +79,7 @@ export function showTours(root: HTMLElement, s: Settings, hub: DeviceHub, open?:
       };
       let busy = false; const create = async () => { if (busy) return; busy = true; await make(); busy = false; };
       const make = async () => {
-        const seed = (Date.now() % 1e9) + 1, me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM }, "tarmac-sl8", s.fit, s.ftp), file = await fetch(`courses/${days[0].course}/course.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (!file) { error.hidden = false; error.textContent = "The course did not load. Check that the launcher window is still open, then try again."; return; }
+        const seed = (Date.now() % 1e9) + 1, me = you(), file = await fetch(`courses/${days[0].course}/course.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (!file) { error.hidden = false; error.textContent = "The course did not load. Check that the launcher window is still open, then try again."; return; }
         const field = buildField(me, s.role, level, new Course(file), seed); dress(field, s.kit, seed);
         const bikes = { race: BIKES.find((b) => b.id === s.bike)?.kind === "tt" ? s.bike : BIKES.find((b) => b.kind === "tt")!.id, road: BIKES.find((b) => b.id === s.bike)?.kind === "tt" ? "tarmac-sl8" : s.bike };
         const t = createTour({ name: name.trim() || "Stage race", seed, ability: level, tactics, stages: days, bikes, role: s.role }, field);
@@ -88,6 +90,7 @@ export function showTours(root: HTMLElement, s: Settings, hub: DeviceHub, open?:
     }
 
     function show(t: Tour) {
+      ensureGoals(t, you());
       const aim = t.teams[0].goal, next = nextStage(t), keep = () => { saveTour(t); }, all = overall(t), mine = all.findIndex((q) => q.id === 0), kinds = BIKES.filter((b) => (next?.mode === "road" ? b.kind !== "tt" : true));
       const stages = t.stages.map((q, i) => { const r = t.results[i], me = r?.rows.find((x) => x.id === 0); return el("li", { className: i === t.results.length ? "next" : "" }, el("b", { textContent: stageTitle(q) }), el("small", { textContent: `${kind(q)}, ${stageLength(q, s.imperial)}` }), el("span", { textContent: r ? `${who(t, r.rows[0].id)} won${me && me.place > 1 ? `, you were ${ordinal(me.place)}` : ""}` : i === t.results.length ? "Next" : "" })); });
       const ahead = next ? [el("h2", { textContent: `Stage ${t.results.length + 1}: ${stageTitle(next)}` }), el("label", { className: "row wide" }, "Bike", select(kinds.map((b) => [b.id, `${b.brand} ${b.model}${b.kind === "tt" ? " (time trial)" : ""}`]), t.bikes[next.mode], (b) => { t.bikes[next.mode] = b; keep(); })),

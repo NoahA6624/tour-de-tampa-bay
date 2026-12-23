@@ -36,11 +36,11 @@ A one-day race is ridden to win that day. In a stage race every team first decid
 
 - **The overall:** the four teams whose best rider should gain the most time in the time trials and the hills. If every stage is flat, that is whoever can win the bonus seconds.
 - **Stage wins:** everybody else.
-- **Both:** a team that also has a better than 12% chance in a bunch sprint. It rides for its sprinter on flat days, and keeps one helper with the rider for the overall.
+- **Both:** a team that also has a better than 12% chance in a bunch sprint. It rides for its sprinter on flat days, while one helper stays with the rider for the overall and does no other work.
 
 You can see every team's goal on the race page, and change your own before any stage.
 
-Each morning the director adds the time a rider should still gain to where they stand now. So a climber who is well down stays protected while Brooksville is to come, and a team drops the overall for stages once its rider can no longer win it. A team there only for the overall saves its legs on flat days before the hills.
+Each morning the director adds the time a rider should still gain to where they stand now. So a climber who is well down stays protected while Brooksville is to come. With only flat stages left, a rider in the first three is protected whatever the forecast. A team drops the overall for stages once its rider can no longer win it. A team there only for the overall saves its legs on flat days before the hills.
 
 Time trial gains come from power and drag. In the hills, each 1% more threshold per kilo is worth about 0.1 seconds per kilometre, the middle of what simulated Brooksville races gave. The rest of the numbers here are **estimates**.
 

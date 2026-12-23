@@ -20,17 +20,17 @@ export function outlook(field: Racer[], days: Day[]): Map<number, number> {
   return new Map(field.map((q) => [q.r.id, ((trial * 1000) / 11.5) * (engine(q) / power - 1) / 3 + hills * HILL_GAIN * 100 * (climbing(q) / light - 1)]));
 }
 
-/** Every team's goal for the race, from its riders and the stages to come. */
+/** Every team's goal for the race, from its riders and the stages to come. The riders named are the best for the job, whatever role the player has that day. */
 export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
   const field = teams.flatMap((t) => t.riders), worth = outlook(field, days), chance = (q: Racer) => worth.get(q.r.id)!, decisive = days.some((d) => d.kind !== "flat"), sprints = days.some((d) => d.kind === "flat");
   const picks = teams.map((t) => {
-    const top = (f: (q: Racer) => number) => [...t.riders].sort((a, b) => f(b) - f(a))[0], you = t.riders.find((q) => q.r.id === 0), fast = you && role === "sprinter" ? you : top(sprintScore);
+    const top = (f: (q: Racer) => number) => [...t.riders].sort((a, b) => f(b) - f(a))[0], you = t.riders.find((q) => q.r.id === 0), quick = top(sprintScore), fast = you && role === "sprinter" ? you : quick, able = decisive ? top(chance) : quick;
     // With no hills or time trials, the overall comes down to bonus seconds in the sprints.
-    return { fast, gc: you && role === "leader" ? you : decisive ? top(chance) : fast, odds: sprintOdds(t, teams) };
+    return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams) };
   });
   return picks.map((p) => {
     const better = decisive ? picks.filter((q) => chance(q.gc) > chance(p.gc)).length : picks.filter((q) => q.odds > p.odds).length, overall = days.length > 1 && better < 4, sprint = sprints && p.odds > 0.12;
-    const aim: Aim = overall ? (sprint ? "both" : "gc") : "stages"; return { aim, suggested: aim, gc: p.gc.r.id, fast: p.fast.r.id };
+    const aim: Aim = overall ? (sprint ? "both" : "gc") : "stages"; return { aim, suggested: aim, gc: p.able.r.id, fast: p.quick.r.id };
   });
 }
 

@@ -40,10 +40,10 @@ export function createTour(o: Pick<Tour, "name" | "seed" | "ability" | "tactics"
 export const nextStage = (t: Tour): Stage | undefined => t.stages[t.results.length];
 export const stageSeed = (t: Tour) => t.seed + 7919 * (t.results.length + 1);
 
-/** The field on the morning of the next stage, with plans for the day. */
-export function tourField(t: Tour, player: RiderState, role: Role, course: Course): Team[] {
+/** Everybody on the start line, with the legs they have today. */
+function lineUp(t: Tour, player: RiderState, role: Role): Team[] {
   const R = rng(stageSeed(t) + 5), fit = t.ability === "pro" || t.ability === "cat1" ? "pro" : "amateur";
-  const teams = t.teams.map((s, team) => {
+  return t.teams.map((s, team) => {
     const riders = s.riders.map((q) => {
       if (!q) return playerRacer(player, role, t.ability);
       const day = 1 + FORM * Math.max(-2, Math.min(2, normal(R))), r = makeRider(q.id, q.name, { massKg: q.massKg, heightM: q.heightM, aero: q.aero }, q.bike, fit, q.cp), energy = new Energy(q.cp * day, q.wPrime, q.peak, q.massKg, ABILITY[t.ability]);
@@ -51,8 +51,12 @@ export function tourField(t: Tour, player: RiderState, role: Role, course: Cours
     });
     return { name: s.name, kit: s.kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0] } as Team;
   });
-  if (t.teams.some((s) => !s.goal)) chooseGoals(teams, raceBook(t.stages), role).forEach((g, i) => { t.teams[i].goal ??= g; });
-  teams.forEach((s, i) => { s.goal = goalOf(t, i, role); });
+}
+/** Gives every team a goal in a race saved before teams had them. */
+export function ensureGoals(t: Tour, player: RiderState, teams = lineUp(t, player, t.role)) { if (t.teams.some((s) => !s.goal)) chooseGoals(teams, raceBook(t.stages), t.role).forEach((g, i) => { t.teams[i].goal ??= g; }); }
+/** The field on the morning of the next stage, with plans for the day. */
+export function tourField(t: Tour, player: RiderState, role: Role, course: Course): Team[] {
+  const teams = lineUp(t, player, role); ensureGoals(t, player, teams); teams.forEach((s, i) => { s.goal = goalOf(t, i, role); });
   planAll(teams, course, role, overallNow(t), raceBook(t.stages.slice(t.results.length))); return teams;
 }
 
