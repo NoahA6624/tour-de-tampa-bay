@@ -67,6 +67,7 @@ export class Ride {
   private lapStart = 0;
   private segStart = new Map<number, number>();
   private manualUntil = 0;
+  private steered = 0;
   private near: Wake[] = [];
 
   constructor(readonly course: Course, readonly env: Env, player: RiderState, readonly opt: RideOptions) {
@@ -136,6 +137,9 @@ export class Ride {
   private steerRider(r: RiderState, dt: number) {
     const max = this.course.d.roadHalfWidth - 0.7;
     if (r === this.player) {
+      // A new press starts from where the rider is, not from an earlier move, and even a quick tap shifts them about half a metre.
+      if (this.steer !== 0 && this.steer !== this.steered) r.lateralGoal = r.lateral + this.steer * 0.6;
+      this.steered = this.steer;
       if (this.steer !== 0) { r.lateralGoal += this.steer * 2.6 * dt; this.manualUntil = this.time + 6; }
       else if (this.time > this.manualUntil) {
         // Like Zwift, drift onto the wheel ahead when there is one; otherwise ride the racing line.

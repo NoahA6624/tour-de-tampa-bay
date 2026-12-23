@@ -72,7 +72,7 @@ async function main() {
   else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit));
   load.remove();
 
-  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0, shoot = false; const held = new Set<string>();
+  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0, shoot = false; const held = new Set<string>(); let tapped = 0;
   const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };
   const pause = () => { if (over) return; paused = !paused; hud.toast(paused ? "Paused" : "Riding", paused ? "Press P to carry on" : "", paused ? 1e6 : 1); };
   const shot = () => { shoot = true; }, video = new ScreenRecorder(canvas, (on, note) => { hud.recording(on); hud.toast(on ? "Recording" : "Recording stopped", note, 3); }), record = () => { void video.toggle(); };
@@ -83,7 +83,7 @@ async function main() {
   addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (!e.repeat) { if (k === "s") shot(); if (k === "r") record(); } if (over) return;
-    if (k.startsWith("Arrow") || k === " ") e.preventDefault(); held.add(k);
+    if (k.startsWith("Arrow") || k === " ") e.preventDefault(); held.add(k); if (!e.repeat && (k === "ArrowLeft" || k === "ArrowRight")) tapped = k === "ArrowRight" ? 1 : -1;
     if (keyboard && k === "ArrowUp") sim = Math.min(1500, sim + (e.shiftKey ? 50 : 10)); if (keyboard && k === "ArrowDown") sim = Math.max(0, sim - (e.shiftKey ? 50 : 10));
     if (keyboard && k === " ") sprint = true; if (e.repeat) return; if (k === "c") camera(); if (k === "p") pause(); if (k === "h") document.body.classList.toggle("bare"); if (/^[1-5]$/.test(k)) hud.orders?.give(+k - 1);
   });
@@ -112,7 +112,8 @@ async function main() {
     const live = hub.power, w = keyboard ? sim + (sprint ? s.ftp * 2 : 0) : live ?? 0;
     if (!begun) { if (w <= 0) return; begun = true; hud.toast("Go!", COURSES.find((c) => c.id === s.course)!.name, 2); }
     if (paused || over) return;
-    ride.steer = (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0);
+    // A tap can begin and end between two frames, so it still counts for one.
+    ride.steer = (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0) || (held.has("ArrowRight") ? 0 : tapped); tapped = 0;
     for (let left = dt; left > 1e-6 && !over; ) {
       const h = Math.min(left, 1 / 30); left -= h;
       // Power readings arrive in steps about once a second; ease between them so speed stays smooth.
