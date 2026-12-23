@@ -9,6 +9,8 @@ import { makeRider, Ride } from "./sim/ride";
 import { chosen, describe, liveWeather, rideEnv, type Weather } from "./sim/weather";
 import { jerseys, loadTours, nextStage, overallNow, record as addStage, roadRows, saveTour, stageSeed, tourField, trialRows, type Row, type Tour } from "./sim/tour";
 import { bestTimes, fieldTimes, keepBest, timeChecks } from "./sim/timetrial";
+import { Roam } from "./sim/roam";
+import { Journey, loadNetwork } from "./journey";
 import { showBus } from "./ui/bus";
 import { screenshot, ScreenRecorder } from "./ui/capture";
 import { button, clock, el, ordinal } from "./ui/dom";
@@ -29,9 +31,9 @@ const ui = document.getElementById("ui")!, canvas = document.getElementById("vie
 /** Sprint and climb points belong in free rides and road stages, never in a prologue that is being raced. */
 const pointsCount = (s: Settings) => s.mode === "free" || (s.mode === "road" && s.course !== "prologue");
 
-function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>, weather: Weather) {
+function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>, weather: Weather, course = files.course) {
   const road = s.mode === "road", env = rideEnv(weather);
-  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, /* For a time trial on a road bike. It would switch off drafting anywhere else. */ ttKit: s.ttKit && !s.ttBike && s.mode === "race" }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) && !(road && files.course.d.criterium) });
+  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, /* For a time trial on a road bike. It would switch off drafting anywhere else. */ ttKit: s.ttKit && !s.ttBike && s.mode === "race" }, s.bike, s.fit, s.ftp), ride = new Ride(course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) && !(road && files.course.d.criterium) });
   if (s.mode === "free" && s.partners) {
     const r = rng(2026); ride.addPartners(Array.from({ length: s.partners }, (_, i) => { const m = 72 + normal(r) * 6; return makeRider(i + 1, NAMES[i], { massKg: m, heightM: 1.79 + normal(r) * 0.05 + (m - 72) * 0.004, aero: aeroMultiplier("rouleur", 0, r) }, GROUP_BIKES[i % GROUP_BIKES.length]); }));
     ride.partnerPower = s.partnerWkg * 72;
@@ -57,11 +59,12 @@ async function main() {
   hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
   const bar = el("i"), title = el("h1", { textContent: "Closing the roads" }), load = el("div", { className: "load" }, title, el("div", { className: "bar" }, bar)), show = (part: number) => { bar.style.width = `${part * 100}%`; }; ui.append(load);
   const forecast = s.weather === "live" ? liveWeather().catch(() => null) : Promise.resolve(chosen(s.weather, s.tempC, s.windMs, s.windFrom));
-  let files, world: World, weather: Weather, noForecast = false;
-  try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, s.quality, !pointsCount(s), weather); world.enter(await world.build(files, null)); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
+  let files, world: World, weather: Weather, noForecast = false, net: Awaited<ReturnType<typeof loadNetwork>> = null;
+  try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, s.quality, !pointsCount(s), weather); net = s.mode === "free" && !looking ? await loadNetwork(files.course, s.course) : null; world.enter(await world.build(files, net)); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
   catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
 
-  const { course } = files, ride = makeRide(s, files, weather), p = ride.player, rec = new Recorder(!testing && !looking), seed = tour ? stageSeed(tour) : Number(auto.get("seed")) || (Date.now() % 1e6) + 1, wears = tour ? jerseys(tour) : new Map<number, string>();
+  // In a free ride the roads are open: the rider can turn off the course, and leave for another one.
+  const roam = net && new Roam(files.course, net, 0), course = roam ?? files.course, ride = makeRide(s, files, weather, course), p = ride.player, rec = new Recorder(!testing && !looking), seed = tour ? stageSeed(tour) : Number(auto.get("seed")) || (Date.now() % 1e6) + 1, wears = tour ? jerseys(tour) : new Map<number, string>();
   if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
   let field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
@@ -120,6 +123,9 @@ async function main() {
     document.body.classList.add("over"); ui.append(page.node); page.focus();
   }
 
+  const follow = () => { if (!roam) return; const at = ride.riders.map((r) => r.s); roam.follow(p.s, Math.max(...at), Math.min(...at)); };
+  const journey = roam && new Journey(world, ride, roam, s.course, (id) => hud.toast(COURSES.find((c) => c.id === id)!.title, "Welcome to", 5)); follow();
+
   let last = performance.now();
   const advance = (dt: number) => {
     const tap = tapped; tapped = 0;   // a tap can begin and end between two frames, so it still counts for one
@@ -131,7 +137,7 @@ async function main() {
       const h = Math.min(left, 1 / 30); left -= h;
       // Power readings arrive in steps about once a second; ease between them so speed stays smooth.
       p.power += (w - p.power) * Math.min(1, h * (keyboard ? 3 : 6)); if (w === 0 && p.power < 2) p.power = 0; p.cadence = hub.cadence ?? (p.power > 5 ? Math.min(112, 82 + (p.power / s.ftp) * 8) : 0);
-      ride.step(h); rec.tick(ride, hub.hr, hub.cadence);
+      ride.step(h); follow(); rec.tick(ride, hub.hr, hub.cadence);
       if (timing?.watch.tick(p, ride.time)) { const n = timing.watch.times.length; if (n === timing.checks.length) finish("You finished"); else hud.toast(...timing.call(n - 1), 8); }
       if (race?.finished) finish("You finished");
     }
@@ -139,7 +145,7 @@ async function main() {
   };
   const frame = (now: number) => {
     const wall = Math.max(0, (now - last) / 1000), dt = Math.min(wall, 0.25); last = now; advance(dt);
-    world.render(p, course, paused || over ? 0 : dt, wall);
+    journey?.tick(now); world.render(p, course, paused || over ? 0 : dt, wall);
     if (shoot) { shoot = false; void screenshot(canvas).then((ok) => hud.toast(ok ? "Screenshot" : "No screenshot", ok ? "Saved to Downloads" : "The browser refused to make one", 1.5)); }
     hud.update(hub.hr, hub.cadence ?? (keyboard && p.power > 5 ? p.cadence : null)); if (!document.hidden) requestAnimationFrame(frame);
   };
@@ -147,6 +153,6 @@ async function main() {
   setInterval(() => { if (document.hidden) { const now = performance.now(); advance(Math.min((now - last) / 1000, 65)); last = now; } }, 500);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } });
   requestAnimationFrame((t) => { last = t; frame(t); });
-  if (import.meta.env.DEV) Object.assign(window, { dbg: { ride, race, timing, world, hub, hud, rec, step: advance, jump: (km: number) => { p.s = km * 1000; ride.step(0.001); world.setView(world.view); }, draw: () => frame(performance.now()) } });
+  if (import.meta.env.DEV) Object.assign(window, { dbg: { roam, journey, ride, race, timing, world, hub, hud, rec, step: advance, jump: (km: number) => { p.s = km * 1000; follow(); ride.step(0.001); world.setView(world.view); }, draw: () => frame(performance.now()) } });
 }
 main();

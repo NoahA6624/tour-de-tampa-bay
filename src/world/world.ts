@@ -38,13 +38,15 @@ export const CAMERAS = ["Chase", "Close", "Side", "Front", "Helicopter", "First 
 
 export interface CourseFiles { scenery: Scenery; course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; base: string; overview: THREE.Texture; veg: THREE.Texture }
 
+/** Riders and surfaces are the same on every course. */
+let common: Promise<unknown> | null = null;
 export async function loadCourse(id: string, progress: (done: number, total: number) => void): Promise<CourseFiles> {
   const base = `courses/${id}/`; let done = 0, total = 10;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
   /** Optional file: without it the course only has fewer trees. A dev server answers with a web page when it is missing. */
   const extra = async (f: string) => { const r = await fetch(base + f); if (r.ok && !r.headers.get("content-type")?.includes("html")) return new Int16Array(await r.arrayBuffer()); console.warn(`${base + f} is missing; run tools/tree_cover.py`); return new Int16Array(0); };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
-  const riders = Promise.all([track(loadRiders()), loadSurfaces()]);
+  const riders = track((common ??= Promise.all([loadRiders(), loadSurfaces()])));
   const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
   const [scenery, buildings, roads, water, terrain, noted, cover, veg, overview] = await Promise.all([
@@ -124,6 +126,8 @@ export class World {
     this.reveal = [...place.bare, ...place.stream.group.children.filter((o) => { const g = o.userData.near as boolean | undefined; return !g; })]; for (const o of this.reveal) o.visible = false;
     this.scene.remove(old.group); this.retire(old);
   }
+  /** Frees a course that was loaded but not needed after all. */
+  discard(p: Place) { this.retire(p); }
   private retire(p: Place) {
     p.stream.clear(); p.aerial.free(); p.water.free(); p.files.overview.dispose(); p.files.veg.dispose();
     p.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (!m.geometry) return; m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); for (const q of [m.material].flat()) q.dispose(); });
