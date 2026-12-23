@@ -30,11 +30,11 @@ function interior(wet: boolean, base: string, accent: string) {
 }
 
 /** The team meeting on the bus before a stage or a race: one page with the course, the plan and everybody's role, and one with the standings. */
-export function showBus(root: HTMLElement, m: Meeting): Promise<{ role: Role; teams: Team[] }> {
+export function showBus(root: HTMLElement, m: Meeting): Promise<{ role: Role; teams: Team[]; /** Ride on the trainer by the bus first. */ warm: boolean }> {
   return new Promise((go) => {
     const { course, tour: t, imperial } = m, crit = m.minutes > 0, U = imperial ? 1609.344 : 1000, dist = (metres: number) => `${(metres / U).toFixed(1)} ${imperial ? "mi" : "km"}`;
     let { role, teams } = m, page: Page = "Plan", us = teams[0], picked: Plan | null = null; const kit = kitById(us.kit), pts = !m.points ? [] : crit ? course.d.segments.filter((s) => s.type === "sprint") : course.d.segments;
-    const screen = el("div", { className: "screen" }), said = el("p"), start = el("button", { className: "go", textContent: m.trial ? "To the start ramp" : "To the start line" }), tabs = el("div", { className: "tabs" });
+    const screen = el("div", { className: "screen" }), said = el("p"), warm = el("button", { className: "go plain", textContent: "Warm up" }), start = el("button", { className: "go", textContent: "Go to the start" }), tabs = el("div", { className: "tabs" });
     const again = () => { teams = m.replan(role); us = teams[0]; if (picked) changePlan(us, picked, role); draw(); };
 
     const map = el("canvas", { width: 760, height: 560 }), prof = el("canvas", { width: 1200, height: 170 }), marks = m.trial ? checkMarks(course) : segmentMarks(course, pts), g = map.getContext("2d")!; g.scale(2, 2); drawMap(g, course, fitMap(course, 380, 280), marks, 380); drawProfile(prof.getContext("2d")!, course, marks, 1200, 170);
@@ -65,9 +65,9 @@ export function showBus(root: HTMLElement, m: Meeting): Promise<{ role: Role; te
     const draw = () => {
       tabs.replaceChildren(...(t ? (["Plan", "Standings"] as Page[]) : []).map((p) => { const b = el("button", { textContent: p, className: p === page ? "on" : "" }); b.onclick = () => { page = p; draw(); }; return b; })); screen.replaceChildren(...(page === "Plan" ? plan() : ranks())); screen.scrollTop = 0;
     };
-    start.onclick = () => { node.remove(); go({ role, teams }); };
+    for (const b of [warm, start]) b.onclick = () => { node.remove(); go({ role, teams, warm: b === warm }); };
     const art = el("div", { className: "cabin" }), disc = el("i"); art.innerHTML = interior(m.wet, kit.base, kit.accent); disc.style.background = `linear-gradient(135deg,${kit.base} 50%,${kit.accent} 50%)`;
-    const node = el("div", { className: "bus" }, art, el("div", { className: "tv" }, el("header", {}, el("div", {}, el("h1", { textContent: us.name }), el("p", { textContent: t ? `Stage ${t.results.length + 1} of ${t.stages.length}: ${m.title}` : m.title })), tabs), screen, el("footer", {}, disc, el("div", {}, el("small", { textContent: "Sports director" }), said), start)));
+    const node = el("div", { className: "bus" }, art, el("div", { className: "tv" }, el("header", {}, el("div", {}, el("h1", { textContent: us.name }), el("p", { textContent: t ? `Stage ${t.results.length + 1} of ${t.stages.length}: ${m.title}` : m.title })), tabs), screen, el("footer", {}, disc, el("div", {}, el("small", { textContent: "Sports director" }), said), el("div", { className: "acts" }, warm, start))));
     draw(); root.append(node); start.focus();
   });
 }

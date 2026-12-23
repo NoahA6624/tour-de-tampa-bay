@@ -1,6 +1,6 @@
 import { COURSES } from "./courses";
 import { DeviceHub } from "./devices/hub";
-import { buildField, dress, planAll, playerRacer, type Role, type Team } from "./sim/field";
+import { buildField, dress, planAll, playerRacer, type Racer, type Role, type Team } from "./sim/field";
 import { changePlan } from "./sim/jobs";
 import { CRIT_MINUTES, TACTICS } from "./sim/levels";
 import { aeroMultiplier, normal, rng } from "./sim/profiles";
@@ -21,6 +21,8 @@ import { raceTable, trialTable } from "./ui/results";
 import { loadSettings, type Settings } from "./ui/settings";
 import { showMenu } from "./ui/menu";
 import { stageTitle, standings } from "./ui/stagerace";
+import { warmUp } from "./ui/warmup";
+import { teamBike } from "./world/teams";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
 const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], GROUP_KITS = ["ybor", "lakewood", "tarpon", "gulfport", "dunedin"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
@@ -63,24 +65,29 @@ async function main() {
 
   const { course } = files, ride = makeRide(s, files, weather), p = ride.player, rec = new Recorder(!testing && !looking), seed = tour ? stageSeed(tour) : Number(auto.get("seed")) || (Date.now() % 1e6) + 1, wears = tour ? jerseys(tour) : new Map<number, string>();
   if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
-  let field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
+  let warm = auto.has("warmup"), field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
     let teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed, s.teams, s.perTeam); if (!tour) dress(teams, s.kit, seed);
     const minutes = crit ? s.minutes || CRIT_MINUTES[s.ability] : 0, chosenPlan = (role: Role) => { if (s.win !== "auto") changePlan(teams[0], s.win, role); }; chosenPlan(s.role);
     // The same riders with new jobs: in a one-day race only the player's own entry changes.
     const replan = (role: Role) => { if (tour) return tourField(tour, p, role, course); const us = teams[0], i = us.riders.findIndex((q) => q.r === p); us.riders[i] = playerRacer(p, role, s.ability); planAll(teams, course, role); chosenPlan(role); return teams; };
-    if (!testing && (tour || s.mode === "road")) {
+    if (!testing) {
       load.remove(); const met = await showBus(ui, { course, title: COURSES.find((c) => c.id === s.course)!.title, weather: describe(weather, s.imperial), wet: weather.rain > 0 || weather.clouds > 0.8, imperial: s.imperial, trial: s.mode === "race", laps: crit ? 1 : s.laps, minutes, points: pointsCount(s), tour, role: s.role, teams, replan, save: () => { if (tour) saveTour(tour); } });
-      teams = field = met.teams; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
+      teams = field = met.teams; warm = met.warm; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
     }
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
     else { race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), minutes, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
   }
-  if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit));
+  const kitOf = (q: Racer, t: Team) => wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit), bikeOf = (q: Racer, t: Team) => (q.r === p ? undefined : teamBike(t.kit, q.specialty, s.mode === "race"));
+  if (field.length) {
+    title.textContent = "Parking the team buses"; await new Promise((r) => setTimeout(r, 30)); const area = world.parkTeams(field.map((t) => t.kit), Math.max(...field.map((t) => t.riders.length)));
+    if (warm) { load.remove(); await warmUp(ui, { world, area, course, hub, teams: field, me: p, ftp: s.ftp, trial: s.mode === "race", watts: Number(auto.get("auto")) || 0, kitOf, bikeOf }); }
+  }
+  if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, kitOf(q, t), bikeOf(q, t));
   else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit));
   load.remove();
 
-  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0, shoot = false; const held = new Set<string>(); let tapped = 0;
+  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0 && !warm, shoot = false, /** Legs are still turning after a warm-up, so the start waits a moment. */ settle = warm ? 10 : 0; const held = new Set<string>(); let tapped = 0;
   const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };
   const pause = () => { if (over) return; paused = !paused; hud.toast(paused ? "Paused" : "Riding", paused ? "Press P to carry on" : "", paused ? 1e6 : 1); };
   const shot = () => { shoot = true; }, video = new ScreenRecorder(canvas, (on, note) => { hud.recording(on); hud.toast(on ? "Recording" : "Recording stopped", note, 3); }), record = () => { void video.toggle(); };
@@ -124,7 +131,9 @@ async function main() {
   const advance = (dt: number) => {
     const tap = tapped; tapped = 0;   // a tap can begin and end between two frames, so it still counts for one
     const live = hub.power, w = keyboard ? sim + (sprint ? s.ftp * 2 : 0) : live ?? 0;
-    if (!begun) { if (w <= 0) return; begun = true; hud.toast("Go!", COURSES.find((c) => c.id === s.course)!.name, 2); }
+    if (!begun) {
+      if (settle > 0) { const n = Math.ceil(settle); settle -= dt; if (settle <= 0) hud.toast(race ? "On the start line" : "Ready to start", keyboard ? "Press the up arrow to add power" : "The clock starts when you pedal", 1e6); else if (Math.ceil(settle) !== n || settle + dt === 10) hud.toast(race ? "On the start line" : "On the start ramp", `The clock can start in ${Math.ceil(settle)} ${Math.ceil(settle) === 1 ? "second" : "seconds"}`, 1e6); return; }
+      if (w <= 0) return; begun = true; hud.toast("Go!", COURSES.find((c) => c.id === s.course)!.name, 2); }
     if (paused || over) return;
     ride.steer = (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0) || (held.has("ArrowRight") ? 0 : tap);
     for (let left = dt; left > 1e-6 && !over; ) {

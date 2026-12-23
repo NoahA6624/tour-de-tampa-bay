@@ -69,3 +69,7 @@ button,select,input{font:inherit;color:inherit}button{cursor:pointer;border:0;bo
 .none{display:grid;place-items:center;min-height:110px;padding:16px;background:#0b3a43;border-radius:6px;text-align:center}.none .note{margin:0;font-size:15px}
 .best{display:grid;grid-template-columns:1fr auto;gap:34px}.curve{height:clamp(260px,50vh,560px)}
 @media(max-width:1000px){.stats{grid-template-columns:1fr 1fr}.spreads,.best{grid-template-columns:1fr}.heads dd{font-size:30px}.sheet footer{flex-wrap:wrap}}
+.tv footer .acts{display:flex;gap:10px}button.go.plain{background:rgba(255,255,255,.16);color:#fff}button.go.plain:hover{background:rgba(255,255,255,.28)}
+.warm .power{width:236px}.warm .power .line small{display:block}.warm .aim{top:14px;right:14px;width:330px}.warm .aim p{display:flex;align-items:baseline;gap:12px;margin:2px 0 8px}.warm .aim b{font:900 italic 34px/1 var(--head)}.warm small{color:#b7d6d8;font-size:12.5px}.steps{position:relative;display:flex;gap:2px;height:38px;margin-bottom:6px}.steps i{flex:1 1 0;min-width:0;opacity:.85}.steps i:last-child{position:absolute;top:-3px;bottom:-3px;width:3px;flex:none;background:#fff;opacity:1;border-radius:2px;margin-left:-1px}
+.warm .foot{left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;white-space:nowrap}.warm .foot button.go{font-size:19px;padding:9px 22px}.warm .shot{top:14px;left:50%;transform:translateX(-50%);transition:opacity .4s;opacity:0;font:900 italic 22px var(--head)}
+@media(max-width:1000px){.warm .aim{width:250px}.warm .foot span{display:none}}
