@@ -209,6 +209,27 @@ class Placer:
         near_side = (np.array(p) - C[i]) @ (mid - C[i]) > -1 and np.hypot(*(mid - p)) < 6.5
         return mid if near_side and side_by_side and 2 * self.hw + 1.4 < gap < 2 * self.hw + 9 and self.course.query(mid)[0] > self.hw + .6 else None
 
+    def paving(self, p, up, cell=2.5):
+        """Triangles, as x, y, z in turn, that lay an outline over the ground."""
+        out = []
+        for i in range(int(p[:, 0].min() // cell), int(p[:, 0].max() // cell) + 1):
+            for j in range(int(p[:, 1].min() // cell), int(p[:, 1].max() // cell) + 1):
+                part = p.tolist()
+                for axis, edge, sign in ((0, i * cell, 1), (0, (i + 1) * cell, -1), (1, j * cell, 1), (1, (j + 1) * cell, -1)):
+                    cut = []
+                    for a, b in zip(part, part[1:] + part[:1]):
+                        da, db = (a[axis] - edge) * sign, (b[axis] - edge) * sign
+                        if da >= 0:
+                            cut.append(a)
+                        if da * db < 0:
+                            cut.append([a[k] + (b[k] - a[k]) * da / (da - db) for k in (0, 1)])
+                    part = cut
+                for a, b in zip(part[1:], part[2:]):
+                    if abs((a[0] - part[0][0]) * (b[1] - part[0][1]) - (a[1] - part[0][1]) * (b[0] - part[0][0])) > 1e-4:
+                        tri = (part[0], b, a) if (a[0] - part[0][0]) * (b[1] - part[0][1]) > (a[1] - part[0][1]) * (b[0] - part[0][0]) else (part[0], a, b)
+                        out += [round(float(v), 2) for q in tri for v in (q[0], self.height(*q) + up, q[1])]
+        return out
+
     def y(self, p):
         return round(float(self.height(*p)), 2)
 
@@ -383,6 +404,9 @@ class Placer:
                     self.warn.append(f"{q['kind']} ground at {p[0].tolist()} is too close to the course, left out")
                     continue
                 y = max(self.y(v) for v in p)
+                if q["kind"] == "lot":                      # paving follows the ground in small tiles
+                    self.grounds.append(dict(t="lot", c=q["color"], p=np.round(p, 2).ravel().tolist(), y=round(y, 2), m=self.paving(p, .06 + q.get("up", 0))))
+                    continue
                 if q["kind"] == "pond":                     # the elevation survey shows the water's own level inside the banks
                     c = p.mean(0)
                     y = float(np.median([self.y(c + (v - c) * f) for v in p for f in (0, .3, .55, .75)])) + .1

@@ -11,7 +11,7 @@ import type { Piece } from "./stream";
 
 export interface Sign { /** Name, board color and lettering color. */ t: string; b: string; f: string; /** 0 on a wall, 1 on a tall pole, 2 low by the ground, 3 letters on a masonry entrance wall, 4 a street name on a post, 5 a traffic sign on a post. */ k: 0 | 1 | 2 | 3 | 4 | 5; /** Second line, wall color and cap color of an entrance wall. */ u?: string; m?: string; q?: string; x: number; y: number; z: number; /** Which way it faces. */ a: number; w: number; h: number }
 export interface Canopy { p: number[]; y: number; h: number; c: string; n: string }
-export interface Ground { t: string; p: number[]; y: number; /** Color of a plain surface. */ c?: string }
+export interface Ground { t: string; p: number[]; y: number; /** Color of a plain surface or a lot. */ c?: string; /** Triangles of a lot, laid over the ground. */ m?: number[] }
 export interface Scenery extends Farm {
   signs: Sign[]; canopies: Canopy[]; grounds: Ground[]; towers: [number, number, number, string][];
   surfaces: [number, number, "brick" | "trail"][]; /** Stretches on a one-way carriageway: from km, to km, with (1) or against (-1) its traffic. */ oneWay?: [number, number, 1 | -1][]; /** Drives the map runs through a newer building: road, first and last point to leave out. */ cuts?: [number, number, number][]; lights: [number, number, Light][]; billboards: [number, number][]; landmarks: string[]; props?: Prop[];
@@ -119,6 +119,7 @@ function groundTile(list: Ground[]): THREE.Object3D {
     const a = v.map((p) => p.x * ux + p.y * uz), b = v.map((p) => -p.x * uz + p.y * ux), A = [Math.min(...a), Math.max(...a)], B = [Math.min(...b), Math.max(...b)], y = q.y + 0.07, rot = -Math.atan2(uz, ux), W = A[1] - A[0], D = B[1] - B[0];
     const P = (u: number, w: number, h: number, ry = 0) => at(u * ux - w * uz, y + h, u * uz + w * ux, 0, rot + ry), box = (u: number, w: number, h: number, sx: number, sy: number, sz: number, c: number) => s.add(new THREE.BoxGeometry(sx, sy, sz), c, P(u, w, h)), base = COLOR[q.t] ?? 0x5b733b;
     const mid = [(A[0] + A[1]) / 2, (B[0] + B[1]) / 2], fence = (c: number, h: number) => { for (let i = 0; i < v.length; i++) { const p = v[i], n = v[(i + 1) % v.length], l = p.distanceTo(n), k = Math.max(1, Math.round(l / 3)); for (const e of [0.05, h]) s.add(new THREE.BoxGeometry(l, 0.05, 0.05), c, at((p.x + n.x) / 2, y + e, (p.y + n.y) / 2, 0, -Math.atan2(n.y - p.y, n.x - p.x))); for (let j = 0; j < k; j++) s.add(new THREE.BoxGeometry(0.06, h, 0.06), c, at(p.x + ((n.x - p.x) * j) / k, y + h / 2, p.y + ((n.y - p.y) * j) / k)); } };
+    if (q.m) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(q.m, 3)); g.computeVertexNormals(); s.add(g, `#${q.c}`); continue; }
     if (q.t === "plain") { slab(s, v, q.y - 0.5, y - 0.035, `#${q.c ?? "d9d4c6"}`); continue; }
     if (q.t === "pond") { const bank = rounded(rounded(v)); slab(s, grow(bank, 0.8), q.y - 1.5, q.y + 0.03, 0x5b6a3e); slab(water, bank, q.y - 1.5, q.y + 0.08, 0xffffff); continue; }
     if (q.t === "sand") { slab(s, v, q.y - 1.2, y - 0.02, base); continue; }
