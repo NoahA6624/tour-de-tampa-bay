@@ -3,6 +3,7 @@ import { BIKES } from "../sim/bikes";
 import { PLAN_NAME, ROLE_NAME, type Plan, type Role as RaceRole } from "../sim/field";
 import { CRIT_MINUTES, LEVEL_NAME, LEVELS } from "../sim/levels";
 import { KITS } from "../world/kits";
+import { describe, liveWeather, WEATHER_NAME, type Weather, type WeatherChoice } from "../sim/weather";
 import { el } from "./dom";
 import { softwareRendering } from "./graphics";
 import { saveSettings, type Settings } from "./settings";
@@ -12,6 +13,8 @@ const LB = 2.20462;
 export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, courses: { id: string; name: string; crit?: boolean }[], recover: (() => void) | null): Promise<Settings> {
   return new Promise((go) => {
     const slow = softwareRendering() ? el("p", { className: "warn", textContent: "This browser is not using your graphics card, so the ride will be very slow. In Chrome, open chrome://settings/system (in Edge, edge://settings/system), turn on graphics acceleration and relaunch the browser." }) : null;
+    let now: Weather | null | undefined; liveWeather().then((w) => { now = w; }, () => { now = null; }).finally(() => { const p = page.querySelector(".sky"); if (p) p.textContent = sky(); });
+    const sky = () => now === undefined ? "Checking the weather…" : now ? `Now in St. Pete: ${describe(now, s.imperial)}. Data: Open-Meteo.com` : "The weather service did not answer, so it will be a clear day.";
     const page = el("div", { className: "setup" }), draw = () => {
       page.replaceChildren();
       const row = (label: string, input: HTMLElement, wide = false) => el("label", { className: wide ? "row wide" : "row" }, label, input);
@@ -37,7 +40,8 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
       const ride = el("section", {}, el("h2", { textContent: "Ride" }), row("Course", pick("course", courses.map((c) => [c.id, c.name]), true), true),
         row("Mode", pick("mode", [["road", crit ? "Criterium, 40 riders" : "Road race, 40 riders"], ...(crit ? [] : [["race", "Time trial"] as ["race", string]]), ["free", "Free ride with a group"]], true), true),
         ...(s.mode !== "free" ? [crit ? row("Race length", pick("minutes", [[0, `By ability (${CRIT_MINUTES[s.ability]} minutes)`], [20, "20 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "60 minutes"]])) : row("Laps", num(() => s.laps, (v) => { s.laps = Math.round(v); }, 1, 20, 1)), row("Ability", pick("ability", levels, crit)), ...(road ? [row("Strategy", pick("tactics", levels)), row("Your role", pick("role", Object.entries(ROLE_NAME) as [RaceRole, string][])), row("How to win", pick("win", [["auto", "Let the director decide"], ...(Object.entries(PLAN_NAME) as [Plan, string][])]), true), hint("Ability sets how strong the others are. Strategy sets how they race: Cat 5 attacks on impulse, Pro rides to a plan.")] : [hint("Ability sets the times you are up against.")])] : [row("Riders with you", num(() => s.partners, (v) => { s.partners = Math.round(v); }, 0, 9, 1)), row("Their effort (W/kg)", num(() => s.partnerWkg, (v) => { s.partnerWkg = v; }, 1, 6, 0.1))]),
-        row(`Wind (${imp ? "mph" : "km/h"})`, num(() => s.windMs * (imp ? 2.23694 : 3.6), (v) => { s.windMs = v / (imp ? 2.23694 : 3.6); }, 0, imp ? 30 : 50, 1)), row("Wind from", pick("windFrom", dir)),
+        row("Weather", pick("weather", Object.entries(WEATHER_NAME) as [WeatherChoice, string][], true), true), ...(s.weather === "live" ? [el("p", { className: "note sky", textContent: sky() })] : [
+        row(`Wind (${imp ? "mph" : "km/h"})`, num(() => s.windMs * (imp ? 2.23694 : 3.6), (v) => { s.windMs = v / (imp ? 2.23694 : 3.6); }, 0, imp ? 30 : 50, 1)), row("Wind from", pick("windFrom", dir))]),
         row("Brake for corners", tick("cornerBraking")), row("Graphics", pick("quality", [["low", "Low (720p)"], ["medium", "Medium (900p)"], ["high", "High (Full HD)"]])));
       const dev = el("section", {}, el("h2", { textContent: "Sensors and trainer" }));
       if (!DeviceHub.supported) dev.append(el("p", { className: "note", textContent: "This browser has no Bluetooth. Open the app in Chrome or Edge to pair your KICKR and sensors. You can still ride with the keyboard." }));

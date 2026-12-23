@@ -1,0 +1,240 @@
+"""Hand-noted detail, one file per stretch of road: tools/sections/<course>/<name>.json. The format is in docs/SECTIONS.md."""
+import json, math, pathlib
+import numpy as np
+from scipy.spatial import cKDTree
+
+LOOK = ("plants", "hedges", "paint", "welcome", "gables", "pitched", "strip", "poleSigns", "places", "fences", "surfaces", "lights", "clear", "mangroves")
+KIND = dict(oak=0, coco=1, coconut=1, fan=2, washingtonia=2, royal=3, date=4, pine=5, mangrove=6, leafy=7, norfolk=8, sabal=9, palmetto=10, dead=11, mossy=12, thicket=13, queen=14, crape=15)
+SIZE = dict(oak=5, coco=2.6, coconut=2.6, fan=1.7, washingtonia=1.7, royal=2.8, date=3, pine=3.2, mangrove=3, leafy=3.4, norfolk=2.5, sabal=2.1, palmetto=1.4, dead=2.5, mossy=6.5, thicket=1.6, queen=2.7, crape=2.2)
+FENCE_GAP = dict(wall=5, vinyl=2.4, iron=2.4, hedge=2.1, screen=2.1)
+
+
+def load(root, cid):
+    return [json.loads(f.read_text(encoding="utf8")) | {"_name": f.stem} for f in sorted((root / "tools/sections" / cid).glob("*.json"))]
+
+
+def merge_look(look, sections):
+    for s in sections:
+        for k in LOOK:
+            if k in s:
+                look[k] = look.get(k, []) + s[k]
+
+
+class Placer:
+    """Applies what the sections say, once the map's own buildings have been worked out."""
+
+    def __init__(self, sections, buildings, polys, roads, C, hw, height):
+        self.sections, self.b, self.polys, self.hw, self.height = sections, buildings, polys, hw, height
+        self.mid = np.array([p.mean(0) for p in polys])
+        self.near = cKDTree(self.mid)
+        lines = [(np.array(r["p"]).reshape(-1, 3)[:, :2], r["w"] / 2) for r in roads] + [(C, hw)]
+        self.road = np.vstack([q for q, _ in lines])
+        self.half = np.concatenate([np.full(len(q), w) for q, w in lines])
+        self.road_tree, self.course = cKDTree(self.road), cKDTree(C)
+        self.trees, self.warn = [], []
+
+    def find(self, at, name):
+        d, k = self.near.query(at)
+        if d > 7:
+            self.warn.append(f"{name}: no building at {at}, nearest is {d:.0f} m away")
+            return None
+        return int(k)
+
+    def y(self, p):
+        return round(float(self.height(*p)), 2)
+
+    def face(self, k, spec, to=None):
+        """Unit vector from the house to its street, square to one of its walls."""
+        m, p = self.mid[k], self.polys[k]
+        if "face" in spec:
+            a = math.radians(spec["face"])
+            want = np.array([math.sin(a), -math.cos(a)])
+        else:
+            want = (np.array(to) if to is not None else self.road[self.road_tree.query(m)[1]]) - m
+        want = want / max(np.hypot(*want), .01)
+        e = np.roll(p, -1, 0) - p
+        n, L = np.column_stack([e[:, 1], -e[:, 0]]), np.hypot(*e.T)
+        n = n / np.maximum(L, .01)[:, None]
+        ok = L > 1.5
+        j = np.argmax(np.where(ok, n @ want, -9))
+        return n[j]
+
+    def drive(self, start, n):
+        """Distance to the kerb and ground heights on the way."""
+        for t in np.arange(1.5, 32, .5):
+            q = start + n * t
+            d, i = self.road_tree.query(q)
+            if d < self.half[i] + .4:
+                L = round(t, 1)
+                return L, [self.y(start + n * L * f) for f in (0, .25, .5, .75, 1)]
+        return None, None
+
+    def home(self, spec, name):
+        k = self.find(spec["at"], name)
+        if k is None:
+            return
+        b, p, m = self.b[k], self.polys[k], self.mid[k]
+        n = self.face(k, spec)
+        r = np.array([n[1], -n[0]])                        # to the right as seen from the street
+        u, v = p @ r, p @ n
+        s = {"l": -1, "r": 1}[spec.get("side", "r")]
+        doors = [float(w) for w in spec.get("garage", [4.9])]
+        b.update(s="house", r="g" if spec.get("roofShape") == "gable" else "h", c=spec["wall"])
+        b.pop("f", None), b.pop("a", None)
+        if "roof" in spec:
+            b["k"] = spec["roof"]
+        two = spec.get("floors", 1) == 2
+        b["h"] = 7.5 if two else 5
+        e = dict(q="home", d=[round(float(n[0]), 3), round(float(n[1]), 3)], s=s, g=doors)
+        for a, z in dict(gc="garageColor", t="trim", dc="door", en="porch", dk="driveColor").items():
+            if z in spec:
+                e[a] = spec[z]
+        e.update({q: 1 for q, z in dict(gb="gable", aw="archWindow", pv="pavers", mb="mailbox").items() if spec.get(z)})
+        if two:
+            e["floors"] = 2
+        W = sum(doors) + .5 * max(0, len(doors) - 1)
+        gu = (u.max() - .55 - W / 2) if s > 0 else (u.min() + .55 + W / 2)
+        if doors:
+            q = np.array([m @ r, m @ n])
+            hit = [vv for a, z in zip(range(len(p)), np.roll(np.arange(len(p)), -1)) if min(u[a], u[z]) - .1 <= gu <= max(u[a], u[z]) + .1 for vv in [max(v[a], v[z])]]
+            start = r * gu + n * (max(hit) if hit else v.max())
+            e["dl"], e["dy"] = self.drive(start, n)
+            if not e["dl"]:
+                e.pop("dl"), e.pop("dy"), e.pop("mb", None)
+        b["e"] = e
+        self.yard(spec.get("yard", []), k, n, r, u, v, s, gu, W, name)
+
+    def yard(self, names, k, n, r, u, v, s, gu, W, name):
+        """Plants in the front garden, spread over the side away from the drive."""
+        if not names:
+            return
+        lo, hi = (u.min() - .5, gu - W / 2 - 1.4) if s > 0 else (gu + W / 2 + 1.4, u.max() + .5)
+        big = {"oak", "mossy", "leafy", "date", "royal", "coco", "coconut"}
+        want = [(q.rstrip("0123456789"), int(q[len(q.rstrip("0123456789")):] or 1)) for q in names]
+        flat = [q for q, c in want for _ in range(c) if q in KIND]
+        for i, q in enumerate(flat):
+            a = lo + (hi - lo) * (i + .5) / len(flat)
+            out = 6.5 if q in big else 2.6 + (i % 2) * 1.2
+            for f in (out, out - 1.5, out - 3, 1.8):
+                c = r * a + n * (v.max() + f)
+                d, j = self.road_tree.query(c)
+                if d > self.half[j] + 2.6 and self.course.query(c)[0] > self.hw + 4:
+                    self.trees.append((c[0], c[1], SIZE[q] * (.86 + .28 * ((i * 7 + k) % 5) / 4), KIND[q]))
+                    break
+        for q, c in want:
+            if q == "hedge":
+                a, z = r * lo + n * (v.max() + 1), r * hi + n * (v.max() + 1)
+                self.lines.append(dict(k="hedge", p=[a.tolist(), z.tolist()]))
+            elif q == "flowers":
+                c = r * (lo + (hi - lo) * .3) + n * (v.max() + 2.2)
+                self.props.append(dict(k="flowers", x=c[0], z=c[1], s=1.2))
+            elif q not in KIND:
+                self.warn.append(f"{name}: unknown yard plant {q}")
+
+    def row(self, spec, name):
+        """A terrace: every unit whose middle lies on the line from the first to the last."""
+        a, z = np.array(spec["row"][0], float), np.array(spec["row"][1], float)
+        L = np.hypot(*(z - a))
+        w = (z - a) / max(L, .01)
+        q = self.mid - a
+        t, off = q @ w, np.abs(q @ np.array([-w[1], w[0]]))
+        ks = [int(k) for k in np.nonzero((t > -3) & (t < L + 3) & (off < 4))[0]]
+        ks.sort(key=lambda k: t[k])
+        if not ks:
+            self.warn.append(f"{name}: no terrace at {spec['row']}")
+            return
+        n = self.face(ks[len(ks) // 2], spec)
+        r = np.array([n[1], -n[0]])
+        ks.sort(key=lambda k: self.mid[k] @ r)
+        first = 1 if spec.get("start", "in") == "in" else -1
+        for i, k in enumerate(ks):
+            b, p = self.b[k], self.polys[k]
+            u, v = p @ r, p @ n
+            s = first if i % 2 == 0 else -first
+            b.update(s="house", r="g", c=spec["wall"], h=8)
+            b.pop("f", None), b.pop("a", None)
+            if "roof" in spec:
+                b["k"] = spec["roof"]
+            e = dict(q="town", d=[round(float(n[0]), 3), round(float(n[1]), 3)], s=s)
+            for c, x in dict(gc="garageColor", t="trim", dc="door").items():
+                if x in spec:
+                    e[c] = spec[x]
+            if s > 0 and i + 1 < len(ks):
+                e["gb"] = 1
+            L_, y_ = self.drive(r * (self.mid[k] @ r + s * (u.max() - u.min()) / 4) + n * (v.max() + 1.1), n)
+            if L_:
+                e.update(dl=L_, dy=y_)
+            b["e"] = e
+            if spec.get("plants") and s < 0 and i + 1 < len(ks):
+                for j, q_ in enumerate(spec["plants"]):
+                    c = r * (u.max() + (j - (len(spec["plants"]) - 1) / 2) * 2.2) + n * (v.max() + 3 + (j % 2))
+                    d, g = self.road_tree.query(c)
+                    if d > self.half[g] + 2 and self.course.query(c)[0] > self.hw + 4:
+                        self.trees.append((c[0], c[1], SIZE[q_] * .85, KIND[q_]))
+
+    def flats(self, spec, name):
+        k = self.find(spec["at"], name)
+        if k is None:
+            return
+        b, fl = self.b[k], spec.get("floors", 3)
+        b.update(s="mid", c=spec["wall"], h=round(fl * 3.35 + .3, 2), r=dict(hip="h", gable="g", flat="f")[spec.get("roofShape", "hip")])
+        b.pop("f", None), b.pop("a", None)
+        if "roof" in spec:
+            b["k"] = spec["roof"]
+        e = dict(q="flats", d=[0, 1])
+        if "base" in spec:
+            e["b"] = spec["base"]
+        if "rail" in spec:
+            e["rl"] = spec["rail"]
+        b["e"] = e
+
+    def run(self):
+        self.signs, self.grounds, self.lines, self.props, clear = [], [], [], [], []
+        for s in self.sections:
+            for key, act in dict(homes=self.home, rows=self.row, flats=self.flats).items():
+                for spec in s.get(key, []):
+                    act(spec, s["_name"])
+            for q in s.get("signs", []):
+                x, z = q["at"]
+                if self.course.query((x, z))[0] < self.hw + dict(street=1.4, traffic=1.4, wall=.5).get(q.get("kind", "entrance"), 4.2):
+                    self.warn.append(f"sign {q['text']} at {x},{z} is too close to the course, left out")
+                    continue
+                o = dict(t=q["text"], b=q["board"], f=q["letters"], k=dict(wall=0, pole=1, low=2, entrance=3, street=4, traffic=5)[q.get("kind", "entrance")], x=round(x, 1), y=round(q.get("up", 0) + self.y((x, z)), 2), z=round(z, 1), a=round(math.radians(180 - q["face"]), 3), w=q["w"], h=q["h"])
+                o.update({a: q[b] for a, b in dict(u="under", m="masonry", q="cap").items() if b in q})
+                self.signs.append(o)
+            for q in s.get("grounds", []):
+                p = np.array(q["p"], float).reshape(-1, 2)
+                if self.course.query(p)[0].min() < self.hw + 3.1:
+                    self.warn.append(f"{q['kind']} ground at {p[0].tolist()} is too close to the course, left out")
+                    continue
+                g = dict(t=q["kind"], p=np.round(p, 1).ravel().tolist(), y=round(max(self.y(v) for v in p) + q.get("up", 0), 2))
+                self.grounds.append(g | ({"c": q["color"]} if "color" in q else {}))
+            self.lines += [dict(k=q["kind"], p=np.array(q["p"], float).reshape(-1, 2).tolist()) | {a: q[b] for a, b in dict(h="h", c="color").items() if b in q} for q in s.get("lines", [])]
+            self.props += [dict(k=q["kind"], x=q["at"][0], z=q["at"][1], a=round(math.radians(180 - q.get("face", 180)), 3)) | {a: q[b] for a, b in dict(s="size", c="color").items() if b in q} for q in s.get("props", [])]
+            self.trees += [(t[1], t[2], t[3] if len(t) > 3 else SIZE[t[0]], KIND[t[0]]) for t in s.get("trees", [])]
+            clear += s.get("cut", [])
+        fences = []
+        for f in self.lines:
+            gap, run = FENCE_GAP.get(f["k"], 2.6), []
+            for a, z in zip(f["p"], f["p"][1:]):
+                a, z = np.array(a), np.array(z)
+                m = max(1, round(np.hypot(*(z - a)) / gap))
+                for j in range(m + (z.tolist() == f["p"][-1])):
+                    c = a + (z - a) * j / m
+                    d, i = self.road_tree.query(c)
+                    if d > self.half[i] + .5 and self.course.query(c)[0] > self.hw + 3.4:
+                        run += [round(c[0], 2), round(c[1], 2), self.y(c)]
+                    elif run:                                # leave a gap for the street
+                        fences.append({**f, "p": run}); run = []
+                    if len(run) >= 96:
+                        fences.append({**f, "p": run}); run = run[-3:]
+            fences.append({**f, "p": run})
+        for p in self.props:
+            p.setdefault("a", 0)
+            p.update(x=round(p["x"], 1), z=round(p["z"], 1), y=self.y((p["x"], p["z"])))
+        ok = [p for p in self.props if self.course.query((p["x"], p["z"]))[0] > self.hw + 3]
+        self.warn += [f"{p['k']} at {p['x']},{p['z']} is on the road" for p in self.props if p not in ok]
+        self.props = ok
+        for w in self.warn:
+            print("  !", w)
+        return [f for f in fences if len(f["p"]) >= 6], clear

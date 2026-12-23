@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Street View along a course</title>
+<style>body{margin:0;background:#222;overflow:hidden}#g{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr);gap:3px;width:100vw;height:100vh}#g div{position:relative;overflow:hidden}iframe{border:0;position:absolute;left:-12%;top:-20%;width:124%;height:140%}b{position:absolute;right:0;top:0;background:#ff0;font:bold 26px Arial;z-index:9;padding:0 6px}</style>
+<div id="g"></div>
+<script type="module">
+// For looking only. ?c=north-loop&from=17.3&step=0.1&look=0,90 (0 ahead, 90 right, -90 left, 180 back), or &pts=lat,lon,heading;... &pitch=5
+const q = new URLSearchParams(location.search), g = document.getElementById("g"), looks = (q.get("look") || "0").split(",").map(Number), list = [];
+if (q.has("pts")) for (const p of q.get("pts").split(";")) { const [la, lo, h] = p.split(",").map(Number); list.push([p, la, lo, h]); }
+else {
+  const c = await (await fetch(`/courses/${q.get("c")}/course.json`)).json(), o = c.origin, n = c.x.length;
+  for (let k = +q.get("from"); list.length < 12; k += +(q.get("step") || 0.1)) for (const l of looks) { const i = Math.floor((k * 1000) / c.step) % n, j = (i + 5) % n; list.push([`${k.toFixed(2)} ${l === 0 ? "" : l === 90 ? "R" : l === -90 ? "L" : l}`, o.lat - c.z[i] / o.my, o.lon + c.x[i] / o.mx, ((Math.atan2(c.x[j] - c.x[i], -(c.z[j] - c.z[i])) * 180) / Math.PI + l + 360) % 360]); }
+}
+for (const [t, la, lo, h] of list.slice(0, 12)) { const d = document.createElement("div"), f = document.createElement("iframe"), b = document.createElement("b"); f.src = `https://www.google.com/maps?layer=c&cbll=${la},${lo}&cbp=11,${h},0,0,${-(q.get("pitch") || 1)}&output=svembed`; b.textContent = t; d.append(f, b); g.append(d); }
+</script>

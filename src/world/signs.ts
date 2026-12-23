@@ -5,14 +5,15 @@ import { at, Shape } from "./instances";
 import type { Farm } from "./farm";
 import { fitLogo, logo } from "./logos";
 import { sponsorsFor } from "./sponsors";
+import { type Prop, propTile } from "./props";
 import type { Piece } from "./stream";
 
-export interface Sign { /** Name, board color and lettering color. */ t: string; b: string; f: string; /** 0 on a wall, 1 on a tall pole, 2 low by the ground. */ k: 0 | 1 | 2; x: number; y: number; z: number; /** Which way it faces. */ a: number; w: number; h: number }
+export interface Sign { /** Name, board color and lettering color. */ t: string; b: string; f: string; /** 0 on a wall, 1 on a tall pole, 2 low by the ground, 3 letters on a masonry entrance wall, 4 a street name on a post, 5 a traffic sign on a post. */ k: 0 | 1 | 2 | 3 | 4 | 5; /** Second line, wall color and cap color of an entrance wall. */ u?: string; m?: string; q?: string; x: number; y: number; z: number; /** Which way it faces. */ a: number; w: number; h: number }
 export interface Canopy { p: number[]; y: number; h: number; c: string; n: string }
-export interface Ground { t: string; p: number[]; y: number }
+export interface Ground { t: string; p: number[]; y: number; /** Color of a plain surface. */ c?: string }
 export interface Scenery extends Farm {
   signs: Sign[]; canopies: Canopy[]; grounds: Ground[]; towers: [number, number, number, string][];
-  surfaces: [number, number, "brick" | "trail"][]; lights: [number, number, Light][]; billboards: [number, number][]; landmarks: string[];
+  surfaces: [number, number, "brick" | "trail"][]; lights: [number, number, Light][]; billboards: [number, number][]; landmarks: string[]; props?: Prop[];
 }
 export type Light = "globe" | "mast" | "wood" | "wild";
 
@@ -22,6 +23,11 @@ const luma = (h: string) => { const c = new THREE.Color(h); return c.r * 0.3 + c
 
 /** Fills one cell of the sheet: the name, or the real logo when there is a file for it. */
 function letter(g: CanvasRenderingContext2D, s: Sign, x: number, y: number) {
+  if (s.k === 3) {                                         // raised letters on stucco, with an optional line below
+    const k = CELL_W / CELL_H / (s.w / s.h); g.fillStyle = s.b; g.fillRect(x, y, CELL_W, CELL_H); g.save(); g.translate(x + CELL_W / 2, y + CELL_H / 2); g.scale(k, 1);
+    const line = (t: string, px0: number, dy: number, font: string) => { let px = px0; do { g.font = font.replace("#", String(px)); px -= 2; } while (px > 12 && g.measureText(t).width > (CELL_W * 0.86) / k); g.fillStyle = "rgba(0,0,0,.28)"; g.fillText(t, 2, dy + 3); g.fillStyle = s.f; g.fillText(t, 0, dy); };
+    line(s.t, s.u ? 74 : 92, s.u ? -26 : 2, "600 #px Georgia, 'Times New Roman', serif"); if (s.u) line(s.u, 34, 44, "500 #px Georgia, 'Times New Roman', serif"); g.restore(); return;
+  }
   const pad = 10, seed = [...s.t].reduce((a, c) => a + c.charCodeAt(0), 0), font = SCRIPT[seed % SCRIPT.length], k = CELL_W / CELL_H / (s.w / s.h);    // undo the stretch of the panel
   g.fillStyle = s.b; g.fillRect(x, y, CELL_W, CELL_H); g.strokeStyle = s.f; g.globalAlpha = 0.5; g.lineWidth = 3; g.strokeRect(x + 6, y + 6, CELL_W - 12, CELL_H - 12); g.globalAlpha = 1; g.fillStyle = s.f;
   const words = s.t.split(" "), wide = s.w / s.h > 4.5 || words.length < 2; let lines = [s.t];
@@ -39,7 +45,7 @@ function signTile(list: Sign[]): THREE.Object3D {
   list.forEach((s, i) => {
     const cx = (i % cols) * CELL_W, cy = Math.floor(i / cols) * CELL_H; letter(g, s, cx, cy);
     void logo(s.t).then((p) => { if (!p) return; g.fillStyle = luma(s.b) > 0.5 ? s.b : "#ffffff"; g.fillRect(cx, cy, CELL_W, CELL_H); g.save(); const k = CELL_W / CELL_H / (s.w / s.h); g.translate(cx + CELL_W / 2, cy + CELL_H / 2); g.scale(k, 1); fitLogo(g, p, 0, 0, (CELL_W * 0.9) / k, CELL_H * 0.84); g.restore(); tex.needsUpdate = true; });
-    const y = s.k === 0 ? s.y : s.y + (s.k === 1 ? 5.6 + (s.x * 13 % 1.6 + 1.6) % 1.6 : 0.45 + s.h / 2), nx = Math.sin(s.a), nz = Math.cos(s.a), rx = nz, rz = -nx, D = s.k === 0 ? 0.11 : 0.19;
+    const y = s.k === 0 ? s.y : s.y + (s.k === 1 ? 5.6 + (s.x * 13 % 1.6 + 1.6) % 1.6 : s.k === 3 ? 0.55 + s.h / 2 : s.k === 4 ? 2.9 : s.k === 5 ? 2.2 + s.h / 2 : 0.45 + s.h / 2), nx = Math.sin(s.a), nz = Math.cos(s.a), rx = nz, rz = -nx, D = s.k === 0 ? 0.11 : s.k === 3 ? 0.26 : s.k > 3 ? 0.03 : 0.19;
     for (const side of s.k === 0 ? [1] : [1, -1]) {
       const o = pos.length / 3; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { pos.push(s.x + rx * a * side * s.w / 2 + nx * D * side, y + b * s.h / 2, s.z + rz * a * side * s.w / 2 + nz * D * side); nor.push(nx * side, 0, nz * side); uv.push((cx + (a > 0 ? CELL_W - 1 : 1)) / c.width, 1 - (cy + (b < 0 ? CELL_H - 1 : 1)) / c.height); }
       idx.push(o, o + 1, o + 2, o + 2, o + 1, o + 3);
@@ -47,6 +53,11 @@ function signTile(list: Sign[]): THREE.Object3D {
     const spin = at(s.x, y, s.z, 0, s.a), part = (w: number, h: number, d: number, col: string | number, px: number, py: number) => box(w, h, d, col, spin.clone().multiply(at(px, py, 0)));
     part(s.w + 0.1, s.h + 0.1, D * 2 - 0.02, luma(s.b) > 0.7 ? "#8a8d8f" : "#26292b", 0, 0);
     if (s.k === 1) { const H = y - s.y - s.h / 2; if (s.w > 2.8) for (const u of [-0.32, 0.32]) part(0.16, H + 0.4, 0.16, "#d5d6d3", u * s.w, -s.h / 2 - H / 2); else part(0.24, H + 0.4, 0.24, "#c9cac6", 0, -s.h / 2 - H / 2); part(s.w * 0.86, 0.5, 0.2, "#eceae2", 0, -s.h / 2 - 0.45); }
+    if (s.k > 3) part(0.07, y - s.y + s.h / 2, 0.05, "#a9adad", 0, (s.y - y - s.h / 2) / 2 + s.h / 2);
+    if (s.k === 3) {                                       // wall, base course, cap and a pier at each end
+      const wall = s.m ?? s.b, cap = s.q ?? "#f4f2ec", low = -s.h / 2 - 0.55; part(s.w + 0.6, s.h + 0.75, 0.48, wall, 0, -0.15); part(s.w + 0.9, 0.5, 0.75, cap, 0, low + 0.2); part(s.w + 0.8, 0.14, 0.7, cap, 0, s.h / 2 + 0.3);
+      for (const u of [-1, 1]) { const px = u * (s.w / 2 + 0.6), H = s.h + 1.25; part(0.8, H, 0.8, wall, px, low + H / 2); part(1.02, 0.18, 1.02, cap, px, low + H + 0.09); part(0.62, 0.2, 0.62, cap, px, low + H + 0.28); }
+    }
     if (s.k === 2) { part(s.w + 0.5, 0.75, 0.7, "#a8927a", 0, -s.h / 2 - 0.2); for (const u of [-1, 1]) part(0.42, s.h + 0.7, 0.6, "#cdbb9c", (u * (s.w + 0.4)) / 2, 0); }
   });
   const q = new THREE.BufferGeometry(); q.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(idx);
@@ -78,13 +89,14 @@ export function slab(s: Shape, v: THREE.Vector2[], y0: number, y1: number, side:
 
 /** Tennis and basketball courts, diamonds, pools, playgrounds, putting greens and bunkers. */
 function groundTile(list: Ground[]): THREE.Object3D {
-  const s = new Shape(), COLOR: Record<string, number> = { tennis: 0x2f5f8a, pickleball: 0x35718f, basketball: 0x8b4a3a, shuffleboard: 0x3e7a5a, pool: 0x3fb6cf, playground: 0xc9a77c, green: 0x6a9147, tee: 0x5c7f3e, bunker: 0xe2d3ab, sand: 0xe6d9b6, beachvolleyball: 0xe2d3ab, baseball: 0x5b733b, softball: 0x5b733b, soccer: 0x5b793c, skateboard: 0xb7b4ac };
+  const s = new Shape(), COLOR: Record<string, number> = { tennis: 0x6a9468, pickleball: 0x35718f, basketball: 0x8b4a3a, shuffleboard: 0x3e7a5a, pool: 0x3fb6cf, playground: 0xc9a77c, green: 0x6a9147, tee: 0x5c7f3e, bunker: 0xe2d3ab, sand: 0xe6d9b6, beachvolleyball: 0xe2d3ab, baseball: 0x5b733b, softball: 0x5b733b, soccer: 0x5b793c, skateboard: 0xb7b4ac };
   for (const q of list) {
     const v: THREE.Vector2[] = []; for (let i = 0; i < q.p.length; i += 2) v.push(new THREE.Vector2(q.p[i], q.p[i + 1]));
     let ux = 1, uz = 0, L = 0; v.forEach((p, i) => { const n = v[(i + 1) % v.length], l = p.distanceTo(n); if (l > L) { L = l; ux = (n.x - p.x) / l; uz = (n.y - p.y) / l; } });
     const a = v.map((p) => p.x * ux + p.y * uz), b = v.map((p) => -p.x * uz + p.y * ux), A = [Math.min(...a), Math.max(...a)], B = [Math.min(...b), Math.max(...b)], y = q.y + 0.07, rot = -Math.atan2(uz, ux), W = A[1] - A[0], D = B[1] - B[0];
     const P = (u: number, w: number, h: number, ry = 0) => at(u * ux - w * uz, y + h, u * uz + w * ux, 0, rot + ry), box = (u: number, w: number, h: number, sx: number, sy: number, sz: number, c: number) => s.add(new THREE.BoxGeometry(sx, sy, sz), c, P(u, w, h)), base = COLOR[q.t] ?? 0x5b733b;
     const mid = [(A[0] + A[1]) / 2, (B[0] + B[1]) / 2], fence = (c: number, h: number) => { for (let i = 0; i < v.length; i++) { const p = v[i], n = v[(i + 1) % v.length], l = p.distanceTo(n), k = Math.max(1, Math.round(l / 3)); for (const e of [0.05, h]) s.add(new THREE.BoxGeometry(l, 0.05, 0.05), c, at((p.x + n.x) / 2, y + e, (p.y + n.y) / 2, 0, -Math.atan2(n.y - p.y, n.x - p.x))); for (let j = 0; j < k; j++) s.add(new THREE.BoxGeometry(0.06, h, 0.06), c, at(p.x + ((n.x - p.x) * j) / k, y + h / 2, p.y + ((n.y - p.y) * j) / k)); } };
+    if (q.t === "plain") { slab(s, v, q.y - 0.5, y - 0.035, `#${q.c ?? "d9d4c6"}`); continue; }
     if (q.t === "sand") { slab(s, v, q.y - 1.2, y - 0.02, base); continue; }
     slab(s, v, q.y - 0.7, y, q.t === "pool" ? 0xe8e4da : base, base);
     if (q.t === "pool") { slab(s, grow(v, 0.6), q.y - 0.5, y - 0.03, 0xe1dccf); continue; }
@@ -92,7 +104,7 @@ function groundTile(list: Ground[]): THREE.Object3D {
       const cl = q.t === "tennis" ? 23.8 : 13.4, cw = q.t === "tennis" ? 11 : 6.1, swap = !(W >= cl) || (Math.round(W / (cw + 6)) > 1 && D >= cl), nU = Math.max(1, Math.floor(W / ((swap ? cw : cl) + 5))), nW = Math.max(1, Math.floor(D / ((swap ? cl : cw) + 5)));
       for (let i = 0; i < nU; i++) for (let j = 0; j < nW; j++) {
         const u = A[0] + ((i + 0.5) / nU) * W, w = B[0] + ((j + 0.5) / nW) * D, line = (x: number, z: number, l: number, t: number, c = 0xf2f2ee, h = 0.012, sy = 0.02) => (swap ? box(u + z, w + x, h, t, sy, l, c) : box(u + x, w + z, h, l, sy, t, c));
-        line(0, 0, cl, cw, q.t === "tennis" ? 0x3f7a4f : 0x6b4f8a, 0, 0.02); for (const z of [-cw / 2, cw / 2, -cw * 0.375, cw * 0.375]) line(0, z, cl, 0.07); for (const x of [-cl / 2, cl / 2, -cl * 0.27, cl * 0.27]) line(x, 0, 0.07, cw * (Math.abs(x) < cl * 0.4 ? 0.75 : 1)); line(0, 0, cl * 0.54, 0.07);
+        line(0, 0, cl, cw, q.t === "tennis" ? 0x2f64ad : 0x6b4f8a, 0, 0.02); for (const z of [-cw / 2, cw / 2, -cw * 0.375, cw * 0.375]) line(0, z, cl, 0.07); for (const x of [-cl / 2, cl / 2, -cl * 0.27, cl * 0.27]) line(x, 0, 0.07, cw * (Math.abs(x) < cl * 0.4 ? 0.75 : 1)); line(0, 0, cl * 0.54, 0.07);
         line(0, 0, 0.03, cw + 1.6, 0x4a5357, 0.5, 0.86); line(0, 0, 0.05, cw + 1.6, 0xffffff, 0.95, 0.07);
       }
       fence(0x1f3b2c, 3);
@@ -146,6 +158,6 @@ function tiles<T>(list: T[], where: (t: T) => [number, number], make: (l: T[]) =
 }
 /** Everything that gives a street its name: shop signs, station canopies, hoardings, courts, pools and masts. Signs load at 550 m, the rest at the usual distance. */
 export function buildScenery(sc: Scenery, course: Course, hts: Heights): Piece[] {
-  return [...tiles(sc.signs, (s) => [s.x, s.z], signTile, 250), ...tiles(sc.canopies, (c) => [c.p[0], c.p[1]], canopyTile, 0), ...tiles(sc.grounds, (g) => [g.p[0], g.p[1]], groundTile, 200),
+  return [...tiles(sc.signs, (s) => [s.x, s.z], signTile, 250), ...tiles(sc.canopies, (c) => [c.p[0], c.p[1]], canopyTile, 0), ...tiles(sc.props ?? [], (p) => [p.x, p.z], propTile, 250), ...tiles(sc.grounds, (g) => [g.p[0], g.p[1]], groundTile, 200),
     ...sc.towers.map((t): Piece => ({ x: t[0], z: t[1], r: 5, own: true, make: () => tower(t, hts.at(t[0], t[1])) })), ...sc.billboards.map(([km, side], i) => hoarding(course, hts, km * 1000, side, i))];
 }

@@ -1,11 +1,21 @@
 import * as THREE from "three";
+import type { Weather } from "../sim/weather";
 
 /** Mid-morning over the bay: the sun is out over the water, so it lights the side of downtown the course faces. */
 export const SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 40), THREE.MathUtils.degToRad(180 - 118));
 export const HAZE = new THREE.Color(0.62, 0.74, 0.86);
 
+/** Everything about the light that follows from the weather. SUN and HAZE above are updated in place. */
+export interface Light { sun: THREE.Color; power: number; ambient: number; exposure: number; fog: number; clouds: number; gloom: number; low: number }
+export function lightFor(w: Weather): Light {
+  const el = THREE.MathUtils.degToRad(w.sunHeight), az = THREE.MathUtils.degToRad(w.sunFrom), step = THREE.MathUtils.smoothstep; SUN.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  const low = 1 - step(w.sunHeight, 6, 34), thick = step(w.clouds, 0.6, 1), gloom = Math.min(1, thick * 0.55 + w.rain * 0.5);
+  HAZE.setRGB(0.62, 0.74, 0.86).lerp(new THREE.Color(0.86, 0.7, 0.58), low * 0.75).lerp(new THREE.Color(0.6, 0.65, 0.7), thick * 0.8).multiplyScalar(1 - 0.4 * w.rain * thick - 0.18 * low);
+  return { sun: new THREE.Color(1, 0.915, 0.79).lerp(new THREE.Color(1, 0.6, 0.3), low), power: (4.4 - 1.5 * low) * (1 - 0.93 * thick), ambient: 0.56 + 0.22 * thick, exposure: 0.86 + 0.16 * low + 0.2 * gloom, fog: Math.max(0.00016, 1.98 / Math.max(1500, w.visibilityM)), clouds: w.clouds, gloom, low };
+}
+
 const frag = /* glsl */ `
-varying vec2 vUv; uniform vec3 sun; uniform vec3 haze; uniform float disc;
+varying vec2 vUv; uniform vec3 sun; uniform vec3 haze; uniform float disc, cloudy, gloom, low;
 // Gradient noise on an integer hash: smooth in every direction, with no visible grid.
 vec2 h(ivec2 q){ uvec2 u=uvec2(q+40000); uint x=u.x*1597334677u^u.y*3812015801u; x=(x^(x>>15))*2246822519u; x^=x>>13; float a=float(x&65535u)*9.5873799e-5; return vec2(cos(a),sin(a)); }
 float n(vec2 p){ ivec2 i=ivec2(floor(p)); vec2 f=fract(p),w=f*f*f*(f*(f*6.-15.)+10.);
@@ -16,20 +26,21 @@ void main(){
   float th=(vUv.x-.5)*6.2831853, ph=(vUv.y-.5)*3.14159265;
   vec3 d=vec3(cos(ph)*cos(th), sin(ph), cos(ph)*sin(th));
   float y=max(d.y,0.), s=max(dot(d,sun),0.);
-  vec3 c=mix(haze*1.05, vec3(.10,.27,.62), pow(1.-exp(-y*3.6),.8));
-  c+=vec3(1.,.82,.58)*(pow(s,10.)*.16+pow(s,90.)*.5);
+  vec3 c=mix(haze*1.05, mix(vec3(.10,.27,.62),vec3(.13,.24,.46),low), pow(1.-exp(-y*3.6),.8));
+  c+=low*vec3(.75,.30,.06)*pow(max(dot(normalize(vec2(d.x,d.z)+1e-5),normalize(sun.xz)),0.),3.)*exp(-y*4.5)*(1.-gloom);
+  c+=mix(vec3(1.,.82,.58),vec3(1.,.62,.30),low)*(pow(s,10.)*(.16+.22*low)+pow(s,90.)*.5)*(1.-gloom);
   if(d.y>.012){
     // Fair-weather cumulus: a flat deck seen in perspective, lit from the sun side.
     vec2 p=d.xz/(d.y+.09)*1.15+vec2(3.7,1.2);
-    float base=fbm(p*.9), cover=smoothstep(.55,.70,base+.10*(fbm(p*3.1)-.2));
+    float base=fbm(p*.9), cover=smoothstep(mix(.70,.20,cloudy),mix(.85,.36,cloudy),base+.10*(fbm(p*3.1)-.2));
     float lit=clamp((base-fbm((p-sun.xz*.12)*.9))*3.2+.62,0.,1.);
-    vec3 cloud=mix(vec3(.56,.62,.71),vec3(1.22,1.18,1.12),lit);
+    vec3 cloud=mix(vec3(.56,.62,.71),mix(vec3(1.22,1.18,1.12),vec3(1.25,.86,.62),low),lit); cloud=mix(cloud,vec3(.50,.54,.59)*(.72+.45*base),gloom*.9)*(1.-.35*gloom);
     float wisp=smoothstep(.52,.8,fbm(p*vec2(.35,1.1)+9.))*.22;
     float fade=smoothstep(.012,.16,d.y);
     c=mix(c,vec3(1.02,1.03,1.05),wisp*fade);
     c=mix(c,cloud,cover*fade*.94);
   }
-  c+=disc*vec3(14.,12.,9.)*smoothstep(.99985,.99995,dot(d,sun));
+  c+=disc*vec3(14.,12.,9.)*smoothstep(.99985,.99995,dot(d,sun))*(1.-gloom);
   if(d.y<0.) c=mix(haze*1.05,vec3(.22,.27,.26),smoothstep(0.,-.12,d.y));
   gl_FragColor=vec4(c,1.);
 }`;
@@ -43,8 +54,8 @@ function dome(map: THREE.Texture): THREE.Mesh {
 }
 
 /** The sky is drawn once into a texture, so clouds cost nothing per frame. */
-export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Mesh; environment: THREE.Texture; map: THREE.Texture } {
-  const mat = new THREE.ShaderMaterial({ uniforms: { sun: { value: SUN }, haze: { value: HAZE }, disc: { value: 1 } }, vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }", fragmentShader: frag, depthTest: false, depthWrite: false });
+export function buildSky(renderer: THREE.WebGLRenderer, light: Light): { background: THREE.Mesh; environment: THREE.Texture; map: THREE.Texture; free(): void } {
+  const mat = new THREE.ShaderMaterial({ uniforms: { sun: { value: SUN }, haze: { value: HAZE }, disc: { value: 1 }, cloudy: { value: light.clouds }, gloom: { value: light.gloom }, low: { value: light.low } }, vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }", fragmentShader: frag, depthTest: false, depthWrite: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), scene = new THREE.Scene(), cam = new THREE.Camera();
   quad.frustumCulled = false; scene.add(quad);
   const draw = (w: number, disc: number) => {
@@ -54,8 +65,24 @@ export function buildSky(renderer: THREE.WebGLRenderer): { background: THREE.Mes
     const old = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(old);
     return rt;
   };
-  const map = draw(4096, 1).texture, background = dome(map), small = draw(1024, 0), pm = new THREE.PMREMGenerator(renderer);
+  const full = draw(4096, 1), map = full.texture, background = dome(map), small = draw(1024, 0), pm = new THREE.PMREMGenerator(renderer);
   const environment = pm.fromEquirectangular(small.texture).texture;
   small.dispose(); pm.dispose(); mat.dispose();
-  return { background, environment, map };
+  return { background, environment, map, free() { full.dispose(); environment.dispose(); background.geometry.dispose(); (background.material as THREE.Material).dispose(); } };
+}
+
+/** Haze glows towards the sun. Applied once to three.js's own fog, before any material is compiled. */
+export function glowingFog(light: Light) {
+  const c = THREE.ShaderChunk, f = (v: number) => v.toFixed(4), k = (0.22 + 0.4 * light.low) * (1 - light.gloom);
+  c.fog_pars_vertex = "#ifdef USE_FOG\nvarying float vFogDepth; varying vec3 vFogRay;\n#endif"; c.fog_vertex = "#ifdef USE_FOG\nvFogDepth = -mvPosition.z; vFogRay = mvPosition.xyz;\n#endif";
+  c.fog_pars_fragment = "#ifdef USE_FOG\nuniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogRay;\n#ifdef FOG_EXP2\nuniform float fogDensity;\n#else\nuniform float fogNear, fogFar;\n#endif\n#endif";
+  c.fog_fragment = `#ifdef USE_FOG
+#ifdef FOG_EXP2
+float fogFactor = 1. - exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+#else
+float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+#endif
+float toSun = max(dot(normalize(vFogRay*mat3(viewMatrix)), vec3(${f(SUN.x)},${f(SUN.y)},${f(SUN.z)})), 0.);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + vec3(${f(light.sun.r)},${f(light.sun.g)},${f(light.sun.b)})*pow(toSun, 6.)*${f(k)}, fogFactor);
+#endif`;
 }

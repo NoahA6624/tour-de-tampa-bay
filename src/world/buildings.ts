@@ -1,14 +1,17 @@
 import * as THREE from "three";
 import type { Course } from "../sim/course";
 import { rng } from "../sim/profiles";
+import { dress, type Home } from "./homes";
 import { pitched, rectangles } from "./roofs";
 import { bounds, type Piece } from "./stream";
+import { surfacePars, useSurfaces } from "./surfaces";
 
 export interface Building {
   h: number; y: number; s: "house" | "mid" | "tower" | "garage" | "glass" | "arena" | "shop" | "blank"; p: number[]; n?: string;
   /** Wall, roof and accent colors as hex digits; roofs come from the aerial photo. */ c?: string; k?: string; a?: string;
   /** Gable, hip, church or flat roof. */ r?: "g" | "h" | "c" | "f";
   /** Walls of a shop that face the course. */ f?: number[];
+  /** Details noted on the street. */ e?: Home;
 }
 
 const WALLS: Record<Building["s"], number[]> = {
@@ -31,11 +34,25 @@ const facade = /* glsl */ `
   float glass = 0., lod = 1.-smoothstep(140., 700., length(vViewPosition));
   vec4 wn = texture2D(noiseMap, w*.13+seed), wf = texture2D(noiseMap, w*.9);
   diffuseColor.rgb *= .88+.14*wn.r+.08*wf.g; diffuseColor.rgb *= mix(.8,1.,smoothstep(0.,1.6,w.y));
+  vec3 face = vec3(1.,0.,0.); float photo = 1.-smoothstep(30.,110.,length(vViewPosition));
+  if (st > -1.5 && abs(w.x)+abs(w.y) > .001) { face = surf(4., w*.42); face.yz *= .8; diffuseColor.rgb *= mix(1., .6+.4*face.x, photo); }
   bool car = st > 2.5 && st < 3.5, wrapped = st > 3.5;                   // parking deck; curtain wall
-  if (st < -1.5) {                                                       // roof: courses of shingles, or barrel tiles on the redder ones
+  if (st < -4.5) {                                                       // drive: slabs of concrete, or pavers
+    float near = 1.-smoothstep(25.,70.,length(vViewPosition)); vec2 g = seed > .5 ? vec2(w.x/.22+step(.5,fract(w.y/.22))*.5, w.y/.11) : vec2(w.x/max(L*.5,1.), w.y/2.9), e = abs(fract(g)-.5)*(seed > .5 ? vec2(.22,.11) : vec2(max(L*.5,1.),2.9));
+    float id = fract(sin(dot(floor(g),vec2(12.98,78.2)))*43758.5), line = max(smoothstep(-.02,0.,e.x-(seed > .5 ? .105 : max(L*.5,1.)*.5-.012)), smoothstep(-.02,0.,e.y-(seed > .5 ? .05 : 1.438)));
+    face = surf(7., w*.35); face.yz *= .4; diffuseColor.rgb *= mix(1., .55+.45*face.x, photo)*(1.-.3*wet);
+    diffuseColor.rgb *= 1.12-near*.28*line; if (seed > .5) diffuseColor.rgb *= 1.+near*(id-.5)*.22;
+  } else if (st < -3.5) {                                                // garage door: pressed panels, glazed along the top on some
+    vec2 n = vec2(max(2.,floor(L/.62+.5)), 4.), g = vec2(w.x/L, w.y/H)*n, f = abs(fract(g)-.5), aa = fwidth(g)+.01; float in1 = (1.-smoothstep(.40-aa.x,.40+aa.x,f.x))*(1.-smoothstep(.34-aa.y,.34+aa.y,f.y)), top = step(3.,g.y)*step(.5,seed);
+    diffuseColor.rgb *= 1.04-.10*in1-.22*(1.-smoothstep(0.,.03+aa.y,.5-f.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05,.065,.075), in1*top); glass = in1*top*.8;
+  } else if (st < -2.5) {                                                // window with white bars
+    vec2 n = vec2(max(1.,floor(L/.62+.5)), max(2.,floor(H/.72+.5))), g = vec2(w.x/L, w.y/H)*n, f = .5-abs(fract(g)-.5), aa = fwidth(g)+.002; float bar = max(1.-smoothstep(.028,.028+aa.x,f.x), 1.-smoothstep(.028,.028+aa.y,f.y));
+    vec3 blind = vec3(.46,.45,.42)*(.86+.14*step(.5,fract(w.y*11.))), room = mix(vec3(.035,.05,.06), blind, step(seed*.9+.1, w.y/H)*.7); glass = 1.-bar; diffuseColor.rgb = mix(vec3(.84,.83,.80), mix(room, vec3(.36,.43,.47), .42), glass);
+  } else if (st < -1.5) {                                                       // roof: courses of shingles, or barrel tiles on the redder ones
     float tile = step(diffuseColor.g*1.35, diffuseColor.r), row = w.y/mix(.19,.34,tile), id = floor(row), near = 1.-smoothstep(18.,75.,length(vViewPosition));
     float edge = 1.-smoothstep(0.,.22,fract(row)), tab = fract(sin(dot(vec2(id, floor(w.x/.33+mod(id,2.)*.5)),vec2(12.98,78.2)))*43758.5);
-    diffuseColor.rgb *= 1.-near*(.34*edge+.16*(tab-.5)); diffuseColor.rgb *= 1.-tile*near*.3*pow(abs(cos(w.x*13.)),6.);
+    vec2 rp = tile > .5 ? w/4.2 : w/3.3; face = tile > .5 ? surf(6., rp) : surf(5., rp); photo = 1.-smoothstep(45.,140.,length(vViewPosition)); face.yz *= tile > .5 ? 1. : .8;
+    diffuseColor.rgb *= mix(1.-near*.1*edge, .30+.70*clamp(face.x,0.,2.), photo)*(1.+near*.10*(tab-.5));
     diffuseColor.rgb *= .86+.28*wn.b;
   } else if (st > 4.5) {                                                 // shop: a glazed front, plain sides
     if (st < 5.5 && w.y > 0.) {
@@ -79,10 +96,11 @@ const facade = /* glsl */ `
 export function buildingMaterial(noise: THREE.Texture) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.noiseMap = { value: noise };
+    useSurfaces(s); s.uniforms.noiseMap = { value: noise };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 wall; attribute vec2 info; varying vec4 vWall; varying vec2 vInfo;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWall = wall; vInfo = info;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vWall; varying vec2 vInfo; uniform sampler2D noiseMap;")
-      .replace("#include <map_fragment>", facade).replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, .06, glass);")
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vWall; varying vec2 vInfo; uniform sampler2D noiseMap;" + surfacePars)
+      .replace("#include <map_fragment>", facade).replace("#include <normal_fragment_maps>", "{ vec3 nw = normalize(normal*mat3(viewMatrix)), tw = vec3(-nw.z,0.,nw.x); float tl = length(tw); if (tl > .05 && glass < .5) { tw /= tl; vec3 bw = cross(tw,nw); bw *= sign(bw.y+1e-4); normal = normalize(normal + mat3(viewMatrix)*(tw*face.y+bw*face.z)*photo); } }")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(roughness, .06, glass);")
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor = glass*.72;");
   };
   return m;
@@ -157,6 +175,18 @@ function steeple(b: Batch, q: { x: number; z: number; ux: number; uz: number; l:
 }
 
 /** Detailed buildings in 250 m tiles, plus plain blocks for anything tall, which stand in while a tile is too far away to load. */
+/** Stacked balconies: slab, then a railing. */
+function balconies(b: Batch, pts: THREE.Vector2[], y0: number, h: number, step: number, c: THREE.Color, white: THREE.Color, rail: THREE.Color, skip: (i: number) => boolean, bay = 0) {
+  const o = offset(pts, 1.25), floors = Math.floor(h / step + 0.05);
+  for (let i = 0; i < pts.length; i++) {
+    const j = (i + 1) % pts.length, L = pts[i].distanceTo(pts[j]); if (L < 7 || skip(i)) continue; const n2 = new THREE.Vector2((pts[j].y - pts[i].y) / L, -(pts[j].x - pts[i].x) / L), O = o[i] && n2.multiplyScalar(1.3), n = bay ? Math.max(1, Math.round(L / bay)) : 1;
+    for (let k = 0; k < n; k++) {
+      const m0 = bay ? (k + 0.5) / n - 2 / L : 1.2 / L, m1 = bay ? (k + 0.5) / n + 2 / L : 1 - 1.2 / L, A = pts[i].clone().lerp(pts[j], m0), B = pts[i].clone().lerp(pts[j], m1), ring = [A, B, B.clone().add(O), A.clone().add(O)], edge = [A, ring[3], ring[2], B];
+      for (let f = 1; f < floors; f++) { const y = y0 + f * step; flat(b, ring, y + 0.02, white); flat(b, ring, y - 0.2, c, -1); walls(b, edge, y - 0.2, y + 0.02, white, -1, 0, 0, 0.2, true); walls(b, edge, y + 0.02, y + 1.02, rail, -1, 0, 0, 1, true); }
+    }
+  }
+}
+
 export function buildBuildings(list: Building[], course: Course, noise: THREE.Texture): { skyline: THREE.Group; pieces: Piece[] } {
   const g = new THREE.Group(), pieces: Piece[] = [], mat = buildingMaterial(noise), tiles = new Map<string, [Building, number][]>(), white = new THREE.Color(0xf1efe8), rail = new THREE.Color(0xdfe3e4);
   const near = (x: number, z: number) => { let m = 1e9; for (let i = 0; i < course.n; i += 10) m = Math.min(m, Math.hypot(course.d.x[i] - x, course.d.z[i] - z)); return m; };
@@ -169,8 +199,11 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     const r = rng(id * 7 + 3), pts = outline(bd), { mark, c, seed } = paint(bd, r), st = STYLE[bd.s], y0 = bd.y;
     const slope = bd.r === "g" || bd.r === "h" || bd.r === "c";
     if (slope) {
-      const church = bd.r === "c", roof = bd.k ? hex(bd.k) : new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)]), h = bd.s === "house" ? Math.max(2.9, Math.min(bd.h * 0.72, 6.5)) : bd.h;
-      if (bd.s === "shop") front(b, bd, pts, c, seed, h); else walls(b, pts, y0, y0 + h, c, church ? 0 : st, seed);
+      const e = bd.e, church = bd.r === "c", roof = bd.k ? hex(bd.k) : new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)]), h = e && e.q !== "flats" ? (e.q === "town" || e.floors === 2 ? 5.75 : 2.95) : bd.s === "house" ? Math.max(2.9, Math.min(bd.h * 0.72, 6.5)) : bd.h;
+      if (bd.s === "shop") front(b, bd, pts, c, seed, h); else if (e?.b) { walls(b, pts, y0, y0 + 3.35, hex(e.b), st, seed); walls(b, pts, y0 + 3.35, y0 + h, c, st, seed, 0); } else if (e && e.q !== "flats") pts.forEach((A, i) => { const B = pts[(i + 1) % pts.length], L = A.distanceTo(B) || 1, street = ((B.y - A.y) * e.d[0] - (B.x - A.x) * e.d[1]) / L > 0.75; walls(b, [A, B], y0, y0 + h, c, street ? -1 : STYLE.house, seed, 1.5, h, true); });
+      else walls(b, pts, y0, y0 + h, c, church ? 0 : st, seed);
+      if (e) { dress(b, e, pts, y0, h, c, roof, seed); if (e.rl) balconies(b, pts, y0, h, 3.35, c, white, hex(e.rl), () => false, 11); }
+      if (e?.q === "town") { const [ux, uz] = [e.d[1], -e.d[0]], a = pts.map((p) => p.x * ux + p.y * uz), v = pts.map((p) => p.x * e.d[0] + p.y * e.d[1]), am = (Math.min(...a) + Math.max(...a)) / 2, vm = (Math.min(...v) + Math.max(...v)) / 2; pitched(b, { x: am * ux + vm * e.d[0], z: am * uz + vm * e.d[1], ux, uz, l: (Math.max(...a) - Math.min(...a)) / 2, w: (Math.max(...v) - Math.min(...v)) / 2 }, y0 + h, "g", 0.42, roof, c, white, ROOF, seed, 0.02); flat(b, pts, y0 + h - 0.05, white, -1); return; }
       const parts = rectangles(pts); let top = 0;
       for (const q of parts) top = Math.max(top, pitched(b, q, y0 + h, bd.r === "h" ? "h" : "g", church ? 0.95 : bd.r === "g" ? 0.5 : 0.4, roof, c, white, ROOF, seed));
       flat(b, offset(pts, 0.4), y0 + h - 0.05, white, -1);
@@ -189,7 +222,7 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     const dist = near(pts[0].x, pts[0].y), roof = bd.k ? hex(bd.k) : new THREE.Color(0xb9b6ae).multiplyScalar(0.8 + r() * 0.3);
     // An arena is a glazed concourse with a plain white bowl above it.
     if (bd.s === "arena") { walls(b, pts, y0, y0 + 13, c, STYLE.glass, 0.2); walls(b, offset(pts, 0.8), y0 + 13, y0 + bd.h, c, -1, seed, 0); flat(b, offset(pts, 0.8), y0 + 13, c, -1); flat(b, offset(pts, 0.8), y0 + bd.h, white); return; }
-    walls(b, pts, y0, y0 + bd.h, c, st, seed);
+    if (bd.e?.b) { walls(b, pts, y0, y0 + 3.35, hex(bd.e.b), st, seed); walls(b, pts, y0 + 3.35, y0 + bd.h, c, st, seed, 0); } else walls(b, pts, y0, y0 + bd.h, c, st, seed);
     if (dist < 500 && pts.length < 40) {                   // parapet with a visible inner edge and rooftop plant
       const inner = offset(pts, -0.35), P = 0.9;
       walls(b, pts, y0 + bd.h, y0 + bd.h + P, c, -1, seed, 0); walls(b, inner.slice().reverse(), y0 + bd.h, y0 + bd.h + P, c, -1, seed, 0);
@@ -197,18 +230,9 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     }
     flat(b, pts, y0 + bd.h, roof);
     // Real balconies on the taller residential blocks near the course: slab, then a pale railing.
-    if (bd.h > 15 && dist < 420 && pts.length < 30 && (seed < 0.72 || bd.s === "tower") && !mark && bd.s !== "garage" && bd.s !== "glass") {
-      const o = offset(pts, 1.25), floors = Math.floor(bd.h / 3.35);
-      for (let i = 0; i < pts.length; i++) {
-        const j = (i + 1) % pts.length, L = pts[i].distanceTo(pts[j]); if (L < 7 || (Math.floor(seed * 1000) + i) % 3 === 0) continue;
-        const A = pts[i].clone().lerp(pts[j], 1.2 / L), B = pts[j].clone().lerp(pts[i], 1.2 / L), n2 = new THREE.Vector2((pts[j].y - pts[i].y) / L, -(pts[j].x - pts[i].x) / L), O = o[i] && n2.multiplyScalar(1.3);
-        const ring = [A, B, B.clone().add(O), A.clone().add(O)], edge = [A, ring[3], ring[2], B];
-        for (let f = 1; f < floors; f++) {
-          const y = y0 + f * 3.35;
-          flat(b, ring, y + 0.02, white); flat(b, ring, y - 0.2, c, -1); walls(b, edge, y - 0.2, y + 0.02, white, -1, 0, 0, 0.2, true);
-          walls(b, edge, y + 0.02, y + 1.02, rail, -1, 0, 0, 1, true);
-        }
-      }
+    if (bd.e?.rl) balconies(b, pts, y0, bd.h, 3.35, c, white, hex(bd.e.rl), () => false, 11);
+    else if (bd.h > 15 && dist < 420 && pts.length < 30 && (seed < 0.72 || bd.s === "tower") && !mark && bd.s !== "garage" && bd.s !== "glass") {
+      balconies(b, pts, y0, bd.h, 3.35, c, white, rail, (i) => (Math.floor(seed * 1000) + i) % 3 === 0);
     }
   }); return b.mesh(mat); };
   for (const tile of tiles.values()) {

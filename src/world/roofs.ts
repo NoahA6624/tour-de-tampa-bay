@@ -34,8 +34,8 @@ export function rectangles(pts: THREE.Vector2[]): Rect[] {
 }
 
 /** A gable or hip roof over one rectangle. Returns the height of the ridge. */
-export function pitched(b: Batch, q: Rect, y: number, kind: "g" | "h", slope: number, roof: THREE.Color, wall: THREE.Color, trim: THREE.Color, style: number, seed: number): number {
-  const E = 0.5, l = q.l + E, w = q.w + E, rise = Math.min(w * slope, 5.5), eave = y - 0.12, k = kind === "h" ? Math.max(0, l - w) : l, vx = -q.uz, vz = q.ux, top = eave + rise;
+export function pitched(b: Batch, q: Rect, y: number, kind: "g" | "h", slope: number, roof: THREE.Color, wall: THREE.Color, trim: THREE.Color, style: number, seed: number, end = 0.5): number {
+  const E = 0.5, l = q.l + end, w = q.w + E, rise = Math.min(w * slope, 5.5), eave = y - 0.12, k = kind === "h" ? Math.max(0, l - w) : l, vx = -q.uz, vz = q.ux, top = eave + rise;
   const P = (a: number, c: number, h: number) => [q.x + q.ux * a + vx * c, h, q.z + q.uz * a + vz * c];
   const face = (v: number[][], col: THREE.Color, st: number) => {
     const [A, B, C] = v, u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], t = [C[0] - A[0], C[1] - A[1], C[2] - A[2]]; let n = [u[1] * t[2] - u[2] * t[1], u[2] * t[0] - u[0] * t[2], u[0] * t[1] - u[1] * t[0]]; const L = Math.hypot(...n) || 1; n = n.map((e) => e / L);
@@ -47,7 +47,7 @@ export function pitched(b: Batch, q: Rect, y: number, kind: "g" | "h", slope: nu
   for (const s of [1, -1]) {
     if (kind === "h") face([P(s * l, -w, eave), P(s * l, w, eave), P(s * k, 0, top)], roof, style);
     else {
-      face([P(s * (l - E), -q.w, y - 0.1), P(s * (l - E), q.w, y - 0.1), P(s * (l - E), 0, top - 0.16)], wall, -1);
+      face([P(s * (l - end), -q.w, y - 0.1), P(s * (l - end), q.w, y - 0.1), P(s * (l - end), 0, top - 0.16)], wall, -1);
       for (const c of [1, -1]) face([P(s * l, c * w, eave - 0.2), P(s * l, 0, top - 0.2), P(s * l, 0, top), P(s * l, c * w, eave)], trim, -1);   // barge boards
     }
   }

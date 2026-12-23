@@ -14,7 +14,10 @@ import { kitById } from "./kits";
 import { loadRiders } from "./rider";
 import { noiseTexture } from "./noise";
 import { buildRoads, mouths } from "./road";
-import { buildSky, HAZE, SUN } from "./sky";
+import type { Weather } from "../sim/weather";
+import { Rain } from "./rain";
+import { buildSky, glowingFog, HAZE, lightFor, SUN } from "./sky";
+import { clock, loadSurfaces, rain, wet } from "./surfaces";
 import { NEAR, Stream } from "./stream";
 import { buildFarm } from "./farm";
 import { buildLandmarks } from "./landmarks";
@@ -35,7 +38,7 @@ export async function loadCourse(id: string, progress: (done: number, total: num
   const base = `courses/${id}/`; let done = 0, total = 9;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
-  const riders = track(loadRiders());
+  const riders = Promise.all([track(loadRiders()), loadSurfaces()]);
   const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
   const [scenery, buildings, roads, water, terrain, trees, veg, overview] = await Promise.all([
@@ -52,15 +55,16 @@ export class World {
   private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
   private riders = new Map<RiderState, Cyclist>(); private ticks: ((t: number, dx: number, dz: number) => void)[] = [];
   private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise: THREE.Texture; private grass: Grass | null = null; private mirror: (() => void) | null = null;
-  readonly stream: Stream; private aerial: Aerial;
+  readonly stream: Stream; private aerial: Aerial; private rain = new Rain(); private water!: ReturnType<typeof buildWater>; private sky!: ReturnType<typeof buildSky>;
 
-  constructor(canvas: HTMLCanvasElement, readonly files: CourseFiles, quality: Quality, race: boolean) {
+  constructor(canvas: HTMLCanvasElement, readonly files: CourseFiles, quality: Quality, race: boolean, weather: Weather) {
     this.q = Q[quality];
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.post, powerPreference: "high-performance", stencil: false }));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
-    const sky = buildSky(r), s = this.scene; s.add(sky.background); s.environment = sky.environment; s.environmentIntensity = 0.62; s.fog = new THREE.FogExp2(HAZE, 0.00022);
+    const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(light); s.fog = new THREE.FogExp2(HAZE, light.fog);
     const { course } = files, hts = new Heights(files.terrain, course), noise = (this.noise = noiseTexture()), gaps = mouths(course, files.roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
+    this.water = water; this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
     const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
     const houses = buildBuildings(files.buildings, course, noise);
     this.aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t));
@@ -81,6 +85,12 @@ export class World {
     this.resize(); addEventListener("resize", this.resize);
     // Hand the graphics memory back at once when the page goes away; browsers can otherwise hold on to it for a while.
     addEventListener("pagehide", (e) => { if (!e.persisted) r.forceContextLoss(); });
+  }
+  /** Sky, sun, haze, rain and wet roads for new weather. */
+  setWeather(w: Weather) { const l = lightFor(w), old = this.sky; this.sky = buildSky(this.renderer, l); this.scene.remove(old.background); this.scene.add(this.sky.background); this.setLight(l, w); old.free(); }
+  private setLight(l: ReturnType<typeof lightFor>, w: Weather) {
+    const s = this.scene, a = (w.windFrom * Math.PI) / 180; s.environment = this.sky.environment; s.environmentIntensity = l.ambient; (s.fog as THREE.FogExp2).color.copy(HAZE); (s.fog as THREE.FogExp2).density = l.fog; this.sun.color.copy(l.sun); this.sun.intensity = l.power; this.renderer.toneMappingExposure = l.exposure;
+    this.water.light(this.sky.map, l.fog); wet.value = w.wet; rain.value = w.rain; this.rain.set(w.rain, -Math.sin(a) * w.windMs * 0.5, Math.cos(a) * w.windMs * 0.5, HAZE);
   }
   private resize = () => {
     const w = innerWidth, h = innerHeight; // Render as many pixels as a 720, 900 or 1080-line screen has, whatever the window size; High is Full HD.
@@ -121,6 +131,7 @@ export class World {
     // Shadows follow the rider in whole texel steps, so their edges do not crawl.
     const R = this.q.range, tx = (2 * R) / this.q.shadow, cx = Math.round((player.x + dx * R * 0.6) / tx) * tx, cz = Math.round((player.z + dz * R * 0.6) / tx) * tx;
     this.sun.target.position.set(cx, player.pose.y, cz); this.sun.position.set(cx, player.pose.y, cz).addScaledVector(SUN, 200);
+    clock.value = this.t % 600; this.rain.tick(this.t);
     this.renderer.info.reset(); this.mirror?.(); if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
     // Keep the ride smooth: drop resolution when the machine cannot hold about 30 fps.
     this.fps += (1 / Math.max(wall, 0.001) - this.fps) * 0.05; this.slow = this.fps < 29 ? this.slow + wall : 0;
