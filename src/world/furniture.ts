@@ -6,9 +6,8 @@ import { spectator } from "./human";
 import { simplify } from "./detail";
 import { at, Scatter, Shape, type Spot } from "./instances";
 import { MEDIAN, MOUTH } from "./road";
-import { fitLogo, logo } from "./logos";
 import type { Light } from "./signs";
-import { sponsorsFor } from "./sponsors";
+import { drawBoard, sponsorsFor } from "./sponsors";
 import { buildViaducts, type Viaduct } from "./viaduct";
 import type { Piece } from "./stream";
 
@@ -21,10 +20,9 @@ function fit(g: CanvasRenderingContext2D, text: string, font: string, max: numbe
 }
 function boards(where?: string): THREE.CanvasTexture {
   const c = document.createElement("canvas"), W = 1024, H = 352; c.width = W; c.height = H * sponsorsFor(where).length;
-  const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle";
-  sponsorsFor(where).forEach((s, i) => { g.fillStyle = s.bg; g.fillRect(0, i * H, W, H); g.fillStyle = s.fg; fit(g, s.name, s.font ?? "900 Arial, sans-serif", W * 0.88, 170); g.fillText(s.name, W / 2, (i + 0.5) * H); });
+  const g = c.getContext("2d")!;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  sponsorsFor(where).forEach((s, i) => void logo(s.name).then((p) => { if (!p) return; g.fillStyle = s.logoBg ?? s.bg; g.fillRect(0, i * H, W, H); fitLogo(g, p, W / 2, (i + 0.5) * H, W * 0.86, H * 0.8); t.needsUpdate = true; }));
+  sponsorsFor(where).forEach((s, i) => drawBoard(g, s, 0, i * H, W, H, () => { t.needsUpdate = true; }));
   return t;
 }
 function sign(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {

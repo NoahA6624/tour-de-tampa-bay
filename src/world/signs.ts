@@ -5,7 +5,7 @@ import { at, Shape } from "./instances";
 import { waveNormals } from "./noise";
 import type { Farm } from "./farm";
 import { fitLogo, logo } from "./logos";
-import { sponsorsFor } from "./sponsors";
+import { boardColor, drawBoard, sponsorsFor } from "./sponsors";
 import { type Prop, propTile } from "./props";
 import type { Piece } from "./stream";
 
@@ -52,7 +52,8 @@ function signTile(list: Sign[]): THREE.Object3D {
   const box = (w: number, h: number, d: number, col: string | number, m: THREE.Matrix4) => { frame.add(new THREE.BoxGeometry(w, h, d), col, m); bones++; };
   list.forEach((s, i) => {
     const cx = (i % cols) * CELL_W, cy = Math.floor(i / cols) * CELL_H; letter(g, s, cx, cy);
-    void logo(s.t).then((p) => { if (!p) return; g.fillStyle = luma(s.b) > 0.5 ? s.b : "#ffffff"; g.fillRect(cx, cy, CELL_W, CELL_H); g.save(); const k = CELL_W / CELL_H / (s.w / s.h); g.translate(cx + CELL_W / 2, cy + CELL_H / 2); g.scale(k, 1); fitLogo(g, p, 0, 0, (CELL_W * 0.9) / k, CELL_H * 0.84); g.restore(); tex.needsUpdate = true; });
+    void logo(s.t).then((p) => { if (!p || p.naturalWidth < p.naturalHeight * 2) return; g.fillStyle = boardColor(s.t) ?? (luma(s.b) > 0.5 ? s.b : "#ffffff");   // a tall logo would be tiny on a shop front
+      g.fillRect(cx, cy, CELL_W, CELL_H); g.save(); const k = CELL_W / CELL_H / (s.w / s.h); g.translate(cx + CELL_W / 2, cy + CELL_H / 2); g.scale(k, 1); fitLogo(g, p, 0, 0, (CELL_W * 0.9) / k, CELL_H * 0.84); g.restore(); tex.needsUpdate = true; });
     const y = s.k === 0 ? s.y : s.y + (s.k === 1 ? 5.6 + (s.x * 13 % 1.6 + 1.6) % 1.6 : s.k === 3 ? 0.55 + s.h / 2 : s.k === 4 ? 2.9 : s.k === 5 ? 2.2 + s.h / 2 : 0.45 + s.h / 2), nx = Math.sin(s.a), nz = Math.cos(s.a), rx = nz, rz = -nx, D = s.k === 0 ? 0.11 : s.k === 3 ? 0.26 : s.k > 3 ? 0.03 : 0.19;
     const spin = at(s.x, y, s.z, 0, s.a);
     if (isStop(s)) {                                       // the back is bare metal, as on a real one
@@ -181,11 +182,10 @@ function hoarding(course: Course, hts: Heights, s: number, side: number, n: numb
   const p = course.pose(s), u = side * (course.d.roadHalfWidth + 13), x = p.x - p.tz * u, z = p.z + p.tx * u, y = Math.max(hts.at(x, z), 0);
   return { x, z, r: 9, own: true, mirror: true, make: () => {
     const list = sponsorsFor(course.d.city).filter((q) => q.name !== "TOUR OF TAMPA BAY"), o = new THREE.Group(), sh = new Shape(), W = 14.6, H = 4.3, Y = 9.5;
-    sh.add(new THREE.CylinderGeometry(0.42, 0.5, Y, 10), 0x7c8285, at(0, Y / 2 - 1, 0)).add(new THREE.BoxGeometry(W * 0.9, 0.3, 0.5), 0x6a7073, at(0, Y - H / 2 - 0.4, 0)).add(new THREE.BoxGeometry(W + 0.3, H + 0.3, 0.7), 0x3a3f42, at(0, Y, 0)).add(new THREE.BoxGeometry(W, 0.08, 1.1), 0x8d9396, at(0, Y - H / 2 - 0.35, 0));
+    sh.add(new THREE.CylinderGeometry(0.42, 0.5, Y - H / 2 + 0.8, 10), 0x7c8285, at(0, (Y - H / 2 - 1.2) / 2, 0)).add(new THREE.BoxGeometry(W * 0.9, 0.3, 0.5), 0x6a7073, at(0, Y - H / 2 - 0.4, 0)).add(new THREE.BoxGeometry(W + 0.3, H + 0.3, 0.7), 0x3a3f42, at(0, Y, 0)).add(new THREE.BoxGeometry(W, 0.08, 1.1), 0x8d9396, at(0, Y - H / 2 - 0.35, 0));
     const f = new THREE.Mesh(sh.build(), painted()); f.castShadow = true; o.add(f);
     [0, 1].forEach((k) => {
-      const q = list[(n * 2 + k) % list.length], c = document.createElement("canvas"); c.width = 1024; c.height = 304; const g = c.getContext("2d")!, t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = q.bg; g.fillRect(0, 0, 1024, 304); g.fillStyle = q.fg; let px = 170; const font = q.font ?? "900 Arial, sans-serif"; do { g.font = font.replace(/(\d+) /, `$1 ${px}px `); px -= 4; } while (g.measureText(q.name).width > 900); g.fillText(q.name, 512, 158);
-      void logo(q.name).then((i) => { if (!i) return; g.fillStyle = q.logoBg ?? q.bg; g.fillRect(0, 0, 1024, 304); fitLogo(g, i, 512, 152, 900, 250); t.needsUpdate = true; });
+      const q = list[(n * 2 + k) % list.length], c = document.createElement("canvas"); c.width = 1024; c.height = 304; const g = c.getContext("2d")!, t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; drawBoard(g, q, 0, 0, 1024, 304, () => { t.needsUpdate = true; });
       const m = new THREE.Mesh(new THREE.PlaneGeometry(W, H), std({ map: t, roughness: 0.6 })); m.position.set(0, Y, k ? -0.37 : 0.37); m.rotation.y = k ? Math.PI : 0; o.add(m);
     });
     o.position.set(x, y, z); o.rotation.y = Math.atan2(-p.tx, -p.tz) + side * 0.18; return o;

@@ -1,9 +1,10 @@
 """Cut logo pictures out of their backgrounds for the jerseys and boards.
 
-    python -I tools/prep_logos.py <folder of downloaded pictures> public/logos
+    python -I tools/prep_logos.py <folder of downloaded pictures> public/logos [--boards]
 
 Each picture's file name is the kit id or sponsor name it belongs to. The plain area around the logo becomes
-transparent, white inside it stays, and a thin white outline keeps dark logos readable on dark jerseys.
+transparent, white inside it stays, and a thin white outline keeps dark logos readable on dark jerseys. With --boards the pictures
+are for sponsor boards: only their empty edges are trimmed, and SVG files are copied as they are.
 """
 import json, pathlib, sys
 import numpy as np
@@ -48,19 +49,31 @@ def cut(im: Image.Image, trim=0, holes=False, tol=40, top=True) -> Image.Image:
     return Image.fromarray(out.round().astype(np.uint8))
 
 
-def main(src: str, dst: str):
+def trim(im: Image.Image) -> Image.Image:
+    im = im.convert("RGBA")
+    a = np.asarray(im).astype(np.int16)
+    empty = (a[..., 3] < 12) | ((np.abs(a - a[0, 0]).max(axis=2) < 12) & (a[..., 3] > 250))
+    ys, xs = np.nonzero(~empty)
+    return im.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+
+
+def main(src: str, dst: str, boards: str = ""):
     out = pathlib.Path(dst)
     out.mkdir(parents=True, exist_ok=True)
     listed = out / "index.json"
     index = json.loads(listed.read_text("utf8")) if listed.exists() else {}
     for f in sorted(pathlib.Path(src).iterdir()):
+        if boards and f.suffix.lower() == ".svg":
+            (out / f.name).write_bytes(f.read_bytes())
+            index[f.stem] = f.name
+            continue
         if f.suffix.lower() not in (".gif", ".png", ".jpg", ".jpeg", ".webp"):
             continue
-        cut(Image.open(f), **SPECIAL.get(f.stem, {})).save(out / f"{f.stem}.png", optimize=True)
+        (trim(Image.open(f)) if boards else cut(Image.open(f), **SPECIAL.get(f.stem, {}))).save(out / f"{f.stem}.png", optimize=True)
         index[f.stem] = f"{f.stem}.png"
     listed.write_text(json.dumps(index, indent=1), "utf8")
     print(len(index), "logos ready")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])
