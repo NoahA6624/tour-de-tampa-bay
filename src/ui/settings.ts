@@ -23,7 +23,8 @@ export async function loadSettings(): Promise<Settings> {
   try { const r = await fetch("rider.local.json"); if (r.ok && r.headers.get("content-type")?.includes("json")) local = await r.json(); } catch { /* optional file */ }
   const s: Settings = { ...DEFAULTS, ...local, ...stored(KEY), ...stored(RIDER_KEY), win: "auto" }; if (!TEAM_KITS.some((k) => k.id === s.kit)) s.kit = DEFAULTS.kit;
   // One bike used to serve for everything.
-  if (BIKES.find((b) => b.id === s.bike)?.kind === "tt") { s.ttBike = s.bike; s.bike = DEFAULTS.bike; } return s;
+  if (BIKES.find((b) => b.id === s.bike)?.kind === "tt") { s.ttBike = s.bike; s.bike = DEFAULTS.bike; }
+  s.laps = Math.max(1, Math.min(10, s.laps)); return s;
 }
 export function saveSettings(s: Settings) {
   const rider = Object.fromEntries((Object.keys(RIDER) as (keyof Rider)[]).map((k) => [k, s[k]])), rest = Object.fromEntries(Object.entries(s).filter(([k]) => !(k in RIDER)));
