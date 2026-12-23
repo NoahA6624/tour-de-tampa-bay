@@ -35,17 +35,21 @@ export const CAMERAS = ["Chase", "Close", "Side", "Front", "Helicopter", "First 
 export interface CourseFiles { scenery: Scenery; course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; base: string; overview: THREE.Texture; veg: THREE.Texture }
 
 export async function loadCourse(id: string, progress: (done: number, total: number) => void): Promise<CourseFiles> {
-  const base = `courses/${id}/`; let done = 0, total = 9;
+  const base = `courses/${id}/`; let done = 0, total = 10;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
+  /** Optional file: without it the course only has fewer trees. A dev server answers with a web page when it is missing. */
+  const extra = async (f: string) => { const r = await fetch(base + f); if (r.ok && !r.headers.get("content-type")?.includes("html")) return new Int16Array(await r.arrayBuffer()); console.warn(`${base + f} is missing; run tools/tree_cover.py`); return new Int16Array(0); };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
   const riders = Promise.all([track(loadRiders()), loadSurfaces()]);
   const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
-  const [scenery, buildings, roads, water, terrain, trees, veg, overview] = await Promise.all([
+  const [scenery, buildings, roads, water, terrain, noted, cover, veg, overview] = await Promise.all([
     track(get("scenery.json").then((r) => r.json() as Promise<Scenery>)), track(get("buildings.json").then((r) => r.json())), track(get("roads.json").then((r) => r.json())), track(get("water.json").then((r) => r.json())),
-    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
+    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(extra("cover.bin")), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
   ]);
   await riders;
+  // Trees worked out from the map and the street come first; the woods filled in from the infrared photo follow.
+  const trees = new Int16Array(noted.length + cover.length); trees.set(noted); trees.set(cover, noted.length);
   return { course, scenery, buildings, roads, water, terrain, trees, veg, overview, base };
 }
 
@@ -67,7 +71,7 @@ export class World {
     const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(); s.fog = new THREE.FogExp2(HAZE, light.fog);
     const { course } = files, hts = new Heights(files.terrain, course), roads = cutRoads(files.roads, files.scenery.cuts), noise = (this.noise = noiseTexture()), gaps = mouths(course, roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
     this.water = water; this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
-    const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
+    const trees = buildTrees(files.trees, hts, this.q.range * 1.6 / this.q.view), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
     const houses = buildBuildings(files.buildings, course, noise);
     this.aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t));
     const land = buildTerrain(course, hts, this.aerial, files.overview, files.veg, noise);
@@ -75,7 +79,7 @@ export class World {
     s.add(land.far, water.mesh, houses.skyline, this.stream.group, trees.group, fur.group, farm.group);
     if (quality !== "low") { const g = new Grass(course, hts, gaps, files.veg); s.add(g.mesh); this.grass = g; }
     // Layer 1 is what the water mirrors.
-    for (const g of [houses.skyline, trees.group, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
+    for (const g of [houses.skyline, ...trees.mirrored, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
     if (quality !== "low") this.mirror = () => water.reflect(r, s, this.camera);
     this.ticks.push((t) => water.tick(t), (t, dx, dz) => trees.tick(t, this.camera.position, dx, dz, k), (t, dx, dz) => fur.tick(t, this.camera.position, dx, dz, k), (_t, dx, dz) => farm.tick(this.camera.position, dx, dz, k));
     const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target); l.shadow.camera.layers.enable(SHADOW_LAYER);

@@ -148,4 +148,5 @@ def main():
     print("raw data complete" if not jobs else "done")
 
 
-main()
+if __name__ == "__main__":
+    main()
