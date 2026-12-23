@@ -17,6 +17,7 @@ export interface Bike {
   /** As on Zwift, TT bikes get no draft. */
   drafts: boolean;
   frame: string; accent: string; rimDepthMm: number;
+  /** The bike this one is a repaint of. */ shape?: string;
 }
 export const BIKES: Bike[] = [
   { id: "tarmac-sl8", brand: "Specialized", model: "S-Works Tarmac SL8", kind: "all-round", massKg: 7.1, dCdA: -0.001, wheelInertiaKg: 1.0, drafts: true, frame: "#b3122a", accent: "#f2f2f2", rimDepthMm: 55 },
