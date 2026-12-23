@@ -3,9 +3,10 @@ import type { DeviceHub } from "../devices/hub";
 import { BIKES } from "../sim/bikes";
 import { Course } from "../sim/course";
 import { buildField, dress, ROLE_NAME, type Role } from "../sim/field";
+import { AIM_NAME, type Aim } from "../sim/goals";
 import { CRIT_MINUTES, LEVEL_NAME, LEVELS, type Level } from "../sim/levels";
 import { makeRider } from "../sim/ride";
-import { createTour, deleteTour, jerseys, loadTours, nextStage, overall, ranking, riderOf, saveTour, teamRanking, type Stage, type Tour } from "../sim/tour";
+import { createTour, deleteTour, goalOf, jerseys, loadTours, nextStage, overall, ranking, riderOf, saveTour, setAim, teamRanking, type Stage, type Tour } from "../sim/tour";
 import { clock, el, gapText, ordinal } from "./dom";
 import { table } from "./results";
 import type { Settings } from "./settings";
@@ -16,16 +17,22 @@ function stageLength(q: Stage, miles: boolean) { const c = courseInfo(q.course);
 const kind = (q: Stage) => (courseInfo(q.course)?.crit ? "Criterium" : q.mode === "race" ? "Time trial" : "Road race");
 export const progress = (t: Tour) => { const q = nextStage(t); return q ? `Stage ${t.results.length + 1} of ${t.stages.length} is next: ${stageTitle(q)}` : `Finished. ${who(t, overall(t)[0].id)} won.`; };
 
-type View = "Overall" | "Points" | "Mountains" | "Teams";
+/** What each team said it was here for, before the first stage. */
+export function goals(t: Tour) {
+  return table(["Team", "Here for", "Overall", "Sprints"], t.teams.map((s, i) => ({ s, i, g: goalOf(t, i)! })).filter((q) => q.g).map(({ s, i, g }) => { return { me: !i, cells: [s.name, AIM_NAME[g.aim], g.aim === "stages" ? "" : who(t, g.gc), g.aim === "gc" ? "" : who(t, g.fast)] }; }));
+}
+
+type View = "Overall" | "Points" | "Mountains" | "Teams" | "Goals";
 /** Standings with a button for each classification. Shows the first `top` riders, and the player. */
 export function standings(t: Tour, top = 10) {
   const box = el("div", { className: "standings" }), all = overall(t), wears = jerseys(t), holder = (id: number) => { const k = wears.get(id); return k ? JERSEY[k] : ""; };
   const show = (v: View) => {
     const cut = <T extends { id: number }>(list: T[]) => list.map((q, i) => ({ q, i })).filter(({ q, i }) => i < top || q.id === 0), marks = v === "Points" ? "points" : "climb";
     const body = v === "Overall" ? table(["", "Rider", "Team", "Time", "Jersey"], cut(all).map(({ q, i }) => ({ me: !q.id, cells: [`${i + 1}`, who(t, q.id), riderOf(t, q.id).team, i ? (q.gap ? gapText(q.gap) : "same time") : clock(q.time), holder(q.id)] })))
+      : v === "Goals" ? goals(t)
       : v === "Teams" ? table(["", "Team", "Time"], teamRanking(t).map((q, i) => ({ me: q.name === riderOf(t, 0).team, cells: [`${i + 1}`, q.name, i ? gapText(q.gap) : clock(q.time)] })))
       : ranking(t, marks).length ? table(["", "Rider", "Team", "Points"], cut(ranking(t, marks)).map(({ q, i }) => ({ me: !q.id, cells: [`${i + 1}`, who(t, q.id), riderOf(t, q.id).team, `${q[marks]}`] }))) : el("p", { textContent: "Nobody has scored yet." });
-    box.replaceChildren(el("div", { className: "tabs" }, ...(["Overall", "Points", "Mountains", "Teams"] as View[]).map((n) => { const b = el("button", { textContent: n, className: n === v ? "on" : "" }); b.onclick = () => show(n); return b; })), body);
+    box.replaceChildren(el("div", { className: "tabs" }, ...(["Overall", "Points", "Mountains", "Teams", ...(t.teams[0].goal ? ["Goals"] : [])] as View[]).map((n) => { const b = el("button", { textContent: n, className: n === v ? "on" : "" }); b.onclick = () => show(n); return b; })), body);
   };
   show("Overall"); return box;
 }
@@ -81,13 +88,14 @@ export function showTours(root: HTMLElement, s: Settings, hub: DeviceHub, open?:
     }
 
     function show(t: Tour) {
-      const next = nextStage(t), keep = () => { saveTour(t); }, all = overall(t), mine = all.findIndex((q) => q.id === 0), kinds = BIKES.filter((b) => (next?.mode === "road" ? b.kind !== "tt" : true));
+      const aim = t.teams[0].goal, next = nextStage(t), keep = () => { saveTour(t); }, all = overall(t), mine = all.findIndex((q) => q.id === 0), kinds = BIKES.filter((b) => (next?.mode === "road" ? b.kind !== "tt" : true));
       const stages = t.stages.map((q, i) => { const r = t.results[i], me = r?.rows.find((x) => x.id === 0); return el("li", { className: i === t.results.length ? "next" : "" }, el("b", { textContent: stageTitle(q) }), el("small", { textContent: `${kind(q)}, ${stageLength(q, s.imperial)}` }), el("span", { textContent: r ? `${who(t, r.rows[0].id)} won${me && me.place > 1 ? `, you were ${ordinal(me.place)}` : ""}` : i === t.results.length ? "Next" : "" })); });
       const ahead = next ? [el("h2", { textContent: `Stage ${t.results.length + 1}: ${stageTitle(next)}` }), el("label", { className: "row wide" }, "Bike", select(kinds.map((b) => [b.id, `${b.brand} ${b.model}${b.kind === "tt" ? " (time trial)" : ""}`]), t.bikes[next.mode], (b) => { t.bikes[next.mode] = b; keep(); })),
-        ...(next.mode === "road" ? [el("label", { className: "row wide" }, "Your role", select(Object.entries(ROLE_NAME) as [Role, string][], t.role, (r) => { t.role = r; keep(); }))] : []),
+        ...(next.mode === "road" ? [el("label", { className: "row wide" }, "Your role", select(Object.entries(ROLE_NAME) as [Role, string][], t.role, (r) => { t.role = r; keep(); show(t); }))] : []),
+        ...(aim ? [el("label", { className: "row wide" }, "Team goal", select((Object.keys(AIM_NAME) as Aim[]).map((a) => [a, `${AIM_NAME[a]}${a === aim.suggested ? " (suggested)" : ""}`]), aim.aim, (a) => { setAim(t, a); keep(); show(t); }))] : []),
         el("p", { className: "note", textContent: `${hub.slots.trainer ? "Your trainer is paired." : "No trainer is paired. Go back to setup to pair one."} The stage counts once you cross the line. If you stop early, you ride it again.` })] : [el("h2", { textContent: "Final result" }), el("p", { textContent: `${who(t, all[0].id)} won the race.${mine > 0 ? ` You finished ${ordinal(mine + 1)} overall.` : ""}` })];
       page.replaceChildren(head(t.name, `${LEVEL_NAME[t.ability]}, ${t.stages.length} ${t.stages.length > 1 ? "stages" : "stage"}. ${mine >= 0 ? `You are ${ordinal(mine + 1)}${mine ? `, ${all[mine].gap ? `${clock(all[mine].gap)} behind` : "on the same time as"} ${who(t, all[0].id)}` : " and in yellow"}.` : "You start with everyone on the same time."}`),
-        el("div", { className: "cols" }, el("section", {}, ...ahead), el("section", {}, el("h2", { textContent: "Stages" }), el("ol", { className: "done" }, ...stages)), ...(t.results.length ? [el("section", {}, el("h2", { textContent: "Standings" }), standings(t))] : [])),
+        el("div", { className: "cols" }, el("section", {}, ...ahead), el("section", {}, el("h2", { textContent: "Stages" }), el("ol", { className: "done" }, ...stages)), ...(t.results.length ? [el("section", {}, el("h2", { textContent: "Standings" }), standings(t))] : aim ? [el("section", { className: "standings" }, el("h2", { textContent: "Team goals" }), goals(t))] : [])),
         foot(act("Back to setup", () => done(null)), act("All stage races", list), ...(next ? [act(`Ride stage ${t.results.length + 1}`, () => done(t), "go")] : [])));
     }
 
