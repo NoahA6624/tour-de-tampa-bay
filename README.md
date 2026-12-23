@@ -65,4 +65,5 @@ This is a personal, unofficial project. The company and bicycle names on the boa
 
 Team emblems are drawn for this project and live in `public/emblems/`. The Lakewood jersey uses the school's real logo, and sponsor boards can use real ones too. Those belong to their owners, so they stay in `public/logos/`, which git ignores; without a file, the name shows instead. To add some, put the pictures in a folder, name each `lakewood` or after the sponsor, and run:
 
-    python -I tools/prep_logos.py <folder> public/logos
+    python -I tools/prep_logos.py <folder> public/logos            (jerseys)
+    python -I tools/prep_logos.py <folder> public/logos --boards   (sponsor boards)
