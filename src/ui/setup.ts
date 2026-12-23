@@ -10,7 +10,8 @@ import { saveSettings, type Settings } from "./settings";
 
 const LB = 2.20462;
 
-export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, courses: { id: string; name: string; crit?: boolean }[], recover: (() => void) | null): Promise<Settings> {
+/** Resolves with true when the rider asked for a preview of the course, false for a ride. */
+export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, courses: { id: string; name: string; crit?: boolean }[], recover: (() => void) | null): Promise<boolean> {
   return new Promise((go) => {
     const slow = softwareRendering() ? el("p", { className: "warn", textContent: "This browser is not using your graphics card, so the ride will be very slow. In Chrome, open chrome://settings/system (in Edge, edge://settings/system), turn on graphics acceleration and relaunch the browser." }) : null;
     let now: Weather | null | undefined; liveWeather().then((w) => { now = w; }, () => { now = null; }).finally(() => { const p = page.querySelector(".sky"); if (p) p.textContent = sky(); });
@@ -56,8 +57,9 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
       }
       const pct: [number, string][] = [[1, "100% (real gradient)"], [0.75, "75%"], [0.5, "50%"], [0.25, "25%"], [0, "Flat"]];
       dev.append(row("Trainer difficulty", pick("difficulty", pct)), row("Feel the draft", tick("feelDraft")));
-      const start = el("button", { className: "go", textContent: "Ride" }); start.onclick = () => { save(); clearInterval(timer); hub.onChange = () => {}; page.remove(); go(s); };
-      const bar = el("div", { className: "start" }, el("span", { textContent: hub.slots.trainer ? "Your trainer sets the power." : "No trainer paired: use the up and down arrows for power." })); if (recover) { const b = el("button", { textContent: "Save unfinished ride" }); b.onclick = recover; bar.append(b); } bar.append(start);
+      const start = el("button", { className: "go", textContent: "Ride" }); start.onclick = () => { save(); clearInterval(timer); hub.onChange = () => {}; page.remove(); go(false); };
+      const look = el("button", { textContent: "Preview course" }); look.onclick = () => { save(); clearInterval(timer); hub.onChange = () => {}; page.remove(); go(true); };
+      const bar = el("div", { className: "start" }, el("span", { textContent: hub.slots.trainer ? "Your trainer sets the power." : "No trainer paired: use the up and down arrows for power." })); if (recover) { const b = el("button", { textContent: "Save unfinished ride" }); b.onclick = recover; bar.append(b); } bar.append(look, start);
       page.append(el("header", {}, el("h1", { innerHTML: "Tour of<br>Tampa Bay" }), el("p", { textContent: "Race the real streets of St. Petersburg and Tampa." })), ...(slow ? [slow] : []), el("div", { className: "cols" }, ride, you, bike, dev), bar);
     };
     hub.onChange = draw; draw(); root.append(page);

@@ -52,9 +52,11 @@ export async function loadCourse(id: string, progress: (done: number, total: num
 export class World {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 9000);
   view = 0; fps = 60;
+  /** Set while a course is being previewed: a camera over the middle of the road, turned by the viewer. */
+  fly: { height: number; yaw: number; pitch: number } | null = null;
   private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
   private riders = new Map<RiderState, Cyclist>(); private ticks: ((t: number, dx: number, dz: number) => void)[] = [];
-  private t = 0; private slow = 0; private camLat = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise: THREE.Texture; private grass: Grass | null = null; private mirror: (() => void) | null = null;
+  private t = 0; private slow = 0; private camLat = 0; private heading = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise: THREE.Texture; private grass: Grass | null = null; private mirror: (() => void) | null = null;
   readonly stream: Stream; private aerial: Aerial; private rain = new Rain(); private water!: ReturnType<typeof buildWater>; private sky!: ReturnType<typeof buildSky>;
 
   constructor(canvas: HTMLCanvasElement, readonly files: CourseFiles, quality: Quality, race: boolean, weather: Weather) {
@@ -106,6 +108,10 @@ export class World {
   setView(i: number) { this.view = (i + CAMERAS.length) % CAMERAS.length; this.snap = true; }
 
   private placeCamera(r: RiderState, course: Course, dt: number) {
+    if (this.fly) {
+      const f = this.fly, high = f.height > 10, a = course.pose(r.s), b = course.pose(r.s + 14), cam = this.camera, yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z)); let turn = yaw - this.heading; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      this.heading += turn * (this.snap ? 1 : Math.min(1, dt * 5)); this.snap = false; cam.position.set(a.x, a.y + f.height, a.z); cam.rotation.set(Math.max(-1.5, f.pitch - (high ? 0.45 : 0.03)), this.heading + f.yaw, 0, "YXZ"); if (cam.fov !== 62) { cam.fov = 62; cam.updateProjectionMatrix(); } return;
+    }
     const [back, side, up, ahead, lookUp, fov] = [[-5.2, 0.25, 2.05, 9, 0.9, 58], [-2.9, 0.75, 1.5, 6, 0.95, 60], [0.35, 3.9, 1.15, 0.2, 0.92, 46], [5.4, 0.9, 1.35, 0, 1.0, 46], [-24, 5, 15, 8, 0.5, 48], [0, 0, 1.5, 11, 0.2, 74]][this.view];
     this.camLat += (r.lateral - this.camLat) * (this.snap ? 1 : Math.min(1, dt * 2.5));
     const first = this.view === 5, lat = first ? r.lateral : this.camLat, max = course.d.roadHalfWidth - 0.4, u = this.view === 4 ? lat + side : Math.max(-max, Math.min(max, this.view === 2 && lat > 0 ? lat - side : lat + side));
