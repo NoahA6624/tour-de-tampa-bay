@@ -345,7 +345,11 @@ class Placer:
                 if self.course.query(p)[0].min() < self.hw + 3.1:
                     self.warn.append(f"{q['kind']} ground at {p[0].tolist()} is too close to the course, left out")
                     continue
-                g = dict(t=q["kind"], p=np.round(p, 1).ravel().tolist(), y=round(max(self.y(v) for v in p) + q.get("up", 0), 2))
+                y = max(self.y(v) for v in p)
+                if q["kind"] == "pond":                     # the elevation survey shows the water's own level inside the banks
+                    c = p.mean(0)
+                    y = float(np.median([self.y(c + (v - c) * f) for v in p for f in (0, .3, .55, .75)])) + .1
+                g = dict(t=q["kind"], p=np.round(p, 1).ravel().tolist(), y=round(y + q.get("up", 0), 2))
                 self.grounds.append(g | ({"c": q["color"]} if "color" in q else {}))
             self.lines += [dict(k=q["kind"], p=np.array(q["p"], float).reshape(-1, 2).tolist()) | {a: q[b] for a, b in dict(h="h", c="color").items() if b in q} for q in s.get("lines", [])]
             self.props += [dict(k=q["kind"], x=q["at"][0], z=q["at"][1], a=round(math.radians(180 - q.get("face", 180)), 3)) | {a: q[b] for a, b in dict(s="size", c="color").items() if b in q} for q in s.get("props", [])]

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Course } from "../sim/course";
 import type { Heights } from "./ground";
 import { at, Shape } from "./instances";
+import { waveNormals } from "./noise";
 import type { Farm } from "./farm";
 import { fitLogo, logo } from "./logos";
 import { sponsorsFor } from "./sponsors";
@@ -87,8 +88,18 @@ export function slab(s: Shape, v: THREE.Vector2[], y0: number, y1: number, side:
   const p: number[] = []; for (let i = 0; i < w.length; i++) { const a = w[i], b = w[(i + 1) % w.length]; p.push(a.x, y0, a.y, a.x, y1, a.y, b.x, y1, b.y, a.x, y0, a.y, b.x, y1, b.y, b.x, y0, b.y); } const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); s.add(g, side);
 }
 
+/** The outline with its corners cut, so a few noted points make a natural shore. */
+const rounded = (v: THREE.Vector2[]) => v.flatMap((p, i) => { const n = v[(i + 1) % v.length]; return [p.clone().lerp(n, 0.25), p.clone().lerp(n, 0.75)]; });
+/** Still fresh water: dark, and mirroring the sky at a low angle. */
+let still: THREE.MeshStandardMaterial | null = null;
+const pondWater = () => {
+  if (still) return still;
+  const waves = waveNormals(); waves.wrapS = waves.wrapT = THREE.RepeatWrapping;
+  return (still = std({ color: 0x26352f, roughness: 0.07, metalness: 0, normalMap: waves, normalScale: new THREE.Vector2(0.05, 0.05), envMapIntensity: 1.25 }));
+};
 /** Tennis and basketball courts, diamonds, pools, playgrounds, putting greens and bunkers. */
 function groundTile(list: Ground[]): THREE.Object3D {
+  const water = new Shape();
   const s = new Shape(), COLOR: Record<string, number> = { tennis: 0x6a9468, pickleball: 0x35718f, basketball: 0x8b4a3a, shuffleboard: 0x3e7a5a, pool: 0x3fb6cf, playground: 0xc9a77c, green: 0x6a9147, tee: 0x5c7f3e, bunker: 0xe2d3ab, sand: 0xe6d9b6, beachvolleyball: 0xe2d3ab, baseball: 0x5b733b, softball: 0x5b733b, soccer: 0x5b793c, skateboard: 0xb7b4ac };
   for (const q of list) {
     const v: THREE.Vector2[] = []; for (let i = 0; i < q.p.length; i += 2) v.push(new THREE.Vector2(q.p[i], q.p[i + 1]));
@@ -97,6 +108,7 @@ function groundTile(list: Ground[]): THREE.Object3D {
     const P = (u: number, w: number, h: number, ry = 0) => at(u * ux - w * uz, y + h, u * uz + w * ux, 0, rot + ry), box = (u: number, w: number, h: number, sx: number, sy: number, sz: number, c: number) => s.add(new THREE.BoxGeometry(sx, sy, sz), c, P(u, w, h)), base = COLOR[q.t] ?? 0x5b733b;
     const mid = [(A[0] + A[1]) / 2, (B[0] + B[1]) / 2], fence = (c: number, h: number) => { for (let i = 0; i < v.length; i++) { const p = v[i], n = v[(i + 1) % v.length], l = p.distanceTo(n), k = Math.max(1, Math.round(l / 3)); for (const e of [0.05, h]) s.add(new THREE.BoxGeometry(l, 0.05, 0.05), c, at((p.x + n.x) / 2, y + e, (p.y + n.y) / 2, 0, -Math.atan2(n.y - p.y, n.x - p.x))); for (let j = 0; j < k; j++) s.add(new THREE.BoxGeometry(0.06, h, 0.06), c, at(p.x + ((n.x - p.x) * j) / k, y + h / 2, p.y + ((n.y - p.y) * j) / k)); } };
     if (q.t === "plain") { slab(s, v, q.y - 0.5, y - 0.035, `#${q.c ?? "d9d4c6"}`); continue; }
+    if (q.t === "pond") { const bank = rounded(rounded(v)); slab(s, grow(bank, 0.8), q.y - 1.5, q.y + 0.03, 0x5b6a3e); slab(water, bank, q.y - 1.5, q.y + 0.08, 0xffffff); continue; }
     if (q.t === "sand") { slab(s, v, q.y - 1.2, y - 0.02, base); continue; }
     slab(s, v, q.y - 0.7, y, q.t === "pool" ? 0xe8e4da : base, base);
     if (q.t === "pool") { slab(s, grow(v, 0.6), q.y - 0.5, y - 0.03, 0xe1dccf); continue; }
@@ -123,7 +135,12 @@ function groundTile(list: Ground[]): THREE.Object3D {
       for (const x of [-1.9, 1.9]) box(mid[0] + x, mid[1] - Math.min(5, D * 0.35), 1.2, 0.1, 2.4, 0.1, 0x2b76b9); box(mid[0], mid[1] - Math.min(5, D * 0.35), 2.4, 4, 0.1, 0.1, 0x2b76b9); for (const x of [-0.8, 0.8]) box(mid[0] + x, mid[1] - Math.min(5, D * 0.35), 0.55, 0.45, 0.05, 0.2, 0x202020);
     } else if (q.t === "green") { s.add(new THREE.CylinderGeometry(0.02, 0.02, 2.3, 5), 0xf4f4ee, P(mid[0], mid[1], 1.15)); s.add(new THREE.BoxGeometry(0.62, 0.4, 0.02), 0xd8342a, P(mid[0] + 0.32, mid[1], 2.1)); }
   }
-  const m = new THREE.Mesh(s.build(), painted()); m.receiveShadow = true; m.castShadow = true; return m;
+  const m = new THREE.Mesh(s.build(), painted()); m.receiveShadow = true; m.castShadow = true;
+  if (list.some((q) => q.t === "pond")) {
+    const g = water.build(), p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / 19; uv[i * 2 + 1] = -p.getZ(i) / 19; }
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); const w = new THREE.Mesh(g, pondWater()); w.receiveShadow = true; m.add(w);
+  }
+  return m;
 }
 /** A floodlight mast facing along `a`. */
 export function lights(s: Shape, x: number, y: number, z: number, h: number, a: number) { s.add(new THREE.CylinderGeometry(0.16, 0.34, h, 7), 0x9aa0a3, at(x, y + h / 2, z)); const o = at(x, y + h, z, 0, a); for (let r = 0; r < 3; r++) { s.add(new THREE.BoxGeometry(4.4, 0.1, 0.12), 0x6d7376, o.clone().multiply(at(0, r * 0.9 - 0.9, 0.1))); for (let i = -3; i <= 3; i++) s.add(new THREE.BoxGeometry(0.5, 0.55, 0.3), 0xf3f1e6, o.clone().multiply(at(i * 0.62, r * 0.9 - 0.9, 0.3))); } }
