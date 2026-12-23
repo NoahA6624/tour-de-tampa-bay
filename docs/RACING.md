@@ -37,7 +37,7 @@ Riders only lose the bunch when their reserve is spent and they can no longer ho
 4. **How hard.** Committed teams send up to three riders to the front, with help from other teams that have nobody in front, sprint teams first in the higher categories. With more riders sharing the pulls the pace can be higher. The chase rides only as hard as it needs to make the catch in the last few kilometres.
 5. **Whether it works.** How well the teams cooperate is drawn once per break, so some days nobody commits.
 
-In 120 simulated races on the North Loop, 182 breaks led by 15 seconds or more and 27% of them stayed away. Sorted by size and make-up at their biggest lead: breaks with one to four teams survived 21% of the time and those with five or more teams 68%. Up to three riders survived 22% of the time, four to seven 39%, and eight or more 50%, though only 12 breaks were that big.
+In 120 simulated races on the North Loop, 182 breaks led by 15 seconds or more and 27% of them stayed away. Sorted by size and make-up at their biggest lead: breaks with one to four teams survived 21% of the time. Breaks with five or more teams are rarer, and over two sets of races 31 of 63 survived. Up to three riders survived 22% of the time, four to seven 39%, and eight or more 50%, though only 12 breaks were that big.
 
 ## Corners and the back of the bunch
 
