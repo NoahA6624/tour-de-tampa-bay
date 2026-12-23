@@ -43,13 +43,16 @@ const SHADOW_RANGE = 130;
 interface Part { mesh: THREE.Mesh; levels: (THREE.BufferGeometry | null)[]; caster: THREE.Mesh | null }
 const detailLevels = (key: string, make: () => THREE.BufferGeometry) => { const full = once(key, make); return [full, once(`${key}/mid`, () => simplify(full, MID_CELL)), once(`${key}/far`, () => simplify(full, FAR_CELL))]; };
 
+/** Tilt of the bike in a standing effort, in radians; positive lifts the rider's left side. The left foot drives down while sin(angle) is negative. */
+export const sprintRock = (angle: number, drops = 0) => -Math.sin(angle) * (0.065 + 0.045 * drops);
+
 export class Cyclist {
   readonly group = new THREE.Group();
   private bits: Part[] = []; private casters: THREE.Mesh[] = []; private level = -1; private bodyShadow!: THREE.SkinnedMesh;
   private front: THREE.Mesh; private rear: THREE.Mesh; private crank: THREE.Mesh; private pedals: THREE.Mesh[] = []; private shoes: THREE.Mesh[] = [];
   private bones = {} as Record<RiderBone, THREE.Bone>; private body: THREE.SkinnedMesh; private mat: ReturnType<typeof bodyMaterial>; private model: RiderModel; private face: number; private extras: THREE.Object3D[] = []; private headGear = new THREE.Group();
   private limbs = {} as Record<"legL" | "legR" | "armL" | "armR", Limb>; private hip = V(0, 0, 0);
-  private angle = Math.random() * 6; private lean = 0; private low = 0; private stand = 0; private drops = 0; private tired = 0; private roll = 0; private look = 0; private t = Math.random() * 99;
+  private angle = Math.random() * 6; private lean = 0; private low = 0; private stand = 0; private rise = 0; private up = false; private cad = 0; private rock = 0; private drops = 0; private tired = 0; private roll = 0; private look = 0; private t = Math.random() * 99;
   private readonly tt: boolean; private readonly suit: boolean;
 
   constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture) {
@@ -108,14 +111,18 @@ export class Cyclist {
 
   /** Head and shoulders are left out when looking through this rider's eyes; the arms, hands and bike stay. */
   set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.mat.look.armCut.value = 0.03; this.headGear.visible = !on; for (const e of this.extras) if (e.parent === this.bones.head) e.visible = !on; }
-  /** Where the camera sits for the rider's own view, in the bike's space. */
-  get eye() { return this.tt ? V(0, 1.36, 0.33) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.15 + 0.10 * this.stand); }
+  /** Where the camera sits for the rider's own view. It leans into corners with the bike but does not rock with it. */
+  view(out: THREE.Vector3) { const g = this.group, q = new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotation.x, g.rotation.y, this.lean, "YXZ")); return out.copy(this.eye).multiply(g.scale).applyQuaternion(q).add(g.position); }
+  /** Lean into the corner, without the rocking of a sprint. */
+  get cornerLean() { return this.lean; }
+  private get eye() { return this.tt ? V(0, 1.36, 0.33) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.15 + 0.10 * this.stand); }
 
   update(r: RiderState, dt: number, distance = 0) {
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);
     this.t += dt; this.lean = ease(this.lean, Math.atan((r.v * r.v * r.pose.curv) / 9.81), 5); this.low = ease(this.low, r.tuck, 3); this.tired = ease(this.tired, r.fatigue ?? 0, 0.5);
-    const hard = r.power / r.ftp, up = !this.suit && r.cadence > 0 && (hard > 1.9 || (r.grade > 0.05 && hard > 1.15)) ? 1 : 0; this.stand = ease(this.stand, up, 2.5); this.drops = ease(this.drops, !this.tt && r.v > 9 && (hard > 1.9 || r.v > 16) ? 1 : 0, 3);
-    this.roll += (r.v * dt) / R; this.angle += (r.cadence / 60) * Math.PI * 2 * dt; const g = this.group;
+    const hard = r.power / r.ftp, less = this.up ? 0.8 : 1;   // once standing, a rider sits again only when the effort really drops
+    this.up = !this.suit && r.cadence > 0 && (hard > 1.9 * less || (r.grade > 0.05 * less && hard > (this.up ? 1.05 : 1.15))); this.rise = ease(this.rise, this.up ? 1 : 0, 5); this.stand = ease(this.stand, this.rise, 5); this.cad = ease(this.cad, r.cadence, 4); this.drops = ease(this.drops, !this.tt && r.v > 9 && (hard > 1.9 || r.v > 16) ? 1 : 0, 3);
+    this.roll += (r.v * dt) / R; this.angle += (this.cad / 60) * Math.PI * 2 * dt; const g = this.group;
     // A little slack at each border, so nobody flickers between two levels.
     const slack = 0.6, was = this.level, level = distance < MID - (was > 0 ? slack : 0) ? 0 : distance < FAR - (was > 1 ? slack : 0) ? 1 : 2;
     if (level !== was) {
@@ -124,7 +131,9 @@ export class Cyclist {
       for (const e of this.extras) e.visible = level < 2 && (e.parent !== this.bones.head || !this.mat.look.hideHead.value);
     }
     const shade = distance < SHADOW_RANGE; if (this.bodyShadow.visible !== shade) for (const c of this.casters) c.visible = shade;
-    g.position.set(r.x, r.pose.y + 0.03, r.z); g.rotation.set(-Math.atan(r.grade), Math.atan2(r.pose.tx, r.pose.tz) - ((r.lateralGoal - r.lateral) * 0.03) / (1 + r.v * 0.05), this.lean + Math.sin(this.angle) * 0.1 * this.stand); this.pose(this.angle, dt);
+    // Out of the saddle the bike tips away from the leg that is pushing: the arm on that side pulls its half of the bars up.
+    this.rock = sprintRock(this.angle, this.drops) * this.stand;
+    g.position.set(r.x, r.pose.y + 0.03, r.z); g.rotation.set(-Math.atan(r.grade), Math.atan2(r.pose.tx, r.pose.tz) - ((r.lateralGoal - r.lateral) * 0.03) / (1 + r.v * 0.05), this.lean + this.rock); this.pose(this.angle, dt);
   }
 
   private limb(k: keyof Limb | string, from: THREE.Vector3, to: THREE.Vector3, pole: THREE.Vector3, a: THREE.Bone, b: THREE.Bone) {
@@ -136,13 +145,14 @@ export class Cyclist {
     const { low, stand, tired, drops } = this, B = this.bones, J = this.model.joints, tt = this.tt, sway = Math.sin(q);
     this.front.rotation.x = this.rear.rotation.x = this.roll; this.crank.rotation.x = q;
     // The body is modelled in a mid racing position. Sitting up or getting low turns the pelvis and lets the spine follow.
-    const bend = tt ? 0 : this.suit ? 15 : -7 + 19 * low - 3 * stand + 5 * drops, breath = Math.sin(this.t * (1.6 + 1.2 * tired)) * (0.4 + 0.9 * tired), roll = sway * (0.012 + 0.02 * tired + 0.03 * stand);
-    const turn = (deg: number, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(deg), 0, z)), P = turn(bend * 0.75, roll), W = turn(bend * 0.9, roll * 0.5), C = turn(bend + breath * 0.4, -roll * 0.6);
-    const hip = this.hip.clone().add(V(sway * 0.004, 0.085 * stand + Math.sin(q * 2) * (0.002 + 0.012 * stand), 0.15 * stand)), step = (n: RiderBone, par: RiderBone, rot: THREE.Quaternion) => { B[n].quaternion.copy(rot); B[n].position.copy(J[n]).sub(J[par]).applyQuaternion(B[par].quaternion).add(B[par].position); };
+    const bend = tt ? 0 : this.suit ? 15 : -7 + 19 * low - 3 * stand + 5 * drops, breath = Math.sin(this.t * (1.6 + 1.2 * tired)) * (0.4 + 0.9 * tired), roll = sway * (0.012 + 0.02 * tired) * (1 - 0.5 * stand);
+    // Hips, back and head stay nearly upright over the road while the bike rocks beneath them; hands and feet go with the bike.
+    const upright = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -this.rock * 0.8), turn = (deg: number, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(deg), 0, z)).premultiply(upright), P = turn(bend * 0.75, roll), W = turn(bend * 0.9, roll * 0.5), C = turn(bend + breath * 0.4, -roll * 0.6);
+    const hip = this.hip.clone().add(V(sway * 0.004, 0.062 * stand + Math.sin(q * 2) * (0.002 + 0.006 * stand), 0.15 * stand)).applyQuaternion(upright), step = (n: RiderBone, par: RiderBone, rot: THREE.Quaternion) => { B[n].quaternion.copy(rot); B[n].position.copy(J[n]).sub(J[par]).applyQuaternion(B[par].quaternion).add(B[par].position); };
     B.pelvis.quaternion.copy(P); B.pelvis.position.copy(J.pelvis).sub(this.hip).applyQuaternion(P).add(hip); step("waist", "pelvis", W); step("chest", "waist", C);
     // The head stays level while the back drops; a tired rider lets it hang and nod.
     this.look += ((Math.sin(this.t * 0.21) * Math.sin(this.t * 0.083) > 0.55 && !tt ? 0.35 * Math.sin(this.t * 0.7) : 0) - this.look) * Math.min(1, dt * 2);
-    const nod = tired * (10 + 4 * Math.sin(q)); step("neck", "chest", turn(bend * 0.45 + nod * 0.5)); step("head", "neck", new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(nod + bend * 0.12), this.look, tired * 0.05 * sway)));
+    const nod = tired * (10 + 4 * Math.sin(q)); step("neck", "chest", turn(bend * 0.45 + nod * 0.5)); step("head", "neck", new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(nod + bend * 0.12), this.look, tired * 0.05 * sway)).premultiply(upright));
     for (const [n, x, i] of [["L", 1, 0], ["R", -1, 1]] as const) {
       const t = q + (x > 0 ? 0 : Math.PI), pedal = V(x * 0.110, BB - Math.cos(t) * CRANK, -Math.sin(t) * CRANK), tip = 0.24 + 0.20 * Math.cos(t + 1.15), fwd = V(0, -Math.sin(tip), Math.cos(tip)), upv = V(0, Math.cos(tip), Math.sin(tip)), shoe = this.shoes[i];
       this.pedals[i].position.copy(pedal); this.pedals[i].rotation.x = tip * 0.9; shoe.rotation.x = tip; shoe.position.copy(pedal).addScaledVector(fwd, -0.052).addScaledVector(upv, 0.010);
