@@ -1,5 +1,5 @@
 import { climbing, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
-import type { Aim, Day } from "./goals";
+import { projection, type Aim, type Day } from "./goals";
 
 /** The jerseys a team can race for besides yellow. */
 export type Prize = "points" | "climb";
@@ -10,10 +10,10 @@ export const FINISH_POINTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 /** Today's rider for a jersey. `away`: more points are to be had from the break than from the bunch. */
 export interface Hunt { prize: Prize; rider: Racer; away: boolean; why: string }
 
-/** Most teams that set out after the same jersey: three of eight, and always enough for a contest. */
+/** A team goes for a jersey if it rates itself among this many: three of eight, and always enough for a contest. */
 const rivals = (teams: number) => Math.max(2, Math.round((3 * teams) / 8));
-/** Fewest that make a contest of it. */
-const CONTEST = 2;
+/** A team with another second goal in mind still goes for a jersey instead if it has one of the best riders for it. */
+const FAVORITES = 2;
 /** Share of the points left that a rider can be behind and still be worth riding for. Estimate. */
 const HOPE = 0.5;
 /** Chance that a break is still clear when it reaches a line, a rider's chance of being first there from a small group, and what a day in front leaves for the finish. Estimates. */
@@ -51,18 +51,17 @@ export function prizeOdds(teams: Team[], p: Prize, days: Day[], role: Role, o: O
   return teams.map((_, i) => { const k = list.findIndex((e) => e.team === i); return k < 0 ? 0 : w[k] / sum; });
 }
 
-/** Before the first stage: which teams go for which jersey. Only those with a jersey among their two best goals. */
+/** Before the first stage: which teams go for which jersey. Those with a jersey among their two best goals, those here only for stages, which lose nothing by it, and the favorites. */
 export function choosePrizes(teams: Team[], /** The field as each director sees it. */ sees: Team[][], aims: { aim: Aim; gc: number; fast: number; /** A jersey is one of its two best goals. */ hunt: boolean }[], days: Day[], role: Role): { prize: Prize | null; hunters: Record<Prize, number> }[] {
-  const busy = (_: Team, q: Racer, p: Prize, i: number) => { const g = aims[i]; return g.aim !== "stages" && q.r.id === g.gc && !(p === "points" && g.gc === g.fast); }, none = () => 0, out = teams.map((): Prize | null => null);
-  if (days.length > 1) {
-    const every = PRIZES.filter((p) => onOffer(days, p) > 0).flatMap((p) => sees.flatMap((v, i) => entries(v, p, days, role, none, busy).filter((e) => e.team === i))).sort((a, b) => b.odds - a.odds), all = every.filter((e) => aims[e.team].hunt);
-    for (const e of all) if (!out[e.team] && out.filter((p) => p === e.prize).length < rivals(teams.length)) out[e.team] = e.prize;
-    // A jersey hardly anybody wants is an easy one to win, so the best of the teams without a second goal go for it.
-    for (const e of every) if (!out[e.team] && aims[e.team].aim !== "both" && out.filter((p) => p === e.prize).length < CONTEST) out[e.team] = e.prize;
-  }
-  // The teammate for each, for days when the player has another job.
-  const mates = Object.fromEntries(PRIZES.map((p) => [p, sees.flatMap((v, i) => entries(v, p, days, "helper", none, busy).filter((e) => e.team === i))])) as Record<Prize, Entry[]>;
-  return teams.map((_, i) => ({ prize: out[i], hunters: { points: mates.points.find((e) => e.team === i)?.rider.r.id ?? 0, climb: mates.climb.find((e) => e.team === i)?.rider.r.id ?? 0 } }));
+  // Riders a director expects near the top overall leave the polka dots to others.
+  const top = sees.map((v) => new Set([...projection(v.flatMap((t) => t.riders), days, null)].sort((a, b) => a[1] - b[1]).slice(0, Math.ceil(teams.length / 2)).map(([id]) => id)));
+  const none = () => 0, busy = (i: number) => (_: Team, q: Racer, p: Prize, k: number) => { const g = aims[i]; return (p === "climb" && k !== i && top[i].has(q.r.id)) || k === i && g.aim !== "stages" && q.r.id === g.gc && !(p === "points" && g.gc === g.fast); };
+  return teams.map((_, i) => {
+    // Each director ranks the teams as they judge them, and decides without knowing what the others will do.
+    const ranked = PRIZES.filter((p) => days.length > 1 && onOffer(days, p) > 0).flatMap((p) => { const all = entries(sees[i], p, days, role, none, busy(i)), e = all.find((q) => q.team === i); return e ? [{ e, rank: all.filter((q) => q.odds > e.odds).length }] : []; }).sort((x, y) => y.e.odds - x.e.odds);
+    const most = aims[i].hunt || aims[i].aim === "stages" ? rivals(teams.length) : aims[i].aim !== "both" ? FAVORITES : 0, mate = (p: Prize) => entries(sees[i], p, days, "helper", none, busy(i)).find((q) => q.team === i)?.rider.r.id ?? 0;
+    return { prize: ranked.find((q) => q.rank < most)?.e.prize ?? null, /* The teammate for each, for days when the player has another job. */ hunters: { points: mate("points"), climb: mate("climb") } };
+  });
 }
 
 /** Whether the break is the better place to win points today, for a rider with this chance in a sprint against everyone. */

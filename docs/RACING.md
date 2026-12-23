@@ -57,15 +57,17 @@ The best goal comes first, and a team takes a second one if it is worth at least
 - **Stage wins, one rider free for the overall:** that rider races for it alone, and the others work for the stage.
 - **A jersey first**, with stages when they come up.
 
-In 40 simulated five-stage races, one to five of the eight teams put the overall first, and usually two to four.
+In 40 simulated five-stage races, about half of the teams had the overall as one of their two goals with the whole team behind it, one in eight left a rider free to race for it alone, and the rest came for stages and jerseys.
 
 It is worked out again every morning. A team in yellow nearly always defends it, because it is worth a lot and already in hand. If a team can expect clearly more from its other goal, its rider for the overall is left to race alone. Your own team keeps to the goals you choose, and it always defends yellow.
 
 ### What directors know
 
-Directors never see the other teams' numbers. They have their own riders' figures, the type of every rival, and the spread that riders at this level are drawn from, so they can judge where their own riders stand. Each rival starts as a guess from that spread.
+Directors never see the other teams' numbers, before the race or on the radio. They have their own riders' figures, the type of every rival, and the spread that riders at this level are drawn from, so they can judge where their own riders stand. Each rival starts as a guess from that spread.
 
 Results sharpen the guess. A time trial says something about power, a hilly stage about climbing, and the front third of a flat finish about sprinting. In a made-up five-stage race that cut the average mistake about a rival's power from 7.6% to 4.1%, and about sprinting, the hardest to read, from 7.6% to 6.2%.
+
+During a race your director also judges how tired rivals look, which a good one gets nearly right.
 
 Some directors are better at it than others: they read more into a result and start with a truer picture. Higher levels have better ones on average. How good they are, and how much a result can mislead them, are **estimates**.
 
@@ -75,7 +77,7 @@ Time trial gains come from power and drag. In the hills, each 1% more threshold 
 
 ### Green and polka dots
 
-Two or three of eight teams set out after each jersey, and in other fields about the same share. They are the ones with the best chance of it among those that have room for a second goal. Riders with a real chance overall leave the polka dots to others. You can change your own team's choice before any stage. Ride as a sprinter and you go for green yourself, or as a breakaway rider and you go for the polka dots. In any other role a teammate does, unless you are the one who has won the points. A rider who is protected for the overall never goes in a break for a jersey, and nobody does while the team defends yellow.
+A team sets out after a jersey if it has room for a second goal and its director rates its rider among the best three of eight for it, or the same share of another field. Directors decide this alone, so it varies: usually one to three teams each, now and then none or four. Riders with a real chance overall leave the polka dots to others. You can change your own team's choice before any stage. Ride as a sprinter and you go for green yourself, or as a breakaway rider and you go for the polka dots. In any other role a teammate does, unless you are the one who has won the points. A rider who is protected for the overall never goes in a break for a jersey, and nobody does while the team defends yellow.
 
 Every morning the director looks at the points again. A team gives up a jersey once its rider is further behind than half of what they can hope to win. A hilly finish counts little towards that for a sprinter. Your own choice stands for as long as it is possible at all. A team with no jersey to chase takes one up if a rider of theirs has got into the first three.
 

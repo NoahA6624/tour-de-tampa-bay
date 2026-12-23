@@ -1,12 +1,14 @@
 import type { Segment } from "./course";
 import { danger, pickCover } from "./director";
-import { minders, PLAN_NAME, reach, type Overall, type Plan, type Racer, type Role, type Team } from "./field";
+import { climbing, engine, hilliness, minders, PLAN_NAME, reach, sprintScore, type Overall, type Plan, type Racer, type Role, type Team } from "./field";
+import { HILLY } from "./goals";
 import type { Tactics } from "./levels";
 import { powerFor } from "./physics";
 import { CLIMB_POINTS, FINISH_POINTS, SPRINT_POINTS, type Hunt, type Prize } from "./prizes";
 import { normal, rng } from "./profiles";
 import { Radio } from "./radio";
 import type { Ride, RiderState } from "./ride";
+import { look } from "./scouting";
 
 type Mode = "bunch" | "attack" | "follow" | "sprint" | "done";
 /** Orders the player can give to teammates. */
@@ -126,10 +128,17 @@ export class Race {
     for (const g of this.groups) this.formation(g);
   }
   private average = 0;
+  /** The other riders as our director judges them: strength against the average, how tired they look against how tired they are, and who their team rides for. */
+  private readonly judged = new Map<number, { strength: number; off: number; leads: boolean }>();
+  private judge() {
+    this.average = this.units.reduce((a, u) => a + u.energy.cp0, 0) / this.units.length;
+    const seen = look(this.teams, 0), all = seen.flatMap((t) => t.riders), mean = all.reduce((a, q) => a + engine(q), 0) / all.length, best = hilliness(this.ride.course) > HILLY ? climbing : sprintScore, own = this.teams[0].scout;
+    for (const t of seen) { const top = [...t.riders].sort((a, b) => best(b) - best(a))[0]; for (const q of t.riders) this.judged.set(q.r.id, { strength: engine(q) / mean, off: own ? normal(rng(own.seed + q.r.id * 31)) * 0.2 * (1 - own.eye) : 0, leads: own ? q === top : t.leader.r === q.r }); }
+  }
   /** Danger of a set of riders, seen from the player's team. */
   private threat(units: Unit[], gap: number, left: number) {
-    const mean = (f: (u: Unit) => number) => units.reduce((a, u) => a + f(u), 0) / units.length; this.average ||= this.units.reduce((a, u) => a + u.energy.cp0, 0) / this.units.length;
-    return danger({ size: units.length, strength: mean((u) => u.energy.cp0) / this.average, reserve: mean((u) => u.energy.left), gap, left, leaders: units.filter((u) => this.team(u).leader.r === u.r).length, overall: this.overall ? this.margin(units, this.teams[0]) ?? 1e9 : undefined });
+    if (!this.judged.size) this.judge(); const mean = (f: (u: Unit) => number) => units.reduce((a, u) => a + f(u), 0) / units.length, of = (u: Unit) => this.judged.get(u.r.id)!;
+    return danger({ size: units.length, strength: mean((u) => of(u).strength), reserve: mean((u) => Math.max(0, Math.min(1, u.energy.left + of(u).off))), gap, left, leaders: units.filter((u) => of(u).leads).length, overall: this.overall ? this.margin(units, this.teams[0]) ?? 1e9 : undefined });
   }
   /** The team's best-placed rider in a stage race, who is spared the work. */
   private saved(u: Unit) { return this.team(u).guard?.r === u.r; }

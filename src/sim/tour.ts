@@ -57,7 +57,8 @@ function lineUp(t: Tour, player: RiderState, role: Role): Team[] {
   });
 }
 /** Gives every team a goal in a race saved before teams had them. */
-export function ensureGoals(t: Tour, player: RiderState, teams = lineUp(t, player, t.role)) { if (t.teams.some((s) => s.goal?.prize === undefined)) chooseGoals(teams, raceBook(t.stages), t.role).forEach((g, i) => { const s = t.teams[i]; s.goal = { ...g, ...s.goal, prize: s.goal?.prize ?? (i && s.goal?.aim === "gc" ? null : g.prize) }; }); }
+export function ensureGoals(t: Tour, player: RiderState, teams = lineUp(t, player, t.role)) { if (t.teams.some((s) => s.goal?.prize === undefined)) chooseGoals(teams, raceBook(t.stages), t.role).forEach((g, i) => { const s = t.teams[i]; s.goal = { ...g, ...s.goal, prize: s.goal?.prize ?? (i && s.goal?.aim === "gc" ? null : g.prize) }; });
+  t.teams.forEach((s, i) => { if (s.goal) s.goal = settle(s.goal, !i); }); }
 /** The field on the morning of the next stage, with plans for the day. */
 export function tourField(t: Tour, player: RiderState, role: Role, course: Course): Team[] {
   const teams = lineUp(t, player, role); ensureGoals(t, player, teams); teams.forEach((s, i) => { s.goal = goalOf(t, i, role); });

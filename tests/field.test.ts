@@ -31,7 +31,7 @@ describe("a field of any size", () => {
   it("does not have every team wait for a sprint, or none of them", () => { for (const n of [2, 3, 4, 6, 10]) { let sprint = 0; for (let seed = 1; seed <= 20; seed++) sprint += buildField(player(), "helper", "cat3", flat, seed, n, 4).filter((t) => t.plan === "sprint").length / n / 20; expect(sprint).toBeGreaterThan(0.15); expect(sprint).toBeLessThan(0.7); } });
   it("shares out the goals of a stage race", () => {
     const days = raceBook([stage("prologue", "race"), stage("north-loop", "road"), stage("brooksville", "road")]);
-    for (const [n, most] of [[2, 2], [4, 2], [8, 3], [10, 4]]) for (let seed = 1; seed < 8; seed++) { const g = chooseGoals(buildField(player(), "helper", "cat3", flat, seed, n, 4), days, "helper"); expect(g.filter((q) => q.aim !== "stages").length).toBeGreaterThan(0); for (const p of ["points", "climb"]) expect(g.filter((q) => q.prize === p).length).toBeLessThanOrEqual(most); }
+    for (const n of [2, 4, 8, 10]) for (let seed = 1; seed < 8; seed++) { const g = chooseGoals(buildField(player(), "helper", "cat3", flat, seed, n, 4), days, "helper"); expect(g.filter((q) => q.aim !== "stages").length).toBeGreaterThan(0); for (const p of ["points", "climb"]) expect(g.filter((q) => q.prize === p).length).toBeLessThanOrEqual(Math.max(2, Math.ceil(n * 0.6))); }
   });
   it("has no bodyguard to spare in a team of three", () => { const t = buildField(player(), "sprinter", "cat3", flat, 3, 4, 3)[1]; Object.assign(t, { split: true, guard: t.riders[1], leader: t.riders[0] }); expect(minders(t)).toHaveLength(0); });
 });
