@@ -109,11 +109,11 @@ async function main() {
 
   let last = performance.now();
   const advance = (dt: number) => {
+    const tap = tapped; tapped = 0;   // a tap can begin and end between two frames, so it still counts for one
     const live = hub.power, w = keyboard ? sim + (sprint ? s.ftp * 2 : 0) : live ?? 0;
     if (!begun) { if (w <= 0) return; begun = true; hud.toast("Go!", COURSES.find((c) => c.id === s.course)!.name, 2); }
     if (paused || over) return;
-    // A tap can begin and end between two frames, so it still counts for one.
-    ride.steer = (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0) || (held.has("ArrowRight") ? 0 : tapped); tapped = 0;
+    ride.steer = (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0) || (held.has("ArrowRight") ? 0 : tap);
     for (let left = dt; left > 1e-6 && !over; ) {
       const h = Math.min(left, 1 / 30); left -= h;
       // Power readings arrive in steps about once a second; ease between them so speed stays smooth.

@@ -15,5 +15,6 @@ const press = (way: -1 | 1, held: number, before: -1 | 0 | 1 = 0) => {
 describe("steering", () => {
   it("moves on a quick tap, either way", () => { for (const way of [-1, 1] as const) { expect(press(way, 1 / 60)).toBeGreaterThan(0.35); expect(press(way, 1 / 60)).toBeLessThan(1); } });
   it("follows the newest press, not the one before", () => { for (const way of [-1, 1] as const) expect(press(way, 0.1, -way as -1 | 1)).toBeGreaterThan(0.35); });
+  it("adds up taps the same way", () => { for (const way of [-1, 1] as const) expect(press(way, 1 / 60, way)).toBeGreaterThan(press(way, 1 / 60) + 0.4); });
   it("goes further the longer it is held", () => expect(press(1, 1)).toBeGreaterThan(press(1, 0.1) + 1));
 });
