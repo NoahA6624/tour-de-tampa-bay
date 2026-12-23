@@ -1,6 +1,6 @@
 # How the racing works
 
-Forty riders in eight teams of five. Every rider obeys the same physics as you and tires the same way. Their choices are made about once a second; their speed always comes from watts.
+Forty riders in eight teams of five, unless you choose otherwise: 2 to 10 teams of 2 to 8, and up to 60 riders in all. Every rider obeys the same physics as you and tires the same way. Their choices are made about once a second; their speed always comes from watts.
 
 ## Ability and strategy are separate
 
@@ -24,19 +24,25 @@ Riders only lose the bunch when their reserve is spent and they can no longer ho
 ## What teams do
 
 - Each team works out its chance in a bunch sprint. The quick ones want it together, so they ride tempo, chase, keep their sprinter near the front and lead out. The others attack, go late, or pace the climbs.
-- Nobody chases a teammate, unless a big group has gone with only one of theirs in it.
+- Nobody chases a teammate, unless a big group has gone with only one of theirs in it. With fewer than five teams it can happen that all of them have a rider in front. Then the team with the slowest finisher there does the chasing.
 - Nobody gets a free gap by riding a little harder. The front of the bunch takes the wheel, so it takes a real attack to get clear.
 - A break is given room according to how far is left, then brought back.
 
 In the hills a team protects its best climber, by threshold watts per kilo. On flatter courses it protects its fastest finisher or its strongest rider, whichever suits the plan.
 
+## Smaller and bigger fields
+
+The numbers were set for forty riders. In other fields the rate of attacks and how many follow one go with the square root of the size, so 10 riders attack half as often as 40. A small field also has fewer riders sharing the pace. What counts as a good chance in a sprint, or as one of the best climbers, depends on how many teams there are. All of this is an **estimate**, checked by simulating races.
+
+Sixty is the limit because of how the bigger races went, not because of speed. In simulated pro races with 70 or 80 riders in the hills, the bunch split into so many groups that some riders were left behind with a third of their reserve unspent.
+
 ## Stage races
 
 A one-day race is ridden to win that day. In a stage race every team first decides what it is there for, from its riders and the stages to come:
 
-- **The overall:** the four teams whose best rider should gain the most time in the time trials and the hills. If every stage is flat, that is whoever can win the bonus seconds.
+- **The overall:** the half of the teams (never fewer than two) whose best rider should gain the most time in the time trials and the hills. If every stage is flat, that is whoever can win the bonus seconds.
 - **Stage wins:** everybody else.
-- **Both:** a team that also has a better than 12% chance in a bunch sprint. It rides for its sprinter on flat days, while one helper stays with the rider for the overall and does no other work.
+- **Both:** a team that also has a better than 12% chance in a bunch sprint. With fewer teams the chance has to be higher, and with more it can be lower. It rides for its sprinter on flat days, while one helper stays with the rider for the overall and does no other work.
 
 You can see every team's goal on the race page, and change your own before any stage.
 
@@ -46,7 +52,7 @@ Time trial gains come from power and drag. In the hills, each 1% more threshold 
 
 ### Green and polka dots
 
-Up to three teams set out after each jersey. The strongest sprint teams go for green. Teams here for stage wins go for whichever suits their riders better, and the polka dots are theirs alone. Teams here only for the overall go for neither. You can change your own team's choice before any stage. Ride as a sprinter and you go for green yourself, or as a breakaway rider and you go for the polka dots. In any other role a teammate does, unless you are the one who has won the points. A rider who is protected for the overall never goes in a break for a jersey.
+Up to three teams of eight set out after each jersey, and in other fields about the same share. The strongest sprint teams go for green. Teams here for stage wins go for whichever suits their riders better, and the polka dots are theirs alone. Teams here only for the overall go for neither. You can change your own team's choice before any stage. Ride as a sprinter and you go for green yourself, or as a breakaway rider and you go for the polka dots. In any other role a teammate does, unless you are the one who has won the points. A rider who is protected for the overall never goes in a break for a jersey.
 
 Every morning the director looks at the points again. A team gives up a jersey once its rider is further behind than half of what they can hope to win. A hilly finish counts little towards that for a sprinter. Your own choice stands for as long as it is possible at all. A team with no jersey to chase takes one up if a rider of theirs has got into the first three.
 

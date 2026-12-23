@@ -1,5 +1,5 @@
 import { choosePrizes, type Prize } from "./prizes";
-import { climbing, engine, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
+import { climbing, engine, goodOdds, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
 
 /** What a team wants from a stage race: the overall, stage wins, or some of each. */
 export type Aim = "gc" | "stages" | "both";
@@ -30,7 +30,7 @@ export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
     return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams) };
   });
   const goals = picks.map((p) => {
-    const better = decisive ? picks.filter((q) => chance(q.gc) > chance(p.gc)).length : picks.filter((q) => q.odds > p.odds).length, overall = days.length > 1 && better < 4, sprint = sprints && p.odds > 0.12;
+    const better = decisive ? picks.filter((q) => chance(q.gc) > chance(p.gc)).length : picks.filter((q) => q.odds > p.odds).length, overall = days.length > 1 && better < Math.max(2, teams.length / 2), sprint = sprints && p.odds > goodOdds(0.12, teams);
     const aim: Aim = overall ? (sprint ? "both" : "gc") : "stages"; return { aim, suggested: aim, gc: p.able.r.id, fast: p.quick.r.id };
   }), prizes = choosePrizes(teams, goals, days, role);
   return goals.map((g, i) => ({ ...g, prize: prizes[i].prize, suggestedPrize: prizes[i].prize, hunters: prizes[i].hunters }));

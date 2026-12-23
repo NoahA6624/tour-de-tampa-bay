@@ -1,4 +1,4 @@
-import { climbing, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
+import { climbing, goodOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
 import type { Aim, Day } from "./goals";
 
 /** The jerseys a team can race for besides yellow. */
@@ -10,8 +10,8 @@ export const FINISH_POINTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 /** Today's rider for a jersey. `away`: more points are to be had from the break than from the bunch. */
 export interface Hunt { prize: Prize; rider: Racer; away: boolean; why: string }
 
-/** Most teams that set out after the same jersey. */
-const RIVALS = 3;
+/** Most teams that set out after the same jersey: three of eight, and always enough for a contest. */
+const rivals = (teams: number) => Math.max(2, Math.round((3 * teams) / 8));
 /** Share of the points left that a rider can be behind and still be worth riding for. Estimate. */
 const HOPE = 0.5;
 /** Chance that a break is still clear when it reaches a line, a rider's chance of being first there from a small group, and what a day in front leaves for the finish. Estimates. */
@@ -35,9 +35,9 @@ function entries(teams: Team[], prize: Prize, days: Day[], role: Role, have: (id
   const f = score(prize), top = Math.max(...teams.flatMap((t) => t.riders).map(f)), pull = (q: Racer) => Math.exp(14 * (f(q) / top - 1)), left = onOffer(days, prize), most = Math.max(...teams.flatMap((t) => t.riders).map((q) => have(q.r.id))), list: Entry[] = [];
   const best = teams.map((t) => {
     const you = t.riders.find((q) => q.r.id === 0), mine = have(0), ahead = you && mine > 0 && (mine >= most || mine - Math.max(...t.riders.filter((q) => q !== you).map((q) => have(q.r.id))) > left / 4);
-    // A player who has won the points already keeps the job in any role: nobody on the team races them for it.
+    // A player who has won the points already keeps the job in any role: nobody on the team races them for it. In a team of two they may be the only one free.
     if (you && (suits(role, prize) || ahead)) return you;
-    return t.riders.filter((q) => q !== you && !busy(t, q, prize)).sort((a, b) => have(b.r.id) + left * 0.5 * pull(b) - have(a.r.id) - left * 0.5 * pull(a))[0];
+    return t.riders.filter((q) => q !== you && !busy(t, q, prize)).sort((a, b) => have(b.r.id) + left * 0.5 * pull(b) - have(a.r.id) - left * 0.5 * pull(a))[0] ?? you;
   }), sum = best.reduce((a, q) => a + (q ? pull(q) : 0), 0);
   best.forEach((rider, team) => { if (rider) list.push({ team, prize, rider, have: have(rider.r.id), odds: pull(rider) / sum }); }); return list;
 }
@@ -46,8 +46,8 @@ function entries(teams: Team[], prize: Prize, days: Day[], role: Role, have: (id
 export function choosePrizes(teams: Team[], aims: { aim: Aim; gc: number; fast: number }[], days: Day[], role: Role): { prize: Prize | null; hunters: Record<Prize, number> }[] {
   const busy = (t: Team, q: Racer, p: Prize) => { const g = aims[teams.indexOf(t)]; return g.aim !== "stages" && q.r.id === g.gc && !(p === "points" && g.gc === g.fast); }, none = () => 0, out = teams.map((): Prize | null => null);
   if (days.length > 1) {
-    const all = PRIZES.filter((p) => onOffer(days, p) > 0).flatMap((p) => entries(teams, p, days, role, none, busy)).filter((e) => { const a = aims[e.team].aim; return a === "stages" || (a === "both" && e.prize === "points" && e.odds > 0.1); }).sort((a, b) => b.odds - a.odds);
-    for (const e of all) if (!out[e.team] && out.filter((p) => p === e.prize).length < RIVALS) out[e.team] = e.prize;
+    const all = PRIZES.filter((p) => onOffer(days, p) > 0).flatMap((p) => entries(teams, p, days, role, none, busy)).filter((e) => { const a = aims[e.team].aim; return a === "stages" || (a === "both" && e.prize === "points" && e.odds > goodOdds(0.1, teams)); }).sort((a, b) => b.odds - a.odds);
+    for (const e of all) if (!out[e.team] && out.filter((p) => p === e.prize).length < rivals(teams.length)) out[e.team] = e.prize;
   }
   // The teammate for each, for days when the player has another job.
   const mates = Object.fromEntries(PRIZES.map((p) => [p, entries(teams, p, days, "helper", none, busy)])) as Record<Prize, Entry[]>;
