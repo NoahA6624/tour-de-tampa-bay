@@ -24,7 +24,7 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **If it is very slow** (a few frames a second), the browser is not using your graphics card. Open `chrome://settings/system`, turn on *Use graphics acceleration when available* and relaunch Chrome.
 
-**Three ways to ride:** a 40-rider road race with teams, a time trial against 39 posted times, or a free ride with a small group. In a road race you choose the field's ability, its strategy, your role and how your team should try to win. The groups list uses E for groups in front, P for the bunch and A for groups behind.
+**Three ways to ride:** a 40-rider road race with teams, a time trial against 39 posted times, or a free ride with a small group. In a road race you choose the field's ability, its strategy, your role and how your team should try to win. Before the start your director holds a meeting on the team bus, with the course, the plan, everybody's job and the standings. You can change your job there, from domestique to having the team ride for you. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
 **Stage race:** choose *Set one up* on the setup page and put any courses in any order, as road races, time trials or criteriums. The same riders race you every day. Overall time, points, mountains and team standings carry over, and the leaders wear yellow, green and polka dots. It is saved after every stage, in the browser you ride in, so you can spread it over as many days as you like. Every team decides before the start whether it is there for the overall, for stage wins or for both, and some go for the green or polka dot jersey. A stage counts once you cross the line; if you stop early, you ride it again.
 

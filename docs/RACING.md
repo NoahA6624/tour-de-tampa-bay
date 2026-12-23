@@ -66,6 +66,11 @@ Rivals carry about 15% of a day's work into the next stage, and their threshold 
 
 If you choose **Attack in turns, then send one late**, your teammates go one after another to wear the others down, and the team leader waits for the last few miles.
 
+### The race goal and today's goal
+A team has a goal for the whole race (the overall, stage wins or both, and perhaps a jersey) and a separate goal for each day. They can differ: a team after the polka dots saves its legs on a flat stage the day before the hills, unless it has a sprinter who can win there.
+
+The meeting on the team bus shows both, and the player can change either. It also gives every rider a job, taken from the same rules the race uses. The player can work for the team, have the team ride for them, sprint, or go in the break. A player who works for the team is never made leader. If the player picks a plan the director did not suggest, the team rides for whoever suits it best.
+
 ## The sports director
 
 Every move gets a **danger score** from 0 to 100: how strong and fresh the riders are, how many, whether a team leader is there, the gap, and the distance left. Groups that matter are marked *watch* or *danger* in the groups list.

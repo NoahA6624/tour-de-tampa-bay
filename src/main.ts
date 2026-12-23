@@ -1,6 +1,7 @@
 import { COURSES } from "./courses";
 import { DeviceHub } from "./devices/hub";
-import { buildField, dress, type Team } from "./sim/field";
+import { buildField, dress, planAll, playerRacer, type Role, type Team } from "./sim/field";
+import { changePlan } from "./sim/jobs";
 import { CRIT_MINUTES, TACTICS } from "./sim/levels";
 import { aeroMultiplier, normal, rng } from "./sim/profiles";
 import { Race } from "./sim/race";
@@ -8,7 +9,7 @@ import { makeRider, Ride } from "./sim/ride";
 import { chosen, describe, liveWeather, rideEnv, type Weather } from "./sim/weather";
 import { jerseys, loadTours, nextStage, overallNow, record as addStage, roadRows, saveTour, stageSeed, tourField, trialRows, type Row, type Tour } from "./sim/tour";
 import { bestTimes, fieldTimes, keepBest, timeChecks } from "./sim/timetrial";
-import { showBriefing } from "./ui/briefing";
+import { showBus } from "./ui/bus";
 import { screenshot, ScreenRecorder } from "./ui/capture";
 import { button, clock, el, ordinal } from "./ui/dom";
 import { Hud } from "./ui/hud";
@@ -64,9 +65,16 @@ async function main() {
   if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
   let field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
-    const teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed); if (!tour) dress(teams, s.kit, seed); if (s.win !== "auto") teams[0].plan = s.win;
+    let teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed); if (!tour) dress(teams, s.kit, seed);
+    const minutes = crit ? s.minutes || CRIT_MINUTES[s.ability] : 0, chosenPlan = (role: Role) => { if (s.win !== "auto") changePlan(teams[0], s.win, role); }; chosenPlan(s.role);
+    // The same riders with new jobs: in a one-day race only the player's own entry changes.
+    const replan = (role: Role) => { if (tour) return tourField(tour, p, role, course); const us = teams[0], i = us.riders.findIndex((q) => q.r === p); us.riders[i] = playerRacer(p, role, s.ability); planAll(teams, course, role); chosenPlan(role); return teams; };
+    if (!testing && (tour || s.mode === "road")) {
+      load.remove(); const met = await showBus(ui, { course, title: COURSES.find((c) => c.id === s.course)!.title, weather: describe(weather, s.imperial), wet: weather.rain > 0 || weather.clouds > 0.8, imperial: s.imperial, trial: s.mode === "race", laps: crit ? 1 : s.laps, minutes, points: pointsCount(s), tour, role: s.role, teams, replan });
+      teams = field = met.teams; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
+    }
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
-    else { if (!testing) { load.remove(); await showBriefing(ui, teams[0], p, s.role, tour && overallNow(tour)); } race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), crit ? s.minutes || CRIT_MINUTES[s.ability] : 0, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
+    else { race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), minutes, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
   }
   if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit));
   else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit));

@@ -25,7 +25,7 @@ export function outlook(field: Racer[], days: Day[]): Map<number, number> {
 export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
   const field = teams.flatMap((t) => t.riders), worth = outlook(field, days), chance = (q: Racer) => worth.get(q.r.id)!, decisive = days.some((d) => d.kind !== "flat"), sprints = days.some((d) => d.kind === "flat");
   const picks = teams.map((t) => {
-    const top = (f: (q: Racer) => number) => [...t.riders].sort((a, b) => f(b) - f(a))[0], you = t.riders.find((q) => q.r.id === 0), quick = top(sprintScore), fast = you && role === "sprinter" ? you : quick, able = decisive ? top(chance) : quick;
+    const crew = t.riders.filter((q) => q.r.id !== 0), top = (f: (q: Racer) => number) => [...(crew.length ? crew : t.riders)].sort((a, b) => f(b) - f(a))[0], you = t.riders.find((q) => q.r.id === 0), quick = top(sprintScore), fast = you && role === "sprinter" ? you : quick, able = decisive ? top(chance) : quick;
     // With no hills or time trials, the overall comes down to bonus seconds in the sprints.
     return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams) };
   });

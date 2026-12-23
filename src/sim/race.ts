@@ -1,6 +1,6 @@
 import type { Segment } from "./course";
 import { danger, pickCover } from "./director";
-import { PLAN_NAME, reach, type Overall, type Plan, type Racer, type Role, type Team } from "./field";
+import { minder, PLAN_NAME, reach, type Overall, type Plan, type Racer, type Role, type Team } from "./field";
 import type { Tactics } from "./levels";
 import { powerFor } from "./physics";
 import { CLIMB_POINTS, FINISH_POINTS, SPRINT_POINTS, type Hunt, type Prize } from "./prizes";
@@ -132,7 +132,7 @@ export class Race {
   /** The team's best-placed rider in a stage race, who is spared the work. */
   private saved(u: Unit) { return this.team(u).guard?.r === u.r; }
   /** The helper who stays with the rider for the overall while the rest of the team rides for the sprint. */
-  private minds(u: Unit) { const t = this.team(u); return !!t.split && t.riders.filter((q) => q !== t.leader && q !== t.guard && q !== t.hunt?.rider && q.r !== this.me.r).sort((a, b) => a.energy.cp0 - b.energy.cp0)[0]?.r === u.r; }
+  private minds(u: Unit) { return minder(this.team(u))?.r === u.r; }
   /** Set in a stage race, where teams have goals and points carry over. */
   private get staged() { return this.teams.some((t) => t.goal); }
   /** This rider's jersey to race for today, if they have one. */

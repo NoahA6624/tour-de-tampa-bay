@@ -1,6 +1,7 @@
 import type { Race } from "../sim/race";
 import type { Ride } from "../sim/ride";
 import { button, clock, el } from "./dom";
+import { checkMarks, drawMap, drawProfile, fitMap, segmentMarks, type Fit } from "./maps";
 import { GroupsPanel, OrdersPanel, RadioPanel, type Timing } from "./panels";
 import type { Settings } from "./settings";
 
@@ -12,7 +13,7 @@ export interface HudOptions { keyboard: boolean; race: Race | null; timing: Timi
 
 export class Hud {
   private e: Record<string, HTMLElement> = {}; private map = el("canvas", { width: MW, height: MH }); private prof = el("canvas", { width: PW, height: PH }); private mapBase = el("canvas", { width: MW, height: MH }); private profBase = el("canvas", { width: PW, height: PH });
-  private toastUntil = 0; private last = 0; private power3: number[] = []; private seen = 0; private laps = 0; private yMin: number; private yMax: number; private fit: { k: number; ox: number; oz: number };
+  private toastUntil = 0; private last = 0; private power3: number[] = []; private seen = 0; private laps = 0; private fit: Fit;
   private goalName: HTMLElement;
   private groups = new GroupsPanel(); private radio = new RadioPanel(); readonly orders: OrdersPanel | null;
 
@@ -28,28 +29,16 @@ export class Hud {
     const keys = el("div", { className: "panel keys" }, el("div", { innerHTML: `${o.keyboard ? "<b>↑ ↓</b> power, <b>Shift</b> bigger steps<br><b>Space</b> sprint<br>" : ""}<b>← →</b> steer, <b>C</b> camera, <b>H</b> hide panels<br><b>S</b> screenshot, <b>R</b> record, <b>P</b> pause` }), el("div", { className: "acts" }, button("Camera", o.camera), button("Pause", o.pause), button("Photo", o.shot), this.e.rec, button("End ride", o.end)));
     this.orders = o.race ? new OrdersPanel(o.race) : null; this.e.toast = el("div", { className: "panel toast hide" });
     root.append(power, top, right, el("div", { className: "panel prof" }, this.prof), el("div", { className: "left" }, ...(this.orders ? [this.orders.node] : []), keys), this.radio.node, this.e.toast);
-    const d = ride.course.d, x0 = Math.min(...d.x), x1 = Math.max(...d.x), z0 = Math.min(...d.z), z1 = Math.max(...d.z), k = Math.min(330 / (x1 - x0), 390 / (z1 - z0)); this.fit = { k, ox: MW / 2 - (k * (x0 + x1)) / 2, oz: MH / 2 - (k * (z0 + z1)) / 2 };
-    this.yMin = Math.min(...d.y); this.yMax = Math.max(this.yMin + 12, ...d.y); this.drawBases();
+    this.fit = fitMap(ride.course, MW, MH); this.drawBases();
   }
 
   recording(on: boolean) { this.e.rec.textContent = on ? "Stop" : "Record"; this.e.rec.classList.toggle("on", on); }
   private at(s: number) { const p = this.ride.course.pose(s); return { x: p.x * this.fit.k + this.fit.ox, y: p.z * this.fit.k + this.fit.oz, tx: p.tx, tz: p.tz }; }
   /** Stretches to colour on the map: sprints and climbs, or the time checks of a time trial. */
   private marks() {
-    const c = this.ride.course, L = c.length; if (this.o.timing) return c.d.timeChecks.map((km) => ({ from: (km * 1000 - L * 0.006) / L, to: (km * 1000 + L * 0.006) / L, c: YOU }));
-    return this.ride.activeSegments.map(({ segment: g }) => ({ from: (g.atKm * 1000 - g.lengthM) / L, to: (g.atKm * 1000) / L, c: g.type === "sprint" ? "#37d67a" : "#ff5a5f" }));
+    const c = this.ride.course; return this.o.timing ? checkMarks(c) : segmentMarks(c, this.ride.activeSegments.map((q) => q.segment));
   }
-  private drawBases() {
-    const d = this.ride.course.d, F = this.fit, g = this.mapBase.getContext("2d")!; g.lineJoin = "round";
-    const path = (a: number, b: number) => { g.beginPath(); for (let i = Math.max(0, Math.floor(a * d.x.length)); i <= b * d.x.length; i++) { const j = i % d.x.length; g.lineTo(d.x[j] * F.k + F.ox, d.z[j] * F.k + F.oz); } g.stroke(); };
-    g.strokeStyle = "rgba(0,0,0,.55)"; g.lineWidth = 11; path(0, 1); g.strokeStyle = "#fff"; g.lineWidth = 5; path(0, 1); for (const s of this.marks()) { g.strokeStyle = s.c; g.lineWidth = 9; path(s.from, s.to); }
-    // Chequered finish line across the course, with its name beside it.
-    const f = this.at(0); g.save(); g.translate(f.x, f.y); g.rotate(Math.atan2(f.tz, f.tx)); for (let i = 0; i < 2; i++) for (let j = 0; j < 6; j++) { g.fillStyle = (i + j) % 2 ? "#fff" : "#101418"; g.fillRect(i * 6 - 6, j * 6 - 18, 6, 6); } g.restore();
-    const left = f.x > MW * 0.6; g.font = "italic 900 24px 'Arial Narrow',Arial"; g.textAlign = left ? "right" : "left"; g.lineWidth = 6; g.strokeStyle = "#062b33"; const tx = f.x + (left ? -24 : 24), ty = f.y + 8; g.strokeText("FINISH", tx, ty); g.fillStyle = "#fff"; g.fillText("FINISH", tx, ty);
-    const h = this.profBase.getContext("2d")!, y = (v: number) => 116 - ((v - this.yMin) / (this.yMax - this.yMin)) * 96; h.beginPath(); h.moveTo(0, PH); d.y.forEach((v, i) => h.lineTo((i / d.y.length) * PW, y(v))); h.lineTo(PW, PH); h.fillStyle = "#2f8f98"; h.fill();
-    for (const s of this.marks()) { h.fillStyle = s.c; h.globalAlpha = 0.45; h.fillRect(s.from * PW, 0, (s.to - s.from) * PW, PH); h.globalAlpha = 1; }
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 12; j++) { h.fillStyle = (i + j) % 2 ? "#fff" : "#101418"; h.fillRect(PW - 22 + i * 11, j * 11, 11, 11); }
-  }
+  private drawBases() { const c = this.ride.course, marks = this.marks(); drawMap(this.mapBase.getContext("2d")!, c, this.fit, marks, MW); drawProfile(this.profBase.getContext("2d")!, c, marks, PW, PH); }
   toast(big: string, small: string, secs = 5) { this.e.toast.replaceChildren(el("div", { className: "num", textContent: big }), el("div", { textContent: small })); this.e.toast.classList.remove("hide"); this.toastUntil = performance.now() + secs * 1000; }
   private set(k: string, v: string) { const x = this.e[k]; if (x.textContent !== v) x.textContent = v; }
 
