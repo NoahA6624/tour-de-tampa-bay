@@ -305,6 +305,8 @@ def eyes(mesh):
     obj = open(RAW / "high-poly.obj").read().splitlines()
     vt = np.array([l.split()[1:3] for l in obj if l.startswith("vt ")], float)
     f = [[tuple(int(q) - 1 for q in c.split("/")[:2]) for c in l.split()[1:]] for l in obj if l.startswith("f ")]
+    # The clear lens over each eye is a see-through patch in the corner of the picture. Without it the iris shows.
+    f = [q for q in f if not all(vt[c[1]][0] > .86 and vt[c[1]][1] < .15 for c in q)]
     return np.array(out), vt, f
 
 
@@ -338,9 +340,12 @@ for kind, P in POSES.items():
     R, pos = pose(P)
     variants, eye_v = [], []
     for k in range(3):
-        extra = (faces3[k] - faces3[0]) * np.clip(G("head") * 1.3 + G("neck") * .3 - .1, 0, 1)[:, None]
+        # The targets also change how tall the body is. Only the shape of the head is wanted, so keep it where it was.
+        shift = faces3[k] - faces3[0]
+        shift = shift - shift[:13380][G("head")[:13380] > .9].mean(axis=0) * [0, 1, 1]
+        extra = shift * np.clip(G("head") * 1.3 + G("neck") * .3 - .1, 0, 1)[:, None]
         helpers = np.arange(len(base)) >= 13380            # eye helpers follow the face
-        extra[helpers] = (faces3[k] - faces3[0])[helpers]
+        extra[helpers] = shift[helpers]
         body = (mean + extra) * SCALE
         variants.append(dress(deform(body, R, pos), kind))
         ev, vt, ef = eyes(mean + extra)

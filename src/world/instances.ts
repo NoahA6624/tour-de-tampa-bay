@@ -20,7 +20,7 @@ export class Scatter {
       return m;
     };
     this.near = make(near, Math.min(spots.length, opts.maxNear) || 1); this.near.castShadow = !!opts.shadow && !opts.caster; if (!mat.alphaTest) this.near.customDepthMaterial = COPY_SHADOW;
-    if (opts.caster) { const c = (this.caster = new THREE.InstancedMesh(opts.caster, mat, 1)); c.instanceMatrix = this.near.instanceMatrix; c.frustumCulled = false; c.castShadow = true; c.customDepthMaterial = COPY_SHADOW; c.layers.set(SHADOW_LAYER); }
+    if (opts.caster) { const c = (this.caster = new THREE.InstancedMesh(opts.caster, mat, 1)); c.instanceMatrix = this.near.instanceMatrix; c.instanceColor = this.near.instanceColor; c.frustumCulled = false; c.castShadow = true; c.customDepthMaterial = COPY_SHADOW; c.layers.set(SHADOW_LAYER); }
     this.far = far ? make(far, Math.min(spots.length, opts.maxFar) || 1) : null;
     for (const s of spots) { const k = `${Math.floor(s.x / 100)},${Math.floor(s.z / 100)}`; (this.grid.get(k) ?? this.grid.set(k, []).get(k)!).push(s); }
   }

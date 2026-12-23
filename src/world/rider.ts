@@ -69,7 +69,7 @@ export function bodyMaterial(k: Kit, look: BodyLook, noise: THREE.Texture) {
       float EDGE(float v,float e){ float w=fwidth(v)*.8+.0008; return smoothstep(e-w,e+w,v); }
       float spot(vec2 p,vec2 c,vec2 r){ return 1.-smoothstep(.55,1.,length((p-c)/r)); }`)
       .replace("#include <map_fragment>", /* glsl */ `
-        float leg=vZone.x, arm=vZone.y, tor=vZone.z; bool head=vFace.z>-1.; if(hideHead>.5 && leg<.02 && arm<armCut) discard;
+        float leg=vZone.x, arm=vZone.y, tor=vZone.z; bool head=vFace.z>-.16;                                  /* the last triangles before the neck have no face position */ if(hideHead>.5 && leg<.02 && arm<armCut) discard;
         isSkin=0.; isHair=0.; edge=0.; vec4 n0=texture2D(noiseMap,vRest.xy*1.7+vRest.z*1.3), n1=texture2D(noiseMap,vRest.xy*9.+vRest.z*7.), n2=texture2D(noiseMap,vRest.zy*31.+vRest.x*23.); vec3 col;
         #define HEM(v,e,w) edge=max(edge,1.-smoothstep(0.,w,abs(v-e)))
         if(leg>.02){ float g=EDGE(leg,.655)*(1.-EDGE(leg,.70)); col=mix(cShort,cAcc,g); isSkin=EDGE(leg,.70); HEM(leg,.70,.012);
