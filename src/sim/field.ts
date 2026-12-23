@@ -69,7 +69,7 @@ const climbing = (q: Racer) => q.energy.cp0 / q.r.massKg;
 function hilliness(course: Course) { let up = 0; for (let i = 1; i < course.n; i++) up += Math.max(0, course.d.y[i] - course.d.y[i - 1]); return up / (course.length / 1000); }
 
 /** The overall standings at the start of a stage. One-day races have none. */
-export interface Overall { /** Rider in yellow. */ leader: number; /** Seconds behind yellow, by rider. */ gaps: Map<number, number>; /** Stages still to come after this one. */ left: number }
+export interface Overall { /** Rider in yellow. */ leader: number; /** Seconds behind yellow, by rider, best placed first. */ gaps: Map<number, number>; /** Stages still to come after this one. */ left: number }
 /** A gap that could still be closed: less as the race runs out of stages. Our estimate. */
 export const reach = (o: Overall) => 40 + 30 * o.left;
 export function bestPlaced(team: Team, o: Overall) { const racer = [...team.riders].sort((a, b) => (o.gaps.get(a.r.id) ?? 1e9) - (o.gaps.get(b.r.id) ?? 1e9) || +(b.r.id === o.leader) - +(a.r.id === o.leader))[0]; return { racer, gap: o.gaps.get(racer.r.id) ?? 1e9 }; }
@@ -113,7 +113,7 @@ function forTheTour(team: Team, teams: Team[], course: Course, role: Role, o: Ov
   if (chosen) return { ...day, guard: man, why: `${start} ${day.why}` };
   if (climbs) return { suggested: "climb", leader: man, guard: man, why: `${start} Make the climbs hard and take time there.` };
   if (day.suggested === "sprint") return { ...day, guard: man, why: `${start} Keep ${you ? "yourself" : "them"} safe near the front, and ride for the sprint.` };
-  // Only a rider within touching distance gambles the day on it. The others race their own race and stay out of trouble.
-  if (gap > reach(o) / 2) return { ...day, guard: man, why: `${start} ${day.why}` };
+  // Only the first few overall, within touching distance, gamble the day on it. The others race their own race and stay out of trouble.
+  if (gap > reach(o) / 2 || [...o.gaps.keys()].indexOf(man.r.id) > 4) return { ...day, guard: man, why: `${start} ${day.why}` };
   return { suggested: "late", leader: man, guard: man, why: `${start} Wear them down, then send ${you ? "you" : name.split(" ").at(-1)} late.` };
 }

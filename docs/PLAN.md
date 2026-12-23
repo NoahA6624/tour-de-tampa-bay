@@ -26,7 +26,10 @@ Yellow for the overall, green for points, polka dot for the mountains, plus a te
 - **North Loop:** two intermediate sprints and one climb, on the San Martin bridge.
 - **Criteriums:** several sprints with points *and* time bonuses, starting at 3, 2 and 1 seconds, so attacking pays.
 - **Brooksville:** most of the mountains points, on Ice Cream Hill, Batten Hill and Powell Hill, placed from elevation data, plus one sprint with time bonuses on Hayman Road.
-- **Road stage finishes:** 10, 6 and 4 seconds, as in the grand tours. 
+- **Road stage finishes:** 10, 6 and 4 seconds, as in the grand tours.
+- **Time trials in a stage race:** points for the first eight and no time bonus.
+- **Two jerseys:** a rider wears the higher one, and the next in line wears the other.
+- **Ties overall:** split by fractions of a second in the time trials, then by the sum of stage places.
 
 ## Rider ability by category
 
@@ -50,5 +53,4 @@ Built: see [RACING.md](RACING.md).
 ## Next, in order
 
 1. Pair and ride with a real KICKR, including how it feels when it eases off in corners.
-2. Stage-race standings and jerseys carried from one stage to the next.
-3. Direct Strava upload, which needs your own free Strava API application.
+2. Direct Strava upload, which needs your own free Strava API application.

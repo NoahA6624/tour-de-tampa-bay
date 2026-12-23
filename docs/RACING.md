@@ -28,6 +28,20 @@ Riders only lose the bunch when their reserve is spent and they can no longer ho
 - Nobody gets a free gap by riding a little harder. The front of the bunch takes the wheel, so it takes a real attack to get clear.
 - A break is given room according to how far is left, then brought back.
 
+In the hills a team protects its best climber, by threshold watts per kilo. On flatter courses it protects its fastest finisher or its strongest rider, whichever suits the plan.
+
+## Stage races
+
+A one-day race is ridden to win that day. In a stage race the directors also look at the overall standings:
+
+- **The team in yellow** controls the race. It gives a harmless break extra room, and chases when a rider up the road would take the lead. Near the finish the leader helps too.
+- **A team with a rider close to yellow** keeps them out of the wind. The first few overall make the climbs hard or go late to take time back, and go for bonus seconds when it is tight.
+- **Everybody else** goes for the stage. Riders far down overall get more room, and know it.
+
+"Close" means within 40 seconds, plus 30 for every stage still to come. That and the size of these effects are **estimates**. In 16 simulated stages with made-up standings, yellow survived 8 times, so the lead is worth having but not safe.
+
+Rivals carry about 15% of a day's work into the next stage, and their threshold varies by about 1% from day to day. Both are **estimates**. Your own legs are your own, so nothing is added to you.
+
 If you choose **Attack in turns, then send one late**, your teammates go one after another to wear the others down, and the team leader waits for the last few miles.
 
 ## The sports director

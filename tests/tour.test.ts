@@ -48,7 +48,7 @@ describe("directors", () => {
     for (const t of field(tampa, null).filter((q) => q.plan === "sprint")) expect(t.leader.energy.peak).toBeGreaterThan(t.riders.reduce((a, q) => a + q.energy.peak, 0) / 5);
   });
   it("defend yellow, look after a rider who is close, and go for stages when far down", () => {
-    const f = field(flat, null), yellow = f[2].riders[1].r.id, near = f[3].riders[0].r.id, gaps = new Map(ids(f).map((id) => [id, id === yellow ? 0 : id === near ? 20 : 900])), g = field(flat, { leader: yellow, gaps, left: 1 });
+    const f = field(flat, null), yellow = f[2].riders[1].r.id, near = f[3].riders[0].r.id, gaps = new Map([[yellow, 0], [near, 20], ...ids(f).filter((id) => id !== yellow && id !== near).map((id) => [id, 900] as [number, number])]), g = field(flat, { leader: yellow, gaps, left: 1 });
     expect(g[2].guard!.r.id).toBe(yellow); expect(["sprint", "climb"]).toContain(g[2].plan); expect(g[3].guard!.r.id).toBe(near); expect(g[4].guard).toBeNull(); expect(g[2].why).toContain("20 seconds");
   });
   it("rate a move as more dangerous when it threatens our place overall", () => { const m = { size: 3, strength: 1, reserve: 0.8, gap: 20, left: 20000, leaders: 0 }; expect(danger({ ...m, overall: 10 })).toBeGreaterThan(danger(m)); expect(danger({ ...m, overall: 900 })).toBeLessThan(danger(m)); });
