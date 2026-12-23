@@ -13,7 +13,7 @@ import { buildTerrain, buildWater, Heights, type SideRoad } from "./ground";
 import { kitById } from "./kits";
 import { loadRiders } from "./rider";
 import { noiseTexture } from "./noise";
-import { buildRoads, mouths } from "./road";
+import { buildRoads, cutRoads, mouths } from "./road";
 import type { Weather } from "../sim/weather";
 import { Rain } from "./rain";
 import { aimGlow, buildSky, glowingFog, HAZE, lightFor, SUN } from "./sky";
@@ -63,13 +63,13 @@ export class World {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
     const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(); s.fog = new THREE.FogExp2(HAZE, light.fog);
-    const { course } = files, hts = new Heights(files.terrain, course), noise = (this.noise = noiseTexture()), gaps = mouths(course, files.roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
+    const { course } = files, hts = new Heights(files.terrain, course), roads = cutRoads(files.roads, files.scenery.cuts), noise = (this.noise = noiseTexture()), gaps = mouths(course, roads), water = buildWater(course, hts, sky.map, SUN, HAZE), k = this.q.view;
     this.water = water; this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
     const trees = buildTrees(files.trees, hts), fur = buildFurniture(course, hts, gaps, race, files.water, files.scenery.lights), farm = buildFarm(files.scenery, hts);
     const houses = buildBuildings(files.buildings, course, noise);
     this.aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t));
     const land = buildTerrain(course, hts, this.aerial, files.overview, files.veg, noise);
-    this.stream = new Stream([...land.pieces, ...buildRoads(course, files.roads, gaps, noise, files.scenery.surfaces), ...houses.pieces, ...fur.pieces, ...farm.pieces, ...buildScenery(files.scenery, course, hts), ...buildLandmarks(files.scenery.landmarks, files.buildings, course, hts)]);
+    this.stream = new Stream([...land.pieces, ...buildRoads(course, roads, gaps, noise, files.scenery.surfaces, files.scenery.oneWay), ...houses.pieces, ...fur.pieces, ...farm.pieces, ...buildScenery(files.scenery, course, hts), ...buildLandmarks(files.scenery.landmarks, files.buildings, course, hts)]);
     s.add(land.far, water.mesh, houses.skyline, this.stream.group, trees.group, fur.group, farm.group);
     if (quality !== "low") { const g = new Grass(course, hts, gaps, files.veg); s.add(g.mesh); this.grass = g; }
     // Layer 1 is what the water mirrors.

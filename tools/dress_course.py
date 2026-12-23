@@ -124,9 +124,10 @@ for e in load(RAW / "places.json")["elements"] if (RAW / "places.json").exists()
         continue
     c, o = e.get("center", e), course["origin"]
     places.append(dict(n=t["name"].split(",")[0].strip().replace("Saint Pete", "St. Pete").replace("Saint ", "St. "), t=kind, x=(c["lon"] - o["lon"]) * o["mx"], z=-(c["lat"] - o["lat"]) * o["my"]))
-new_name = dict(look.get("rename", []))
 for p in places:
-    p["n"] = new_name.get(p["n"], p["n"])
+    here = int(np.hypot(C[:, 0] - p["x"], C[:, 1] - p["z"]).argmin()) * step / 1000
+    p["n"] = next((q[1] for q in look.get("rename", []) if q[0] == p["n"] and (len(q) < 3 or abs(q[2] - here) < .25)), p["n"])
+places = [p for p in places if p["n"]]
 for name, kind, km, off in look.get("places", []):         # seen on the street but missing from the map
     i = int(km * 1000 / step) % N
     x, z = C[i] + R[i] * off
@@ -451,7 +452,32 @@ if grounds:                                               # nothing grows on a c
 buildings = [b for b in buildings if b["s"] != "drop"]
 compact = dict(separators=(",", ":"), ensure_ascii=False)
 (OUT / "buildings.json").write_text(json.dumps(buildings, **compact), encoding="utf8")
-scenery = dict(grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []), fences=fences, cattle=cattle, bales=bales, props=placer.props)
+# Which stretches run on a one-way carriageway, for the lane markings. Short gaps at junctions are bridged.
+ways, ONE = [], {"yes": 1, "1": 1, "true": 1, "-1": -1}
+for e in load(RAW / "osm.json")["elements"]:
+    t = e.get("tags", {})
+    if e.get("type") == "way" and "geometry" in e and t.get("highway") in ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "primary_link", "secondary_link", "tertiary_link", "trunk_link"):
+        g = detail.Placer.dense(np.array([xy(q) for q in e["geometry"]]), 3)
+        ways.append(np.column_stack([g, np.gradient(g, axis=0), np.full(len(g), ONE.get(t.get("oneway"), 1 if t.get("junction") == "roundabout" else 0))]))
+ways = np.vstack(ways)
+dist, idx = cKDTree(ways[:, :2]).query(C, k=6)
+flow = np.zeros(N, int)
+for i in range(N):
+    for d_, j in zip(dist[i], idx[i]):
+        cos = ways[j, 2:4] @ T[i] / max(np.hypot(*ways[j, 2:4]), 1e-6)
+        if d_ < 8 and abs(cos) > .85:
+            flow[i] = int(ways[j, 4] * np.sign(cos))
+            break
+runs = [[a, b] for a, b in zip(np.flatnonzero(np.diff(flow, prepend=0) != 0), np.append(np.flatnonzero(np.diff(flow, prepend=0) != 0)[1:], N))]
+runs, one_way = [(a, b, int(flow[a])) for a, b in runs if flow[a]], []
+for a, b, way in runs:
+    if one_way and one_way[-1][2] == way and (a - one_way[-1][1]) * step < 90:
+        one_way[-1][1] = b
+    else:
+        one_way.append([a, b, way])
+one_way = [[round(float(a * step) / 1000, 3), round(float(b * step) / 1000, 3), way] for a, b, way in one_way if (b - a) * step > 70]
+print("one-way:", one_way)
+scenery = dict(oneWay=one_way, cuts=placer.cuts(roads), grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []), fences=fences, cattle=cattle, bales=bales, props=placer.props)
 (OUT / "scenery.json").write_text(json.dumps(scenery, **compact), encoding="utf8")
 print(f"{CID}: {len(grounds)} courts, pools and greens, {len(towers)} towers, {len(signs)} signs ({sum(s['k'] == 1 for s in signs)} on poles, {sum(s['k'] == 2 for s in signs)} at parks), {len(canopies)} canopies, "
       f"{sum(b['s'] == 'shop' for b in buildings)} shops, roofs {({k: sum(b.get('r') == k for b in buildings) for k in 'ghcf'})}, trees by kind {np.bincount(trees[:, 3].astype(int), minlength=16).tolist()}, {len(fences)} fence runs, {len(cattle)} cattle, {len(bales)} bales")

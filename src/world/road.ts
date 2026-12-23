@@ -73,8 +73,8 @@ const asphalt = /* glsl */ `
 const lines = /* glsl */ `
   float u = vRoad.x, au = abs(u), fw = fwidth(u)+.002, wear = brick || trail ? 0. : smoothstep(.26,.50,a1.g*.35+a4.g*.25+a2.b*.55);
   #define STRIPE(c,w) (1.-smoothstep(w,w+fw,abs(c)))
-  // One side of a divided road: dashed white between its lanes and a yellow line along the median. Elsewhere a double yellow.
-  float on = min(vRoad.z,1.), one = clamp(vRoad.z-1.,0.,1.), rim = STRIPE(au-(hw-.45),.06), left = step(u,0.)*one, m12 = mod(vRoad.y,12.19), fy = fwidth(vRoad.y)+.01, dash = smoothstep(0.,fy,m12)*(1.-smoothstep(3.05,3.05+fy,m12));
+  // One-way traffic: dashed white between the lanes, yellow along the left edge as the traffic sees it (z = 2, or -2 when the race runs against it). Elsewhere a double yellow.
+  float on = min(abs(vRoad.z),1.), one = clamp(abs(vRoad.z)-1.,0.,1.), rim = STRIPE(au-(hw-.45),.06), left = step(u*sign(vRoad.z),0.)*one, m12 = mod(vRoad.y,12.19), fy = fwidth(vRoad.y)+.01, dash = smoothstep(0.,fy,m12)*(1.-smoothstep(3.05,3.05+fy,m12));
   float yel = max(max(STRIPE(u-.13,.055), STRIPE(u+.13,.055))*(1.-one), rim*left)*on, wht = max(rim*(1.-left), STRIPE(u,.06)*dash*one)*on;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62,.40,.06), yel*wear*.9);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.70), wht*wear*.9);
@@ -106,7 +106,25 @@ function geometry(pos: number[], road: number[], idx: number[], color?: number[]
   return g;
 }
 
-export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture, surfaces: [number, number, "brick" | "trail"][] = []): Piece[] {
+/** The map's streets without the stretches a newer building stands on. */
+export function cutRoads(roads: SideRoad[], cuts: [number, number, number][] = []): SideRoad[] {
+  const at = new Map<number, [number, number][]>();
+  for (const [n, a, b] of cuts) at.set(n, [...(at.get(n) ?? []), [a, b]]);
+  return roads.flatMap((r, n) => {
+    const holes = at.get(n);
+    if (!holes) return [r];
+    const parts: SideRoad[] = [];
+    let from = 0;
+    for (const [a, b] of [...holes.sort((x, y) => x[0] - y[0]), [r.p.length / 3, 0]] as [number, number][]) {
+      if (a - from > 1) parts.push({ ...r, p: r.p.slice(from * 3, a * 3) });
+      from = b + 1;
+    }
+    return parts;
+  });
+}
+
+export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array, Uint8Array], noise: THREE.Texture, surfaces: [number, number, "brick" | "trail"][] = [], oneWay: [number, number, 1 | -1][] = []): Piece[] {
+  const flow = (m: number) => { const q = oneWay.find(([a, b]) => m >= a * 1000 && m <= b * 1000); return q ? 2 * q[2] : 1; };
   const pieces: Piece[] = [], { d, n } = course, hw = d.roadHalfWidth;
   const CH = 100;                                         // stations per chunk (200 m)
   const part = (kind: string) => { const s = surfaces.find((q) => q[2] === kind); return s ? new THREE.Vector2(s[0] * 1000, s[1] * 1000) : new THREE.Vector2(1, 0); }, trail = part("trail");
@@ -127,7 +145,7 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
     const e = Math.min(n, c + CH), pos: number[] = [], rd: number[] = [], idx: number[] = [];
     const kp: number[] = [], kr: number[] = [], kc: number[] = [], ki: number[] = [];
     for (let i = c; i <= e; i++) {
-      const p = poses[i], k = i % n, cross = gaps[0][k] && gaps[1][k] ? 0 : gaps[0][k] === MEDIAN ? 2 : 1;
+      const p = poses[i], k = i % n, cross = gaps[0][k] && gaps[1][k] ? 0 : flow(i * d.step);
       for (const u of [-hw, -hw / 2, 0, hw / 2, hw]) {
         pos.push(p.x - p.tz * u, p.y + 0.03 * (1 - (u / hw) ** 2), p.z + p.tx * u); rd.push(u, i * d.step, cross);
       }

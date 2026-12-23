@@ -24,9 +24,9 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `rows` | a terrace: `row` [[x,z],[x,z]] through the middle of its first and last unit; `wall`, `roof`, `garageColor`, `trim`, `door`, `plants` |
 | `flats` | `at`, `wall`, `base` (ground-floor colour), `rail` (balconies), `floors`, `roof`, `roofShape` `"hip"`, `"gable"`, `"flat"` |
 | `build` | a building the map does not have: `at`, `size` [length, width], `axis` (compass direction of the long side), `wall`, `roof`, `floors`, `roofShape` (default `"flat"`), `style` `"mid"` or `"shop"`. Read its outline off the aerial photo (`data/raw/<course>/aerial.png`). `flats` can then dress it |
-| `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there (also `s` style `"shop"`, `"mid"` or `"house"`, `h` height, `a` awning colour); `side` is -1 for left, 1 for right |
+| `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there (also `s` style `"shop"`, `"mid"`, `"house"` or `"blank"` (no windows), `h` height, `a` awning colour); `side` is -1 for left, 1 for right |
 | `places` | `[name, kind, km, metres to the right (negative: left)]`: a shop seen on the street but missing from the map |
-| `rename` | `[old, new]`: a business the map still calls by an old name |
+| `rename` | `[old, new, km?]`: a business the map still calls by an old name; `""` as the new name removes it, `km` limits it to the one near there |
 | `signs` | `text`, `under` (second line), `at`, `face`, `w`, `h`, `board`, `letters`, `masonry`, `cap`; `kind`: `"entrance"` (a masonry wall), `"street"` (blade on a post), `"traffic"`, `"wall"`, `"pole"`, `"low"`; `up` metres |
 | `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting), `"guard"` (steel road rail); `p` [x,z,x,z,…]; `h` height, `color` |
 | `grounds` | `kind` `"plain"` with `color`, or `"tennis"`, `"basketball"`, `"pool"`…; `p` outline; `up` |

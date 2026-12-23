@@ -32,9 +32,30 @@ class Placer:
         self.mid = np.array([p.mean(0) for p in polys])
         self.near = cKDTree(self.mid)
         lines = [(np.array(r["p"]).reshape(-1, 3)[:, :2], r["w"] / 2) for r in roads] + [(C, hw)]
+        lines = [(self.dense(q), w) for q, w in lines]
         self.road = np.vstack([q for q, _ in lines])
         self.half = np.concatenate([np.full(len(q), w) for q, w in lines])
         self.road_tree, self.trees = cKDTree(self.road), []
+
+    @staticmethod
+    def dense(q, gap=2.0):
+        """The same line with a point at least every two metres, so distances to it are true."""
+        out = [q[:1]]
+        for a, z in zip(q, q[1:]):
+            m = max(1, math.ceil(np.hypot(*(z - a)) / gap))
+            out.append(a + (z - a) * np.arange(1, m + 1)[:, None] / m)
+        return np.vstack(out)
+
+    def off_street(self, p, margin, verge, reach=5):
+        """The nearest spot to p that is off every carriageway and `verge` metres from the course's kerb, or None if there is none within reach."""
+        p = np.array(p, float)
+        for r in np.arange(0, reach + .1, .4):
+            for a in np.arange(0, 2 * math.pi, math.pi / 8) if r else (0,):
+                q = p + r * np.array([math.cos(a), math.sin(a)])
+                near = self.road_tree.query_ball_point(q, 12)
+                if self.course.query(q)[0] > self.hw + verge and all(np.hypot(*(self.road[i] - q)) > self.half[i] + margin for i in near):
+                    return q
+        return None
 
     def add(self, q, name):
         """A building the map does not have: a rectangle, `axis` being the compass direction of its long side."""
@@ -57,6 +78,18 @@ class Placer:
             hit |= (np.abs((t - m) @ u) < a + margin) & (np.abs((t - m) @ v) < b + margin)
         return hit
 
+    def cuts(self, roads):
+        """Where drives on the map run through a building newer than the map: [road, first point, last point]."""
+        out = []
+        for n, r in enumerate(roads):
+            inside = np.flatnonzero(self.inside_new(np.array(r["p"]).reshape(-1, 3)[:, :2], r["w"] / 2)) if self.new else []
+            for run in np.split(inside, np.flatnonzero(np.diff(inside) > 1) + 1) if len(inside) else []:
+                out.append([n, int(run[0]), int(run[-1])])
+                if r["w"] > 5:
+                    m = r["p"][run[0] * 3:run[0] * 3 + 2]
+                    print(f"  ! a new building stands on the street at {m}")
+        return out
+
     def find(self, at, name):
         d, k = self.near.query(at)
         if d > 7:
@@ -75,7 +108,8 @@ class Placer:
         ti, tj = C[(i + 1) % n] - C[i - 1], C[(j + 1) % n] - C[j - 1]
         side_by_side = abs(ti @ tj) > .9 * np.hypot(*ti) * np.hypot(*tj)
         mid = (C[i] + C[j]) / 2
-        return mid if side_by_side and 2 * self.hw + 1.4 < gap < 2 * self.hw + 9 and self.course.query(mid)[0] > self.hw + .6 else None
+        near_side = (np.array(p) - C[i]) @ (mid - C[i]) > -1 and np.hypot(*(mid - p)) < 6.5
+        return mid if near_side and side_by_side and 2 * self.hw + 1.4 < gap < 2 * self.hw + 9 and self.course.query(mid)[0] > self.hw + .6 else None
 
     def y(self, p):
         return round(float(self.height(*p)), 2)
@@ -232,10 +266,12 @@ class Placer:
                 for spec in s.get(key, []):
                     act(spec, s["_name"])
             for q in s.get("signs", []):
-                x, z = q["at"]
-                if self.course.query((x, z))[0] < self.hw + dict(street=1.4, traffic=1.4, wall=.5).get(q.get("kind", "entrance"), 4.2):
-                    self.warn.append(f"sign {q['text']} at {x},{z} is too close to the course, left out")
+                kind = q.get("kind", "entrance")
+                spot = np.array(q["at"], float) if kind == "wall" else self.off_street(q["at"], .3, dict(street=1.5, traffic=1.5).get(kind, 4.3))
+                if spot is None:
+                    self.warn.append(f"sign {q['text']} at {q['at']} stands in a street, left out")
                     continue
+                x, z = spot
                 o = dict(t=q["text"], b=q["board"], f=q["letters"], k=dict(wall=0, pole=1, low=2, entrance=3, street=4, traffic=5)[q.get("kind", "entrance")], x=round(x, 1), y=round(q.get("up", 0) + self.y((x, z)), 2), z=round(z, 1), a=round(math.radians(180 - q["face"]), 3), w=q["w"], h=q["h"])
                 o.update({a: q[b] for a, b in dict(u="under", m="masonry", q="cap").items() if b in q})
                 self.signs.append(o)
@@ -261,9 +297,14 @@ class Placer:
                     kept.append((m[0], m[1], *t[2:]))
                     self.on_median.append(m)
                     continue
-                self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} is too close to the course, left out")
-                continue
-            if d < self.half[i] - 1:
+                spot = self.off_street(t[:2], .3, 2.6)
+                if spot is None:
+                    self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} is too close to the course, left out")
+                    continue
+                t = (*spot, *t[2:])
+            elif d < self.half[i] + .3 and (spot := self.off_street(t[:2], .3, 2.6, 2.6)) is not None:
+                t = (*spot, *t[2:])
+            elif d < self.half[i] - 1:
                 self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} stands in a side street (fine on a median)")
             kept.append(t)
         self.trees = kept
@@ -284,6 +325,9 @@ class Placer:
                         fences.append({**f, "p": run}); run = run[-3:]
             fences.append({**f, "p": run})
         for p in self.props:
+            spot = self.off_street((p["x"], p["z"]), .3, 3.05)
+            if spot is not None:
+                p.update(x=float(spot[0]), z=float(spot[1]))
             p.setdefault("a", 0)
             p.update(x=round(p["x"], 1), z=round(p["z"], 1), y=self.y((p["x"], p["z"])))
         ok = [p for p in self.props if self.course.query((p["x"], p["z"]))[0] > self.hw + 3]
