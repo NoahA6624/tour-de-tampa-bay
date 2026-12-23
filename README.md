@@ -55,8 +55,8 @@ Map data © OpenStreetMap contributors (ODbL). Aerial photos: USGS / USDA NAIP. 
 
 This is a personal, unofficial project. The company and bicycle names on the boards, banners and bikes are there for local colour, in plain type. None of those companies sponsor or endorse it.
 
-## Logos
+## Emblems and logos
 
-Jerseys show the school's logo when there is a file for it, and just its name otherwise. Logos belong to their schools and companies, so they stay in `public/logos/`, which git ignores. To add some, put the pictures in a folder, name each after its kit id in `src/world/kits.ts` (such as `gibbs.gif`), and run:
+Team emblems are drawn for this project and live in `public/emblems/`. The Lakewood jersey uses the school's real logo, and sponsor boards can use real ones too. Those belong to their owners, so they stay in `public/logos/`, which git ignores; without a file, the name shows instead. To add some, put the pictures in a folder, name each `lakewood` or after the sponsor, and run:
 
     python -I tools/prep_logos.py <folder> public/logos

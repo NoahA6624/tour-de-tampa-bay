@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+<clipPath id="s"><circle cx="256" cy="236" r="190"/></clipPath><circle cx="256" cy="236" r="196" fill="#10151f" stroke="none" stroke-width="0"/>
+<g clip-path="url(#s)"><rect x="50" y="40" width="420" height="68" fill="#ffe26a"/><rect x="50" y="106" width="420" height="68" fill="#ffc247"/><rect x="50" y="172" width="420" height="68" fill="#ff9a3d"/><rect x="50" y="238" width="420" height="68" fill="#ff6f4a"/><rect x="50" y="304" width="420" height="68" fill="#f0486a"/><rect x="50" y="370" width="420" height="68" fill="#b23a8a"/></g>
+<path d="M58 392C70 250 172 116 322 122C356 122 384 138 402 160C424 170 456 178 474 196C478 208 466 214 450 212C424 214 398 222 376 222C300 214 208 262 146 366C132 392 96 402 58 392Z" fill="#2d8fc9" stroke="#10151f" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M392 200C356 176 300 184 246 218C194 250 156 304 132 362C200 276 292 214 376 222C398 222 424 214 450 212C432 206 410 206 392 200Z" fill="#e9f7ff" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M232 140C230 96 206 68 168 54C172 96 172 134 170 176Z" fill="#1d6fa3" stroke="#10151f" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M296 222C290 272 262 306 218 320C222 284 230 254 246 232Z" fill="#1d6fa3" stroke="#10151f" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M84 388C54 380 28 390 8 420C40 422 62 420 78 410C84 432 100 450 128 460C130 428 118 402 100 386Z" fill="#1d6fa3" stroke="#10151f" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="376" cy="170" r="8" fill="#10151f" stroke="none" stroke-width="0"/>
+<path d="M404 198C424 200 442 200 456 200" fill="none" stroke="#10151f" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M40 430C80 398 122 452 170 438C214 424 232 398 278 420C322 442 350 452 392 426C424 408 456 416 474 436C452 486 372 500 256 500C140 500 60 486 40 430Z" fill="#12b5b0" stroke="#10151f" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M96 462C130 448 152 474 190 466M262 458C296 446 322 474 362 464M398 458C412 450 426 452 438 458" fill="none" stroke="#d9fffb" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" />
+</svg>

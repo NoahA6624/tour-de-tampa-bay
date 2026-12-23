@@ -13,12 +13,7 @@ from scipy import ndimage
 SIZE = 512
 # trim: pixels cut off each side. holes: also clear background color shut inside the logo.
 # tol: how far a color may be from the background. top: False when the logo itself runs off the top.
-SPECIAL = {
-    "canterbury": {"holes": True, "tol": 90},
-    "northside": {"trim": 5},
-    "northeast": {"top": False},
-    "spcatholic": {"tol": 60},
-}
+SPECIAL: dict[str, dict] = {}
 
 
 def cut(im: Image.Image, trim=0, holes=False, tol=40, top=True) -> Image.Image:

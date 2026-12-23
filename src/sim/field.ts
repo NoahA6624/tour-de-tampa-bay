@@ -2,7 +2,7 @@ import type { Course } from "./course";
 import { Energy } from "./energy";
 import { ABILITY, type Level } from "./levels";
 import { makeRider, type RiderState } from "./ride";
-import { SCHOOLS } from "../world/kits";
+import { TEAM_KITS } from "../world/kits";
 import { aeroMultiplier, normal, rng, type Specialty } from "./profiles";
 
 export type Plan = "sprint" | "break" | "late" | "climb";
@@ -14,10 +14,11 @@ export const SPECIALTY_NAME: Record<Specialty, string> = { gc: "All-round leader
 export interface Racer { r: RiderState; team: number; specialty: Specialty; energy: Energy }
 export interface Team { name: string; kit: string; riders: Racer[]; plan: Plan; suggested: Plan; why: string; /** Who the team rides for. */ leader: Racer }
 
-export const TEAMS: [string, string][] = SCHOOLS.map((k) => [k.name, k.id]);
-/** Give every team a school: the player's own first, then a draw from the rest. */
+export const TEAMS: [string, string][] = TEAM_KITS.map((k) => [k.name, k.id]);
+/** Give every team its colors: the player's own first, Lakewood always, then a draw from the rest. */
 export function dress(teams: Team[], kit: string, seed: number) {
   const R = rng(seed + 77), mine = TEAMS.find((t) => t[1] === kit) ?? TEAMS[0], rest = TEAMS.filter((t) => t !== mine); for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  const home = rest.findIndex((t) => t[1] === "lakewood"); if (home > 0) rest.unshift(...rest.splice(home, 1));
   [mine, ...rest].slice(0, teams.length).forEach(([name, id], i) => Object.assign(teams[i], { name, kit: id }));
 }
 const NAMES = "M. Castellano,J. Whitcomb,R. Okafor,D. Lindqvist,T. Alvarez,S. Bakker,L. Moreau,K. Tanaka,P. Hughes,A. Ferrante,C. Delgado,B. Novak,E. Sorensen,G. Pruitt,H. Mbeki,I. Kowalski,N. Abara,O. Reyes,F. Lindgren,V. Costa,W. Tran,Z. Haddad,J. Burke,M. Oyelaran,T. Vasquez,R. Keller,D. Amato,S. Petrov,L. Nguyen,K. Doyle,P. Marchetti,A. Boateng,C. Rourke,B. Eklund,E. Santos,G. Walsh,H. Ito,N. Farrow,O. Lund,F. Beck".split(",");

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+<clipPath id="k"><circle cx="256" cy="256" r="226"/></clipPath><circle cx="256" cy="256" r="234" fill="#10151f" stroke="none" stroke-width="0"/>
+<g clip-path="url(#k)"><rect width="512" height="512" fill="#2f7fd6"/><rect y="150" width="512" height="110" fill="#6db4ee"/><rect y="250" width="512" height="100" fill="#bfe2f8"/><circle cx="256" cy="330" r="92" fill="#ffb52e" stroke="none" stroke-width="0"/>
+<rect y="344" width="512" height="170" fill="#0e4f8f"/><path d="M146 110L128 330M146 110L164 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 124L117 330M146 124L175 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 138L105 330M146 138L187 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 152L93 330M146 152L199 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 166L81 330M146 166L211 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 180L70 330M146 180L222 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 194L58 330M146 194L234 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 208L46 330M146 208L246 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M146 222L34 330M146 222L258 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 110L348 330M366 110L384 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 124L337 330M366 124L395 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 138L325 330M366 138L407 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 152L313 330M366 152L419 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 166L301 330M366 166L431 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 180L290 330M366 180L442 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 194L278 330M366 194L454 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 208L266 330M366 208L466 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M366 222L254 330M366 222L478 330" fill="none" stroke="#ffd21f" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M137 74h18l5 250h-28z" fill="#fff3c4" stroke="#10151f" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M132 340h28l10 80h-48z" fill="#e8dcae" stroke="#10151f" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M357 74h18l5 250h-28z" fill="#fff3c4" stroke="#10151f" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M352 340h28l10 80h-48z" fill="#e8dcae" stroke="#10151f" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 344C150 318 362 318 512 344V364C362 338 150 338 0 364Z" fill="#f4f0e2" stroke="#10151f" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M40 420C80 404 110 436 150 420M210 440C250 424 280 456 320 440M350 412C390 398 420 428 470 412M150 470C190 456 230 484 270 468" fill="none" stroke="#7cc3f2" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" />
+</g>
+<circle cx="256" cy="256" r="226" fill="none" stroke="#ffd21f" stroke-width="10"/>
+</svg>
