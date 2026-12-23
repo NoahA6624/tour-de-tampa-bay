@@ -371,13 +371,15 @@ if look.get("farmhouses"):                                 # a clearing round ev
 
 # ---------------------------------------------------------------- fences, cattle and hay
 fences, cattle, bales = [], [], []
+seen = [q for f in added_fences if f["k"] not in ("hedge", "screen", "guard") for q in np.array(f["p"]).reshape(-1, 3)[:, :2]]
+seen = cKDTree(np.array(seen)) if seen else None          # a fence noted on the street replaces the one supposed here
 for a, b, sides, what in look.get("fences", []):
     for sd in ((-1, 1) if sides == 0 else (sides,)):
         run, gap = [], 5.0 if what == "wall" else 2.6
         for s in np.append(np.arange(a * 1000, b * 1000, gap), -1):
             j = int(s / step) % N
             c = C[j] + R[j] * sd * (hw + (4.0 if what == "wall" else 5.4))
-            ok = s >= 0 and tree_c.query(c)[0] > hw + 3.4 and not on_street(c, 1.4) and not at(*c) and height(*c) > .3
+            ok = s >= 0 and tree_c.query(c)[0] > hw + 3.4 and not on_street(c, 1.4) and not at(*c) and height(*c) > .3 and not (seen and seen.query(c)[0] < 8)
             if ok:
                 run += [round(c[0], 2), round(c[1], 2), round(float(height(*c)), 2)]
             if (not ok or len(run) >= 3 * 32) and run:
@@ -390,6 +392,8 @@ for x, z, r_ in felled:
     trees = trees[np.hypot(trees[:, 0] - x, trees[:, 1] - z) > r_]
 if placer.new:
     trees = trees[~placer.inside_new(trees[:, :2], 3)]
+if placer.drives:
+    trees = trees[~placer.on_drive(trees[:, :2])]
 if placer.trees:                                           # trees noted one by one replace whatever the photo suggested there
     own = np.array(placer.trees, float)
     trees = np.vstack([trees[cKDTree(own[:, :2]).query(trees[:, :2])[0] > 4], own])

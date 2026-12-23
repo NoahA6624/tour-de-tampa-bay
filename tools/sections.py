@@ -96,6 +96,8 @@ class Placer:
                 self.add(q, s["_name"])
         self.mid = np.array([p.mean(0) for p in polys])
         self.near = cKDTree(self.mid)
+        self.low, self.high = np.array([p.min(0) for p in polys]), np.array([p.max(0) for p in polys])
+        self.drives = []
         lines = [(np.array(r["p"]).reshape(-1, 3)[:, :2], r["w"] / 2) for r in roads] + [(C, hw)]
         lines = [(self.dense(q), w) for q, w in lines]
         self.road = np.vstack([q for q, _ in lines])
@@ -142,6 +144,37 @@ class Placer:
         for m, u, v, a, b in self.new:
             hit |= (np.abs((t - m) @ u) < a + margin) & (np.abs((t - m) @ v) < b + margin)
         return hit
+
+    def indoors(self, q):
+        q = np.array(q[:2], float)
+        for k in np.flatnonzero(((self.low < q) & (self.high > q)).all(1)):
+            a, b = self.polys[k], np.roll(self.polys[k], -1, 0)
+            up = (a[:, 1] > q[1]) != (b[:, 1] > q[1])
+            if self.b[k]["s"] != "drop" and (q[0] < a[up, 0] + (q[1] - a[up, 1]) * (b[up, 0] - a[up, 0]) / (b[up, 1] - a[up, 1])).sum() % 2:
+                return True
+        return False
+
+    def on_drive(self, t, margin=.4):
+        """Which of these points stand on the drive of a home."""
+        hit = np.zeros(len(t), bool)
+        for start, n, L, half in self.drives:
+            w = t - start
+            hit |= (w @ n > -.5) & (w @ n < L) & (np.abs(w @ [n[1], -n[0]]) < half + margin)
+        return hit
+
+    def clear_of_streets(self, c):
+        d, i = self.road_tree.query(c)
+        return d > self.half[i] + .3
+
+    def beside_drive(self, t):
+        """The same spot, or the nearest one beside the drive it stands on."""
+        q = np.array(t[:2], float)
+        for start, n, L, half in self.drives:
+            w, r = q - start, np.array([n[1], -n[0]])
+            if -.5 < w @ n < L and abs(w @ r) < half + .4:
+                spots = [q + r * (e * (half + .9) - w @ r) for e in ((1, -1) if w @ r > 0 else (-1, 1))]
+                return next((c for c in spots if not self.indoors(c) and not self.on_drive(c[None])[0] and self.clear_of_streets(c)), None)
+        return q
 
     def cuts(self, roads):
         """Where drives on the map run through a building newer than the map: [road, first point, last point]."""
@@ -237,6 +270,8 @@ class Placer:
             e["dl"], e["dy"] = self.drive(start, n)
             if not e["dl"]:
                 e.pop("dl"), e.pop("dy"), e.pop("mb", None)
+            else:
+                self.drives.append((start, n, e["dl"], W / 2 + .15))
         b["e"] = e
         self.yard(spec.get("yard", []), k, n, r, u, v, s, gu, W, name)
 
@@ -297,8 +332,10 @@ class Placer:
                     e[c] = spec[x]
             if s > 0 and i + 1 < len(ks):
                 e["gb"] = 1
-            L_, y_ = self.drive(r * (self.mid[k] @ r + s * (u.max() - u.min()) / 4) + n * (v.max() + 1.1), n)
+            start = r * (self.mid[k] @ r + s * (u.max() - u.min()) / 4) + n * (v.max() + 1.1)
+            L_, y_ = self.drive(start, n)
             if L_:
+                self.drives.append((start, n, L_, 2.4))
                 e.update(dl=L_, dy=y_)
             b["e"] = e
             if spec.get("plants") and s < 0 and i + 1 < len(ks):
@@ -355,19 +392,16 @@ class Placer:
             self.props += [dict(k=q["kind"], x=q["at"][0], z=q["at"][1], a=round(math.radians(180 - q.get("face", 180)), 3)) | {a: q[b] for a, b in dict(s="size", c="color").items() if b in q} for q in s.get("props", [])]
             self.trees += [(t[1], t[2], t[3] if len(t) > 3 else SIZE[t[0]], KIND[t[0]]) for t in s.get("trees", [])]
             clear += s.get("cut", [])
-        def indoors(t):
-            q = np.array(t[:2], float)
-            for k in self.near.query_ball_point(q, 40):
-                a, b = self.polys[k], np.roll(self.polys[k], -1, 0)
-                up = (a[:, 1] > q[1]) != (b[:, 1] > q[1])
-                if self.b[k]["s"] != "drop" and (q[0] < a[up, 0] + (q[1] - a[up, 1]) * (b[up, 0] - a[up, 0]) / (b[up, 1] - a[up, 1])).sum() % 2:
-                    return True
-            return False
-
         kept, self.on_median = [], []
-        for t in self.trees:
+        paved = self.on_drive(np.array([t[:2] for t in self.trees], float).reshape(-1, 2))
+        for t, on in zip(self.trees, paved):
+            spot = self.beside_drive(t) if on else t[:2]
+            if spot is None:
+                self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} stands on a drive, left out")
+                continue
+            t = (*spot, *t[2:])
             d, i = self.road_tree.query(t[:2])
-            if indoors(t) or self.new and self.inside_new(np.array([t[:2]]), 1)[0]:
+            if self.indoors(t) or self.new and self.inside_new(np.array([t[:2]]), 1)[0]:
                 self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} stands inside a building, left out")
                 continue
             if self.course.query(t[:2])[0] < self.hw + 2.5:
@@ -396,9 +430,9 @@ class Placer:
                 for j in range(m + (z.tolist() == f["p"][-1])):
                     c = a + (z - a) * j / m
                     d, i = self.road_tree.query(c)
-                    if d > self.half[i] + .5 and self.course.query(c)[0] > self.hw + 3.4:
+                    if d > self.half[i] + .5 and self.course.query(c)[0] > self.hw + 3.4 and not self.indoors(c):
                         run += [round(c[0], 2), round(c[1], 2), self.y(c)]
-                    elif run:                                # leave a gap for the street
+                    elif run:                                # leave a gap for the street or the building
                         fences.append({**f, "p": run}); run = []
                     if len(run) >= 96:
                         fences.append({**f, "p": run}); run = run[-3:]
