@@ -117,14 +117,15 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
     [-1, 1].forEach((side, s) => {
       const prof: [number, number, number][] = [[0, 0, 0.55], [0.02, 0.13, 0.6], [0.26, 0.14, 0.6], [0.28, 0.09, 0.0], [2.2, 0.08, 0.0], [2.22, 0.1, 0.52], [3.9, 0.1, 0.52], [3.95, -0.1, 0.4]];
       // A park road has no kerb or pavement, only sand and then dry grass.
+      const grass: [number, number, number][] = [[0, 0, -1], [0.25, 0.02, -3], [1.2, 0.04, -3], [3, 0, -3], [4.6, -0.12, -3], [4.6, -0.12, -3], [4.6, -0.12, -3], [4.6, -0.12, -3]];
       const wild: [number, number, number][] = [[0, 0, -1], [0.5, 0.01, -1], [0.9, 0.03, -2], [2.6, 0.03, -2], [4.4, -0.12, -2], [4.4, -0.12, -2], [4.4, -0.12, -2], [4.4, -0.12, -2]];
       for (let i = c; i < e; i++) {
         if (gaps[s][i % n] || gaps[s][(i + 1) % n]) continue;
         const base = kp.length / 3;
         const rough = i * d.step > trail.x && i * d.step < trail.y;
-        for (const p of [poses[i], poses[i + 1]]) for (const [o, y, grey] of rough ? wild : prof) {
+        for (const p of [poses[i], poses[i + 1]]) for (const [o, y, grey] of rough ? wild : d.rural ? grass : prof) {
           const u = side * (hw + o); kp.push(p.x - p.tz * u, p.y + y, p.z + p.tx * u); kr.push(u, 0, 0);
-          const t = 0.92 + 0.16 * ((i * 7919) % 13) / 13; if (grey === -1) kc.push(0.44 * t, 0.38 * t, 0.27 * t); else if (grey === -2) kc.push(0.33 * t, 0.30 * t, 0.15 * t); else if (grey) kc.push(grey * t, grey * 0.985 * t, grey * 0.94 * t); else kc.push(0.13 * t, 0.17 * t, 0.06 * t);
+          const t = 0.92 + 0.16 * ((i * 7919) % 13) / 13; if (grey === -1) kc.push(0.44 * t, 0.38 * t, 0.27 * t); else if (grey === -3) kc.push(0.17 * t, 0.2 * t, 0.075 * t); else if (grey === -2) kc.push(0.33 * t, 0.30 * t, 0.15 * t); else if (grey) kc.push(grey * t, grey * 0.985 * t, grey * 0.94 * t); else kc.push(0.13 * t, 0.17 * t, 0.06 * t);
         }
         for (let q = 0; q < prof.length - 1; q++) { const a = base + q, b = a + prof.length; if (side > 0) ki.push(a, a + 1, b, b, a + 1, b + 1); else ki.push(a, b, a + 1, a + 1, b, b + 1); }
       }

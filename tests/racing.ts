@@ -8,7 +8,7 @@ import { Race } from "../src/sim/race";
 import { makeRider, Ride } from "../src/sim/ride";
 
 const load = (id: string) => new Course(JSON.parse(readFileSync(`public/courses/${id}/course.json`, "utf8"))), northLoop = load("north-loop");
-export const tampa = load("tampa-crit");
+export const tampa = load("tampa-crit"), pinellas = load("pinellas-park");
 /** `solo`: ride alone at this share of threshold from the gun, instead of sitting in the bunch. */
 export function run(ability: Level, tactics: Level, seed: number, dt = 0.1, watch?: (race: Race) => void, solo = 0, course = northLoop, minutes = 0) {
   const A = ABILITY[ability], me = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac-sl8", "amateur", A.cp * 75), ride = new Ride(course, { rho: airDensity(24, 0.65), windX: 1.5, windZ: 1 }, me, { cornerBraking: true, segments: true });

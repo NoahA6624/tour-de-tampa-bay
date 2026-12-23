@@ -10,6 +10,8 @@ export interface CourseData {
   treeUnit: number;
   /** Raced against the clock on short laps. */
   criterium?: boolean; city?: string;
+  /** Country lanes: grass right up to the asphalt, no kerbs or pavements. */
+  rural?: boolean;
   /** First and last station of every bridge. */
   bridges?: [number, number][];
 }

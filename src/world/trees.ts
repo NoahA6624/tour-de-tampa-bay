@@ -4,7 +4,7 @@ import type { Heights } from "./ground";
 import { Scatter, type Spot } from "./instances";
 
 /** Columns of the texture atlas. */
-const COLS = 6, LEAF = 0, FROND = 1, FAN = 2, NEEDLE = 3, BROAD = 4, BARK = 5;
+const COLS = 7, LEAF = 0, FROND = 1, FAN = 2, NEEDLE = 3, BROAD = 4, BARK = 5, MOSS = 6;
 const U = (col: number, f: number) => (col + 0.012 + f * 0.976) / COLS;
 
 function atlas(): THREE.CanvasTexture {
@@ -31,6 +31,8 @@ function atlas(): THREE.CanvasTexture {
   for (let i = 0; i < 620; i++) { const a = r() * 7, d = Math.pow(r(), 0.6) * S * 0.41, v = 40 + (i / 620) * 72 + r() * 34; leaf(S * 4.5 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, r() * 7, 30 + r() * 20, 14 + r() * 8, `rgb(${v * 0.62 | 0},${v * 1.02 | 0},${v * 0.34 | 0})`); }
   g.fillStyle = "rgb(118,104,88)"; g.fillRect(S * BARK, 0, S, S);
   for (let i = 0; i < 1500; i++) { const v = 70 + r() * 85; g.fillStyle = `rgba(${v},${v * 0.9},${v * 0.78},.5)`; g.fillRect(S * BARK + r() * S, r() * S, 3 + r() * 5, 10 + r() * 60); }
+  // Spanish moss: grey-green threads that thin out towards the tips.
+  for (let i = 0; i < 420; i++) { const x = S * (MOSS + 0.1 + r() * 0.8), l = S * (0.3 + r() * 0.66) * (1 - Math.abs(x / S - MOSS - 0.5) * 0.9), v = 96 + r() * 62; g.strokeStyle = `rgb(${v * 0.93 | 0},${v | 0},${v * 0.8 | 0})`; g.lineWidth = 2 + r() * 3; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + (r() - 0.5) * 40, l * 0.35, x + (r() - 0.5) * 50, l * 0.7, x + (r() - 0.5) * 34, l); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
@@ -59,11 +61,16 @@ function crown(m: Mesh3, r: () => number, c: THREE.Vector3, rx: number, ry: numb
   }
 }
 /** Live oak, unit crown radius: short trunk, wide spreading dome. */
-function oak(cards: number, size: number, detail: boolean): THREE.BufferGeometry {
+function oak(cards: number, size: number, detail: boolean, moss = 0): THREE.BufferGeometry {
   const m = new Mesh3(), r = rng(4);
   limb(m, V(0, -0.1, 0), V(0.03, 0.55, 0), 0.085, 0.06, detail ? 8 : 4);
   if (detail) for (let i = 0; i < 6; i++) { const a = i * 1.05 + r(), e = V(Math.cos(a) * 0.62, 0.95 + r() * 0.3, Math.sin(a) * 0.62); limb(m, V(0.03, 0.5, 0), e, 0.045, 0.014, 5); }
-  crown(m, r, V(0, 1.02, 0), 1, 0.52, cards, size, LEAF); return m.build();
+  crown(m, r, V(0, 1.02, 0), 1, 0.52, cards, size, LEAF);
+  for (let i = 0; i < moss; i++) {
+    const a = i * 2.39996, d = 0.35 + 0.6 * Math.sqrt((i + 0.5) / moss), y = 0.98 - d * 0.22 + r() * 0.12, l = 0.26 + r() * 0.24, w = 0.09 + r() * 0.07, b = a + r() * 3, n = V(Math.cos(a) * 0.8, 0.5, Math.sin(a) * 0.8).normalize(), o = V(Math.cos(a) * d, y, Math.sin(a) * d), x = V(Math.cos(b), 0, Math.sin(b)).multiplyScalar(w);
+    const q = [m.v(o.clone().sub(x).setY(y - l), n, U(MOSS, 0), 0.02, 0.8), m.v(o.clone().add(x).setY(y - l), n, U(MOSS, 1), 0.02, 0.8), m.v(o.clone().sub(x), n, U(MOSS, 0), 0.98, 0.3), m.v(o.clone().add(x), n, U(MOSS, 1), 0.98, 0.3)]; m.q(q[0], q[1], q[2], q[3]);
+  }
+  return m.build();
 }
 /** Laurel oak or ficus, unit crown radius: an upright, fuller head on a clear trunk. */
 function leafy(cards: number, size: number, detail: boolean) {
@@ -76,6 +83,11 @@ function mangrove(cards: number, size: number, roots: number) {
   const m = new Mesh3(), r = rng(31);
   m.tint = [0.75, 0.62, 0.55]; for (let i = 0; i < roots; i++) { const a = i * 2.4, d = 0.35 + r() * 0.4, k = V(Math.cos(a) * d * 0.55, 0.36, Math.sin(a) * d * 0.55); limb(m, V(0, 0.5, 0), k, 0.022, 0.018, 4); limb(m, k, V(Math.cos(a) * d, -0.12, Math.sin(a) * d), 0.018, 0.014, 4); }
   m.tint = [1.12, 0.86, 0.95]; const lumps: [number, number, number, number][] = [[0, 0.78, 0, 0.72], [0.55, 0.5, 0.2, 0.5], [-0.45, 0.55, 0.42, 0.54], [-0.1, 0.48, -0.6, 0.5]]; for (const [x, y, z, k] of lumps) crown(m, r, V(x, y, z), k, k * 0.72, Math.round(cards / 4), size * 0.85, BROAD, 1.7); return m.build();
+}
+/** Undergrowth, unit radius: a heap of leaves from the ground up, as at the edge of a wood. */
+function thicket(cards: number, size: number) {
+  const m = new Mesh3(), r = rng(41), lumps: [number, number, number, number][] = [[0, 0.72, 0, 0.74], [0.5, 0.42, 0.25, 0.56], [-0.42, 0.5, 0.45, 0.6], [-0.15, 0.38, -0.58, 0.56]];
+  m.tint = [1.12, 1.08, 0.9]; for (const [x, y, z, k] of lumps) crown(m, r, V(x, y, z), k, k * 0.95, Math.round(cards / 4), size, LEAF, 1.75); return m.build();
 }
 /** Slash pine of unit height: a long bare trunk with open tufts towards the top. */
 function pine(tufts: number, size: number, detail: boolean) {
@@ -134,7 +146,7 @@ function palm(fronds: number, crown: number, droop: number, thick: number, seg: 
 const HEIGHT: Record<number, [number, number]> = { 1: [6, 11], 2: [13, 21], 3: [11, 19], 4: [6.5, 10], 5: [13, 21], 8: [9, 20], 9: [4.5, 10], 11: [5, 11] };
 
 export function buildTrees(raw: Int16Array, hts: Heights) {
-  const map = atlas(), time = { value: 0 }, kinds: Spot[][] = Array.from({ length: 12 }, () => []);
+  const map = atlas(), time = { value: 0 }, kinds: Spot[][] = Array.from({ length: 14 }, () => []);
   for (let i = 0; i < raw.length; i += 4) {
     const x = raw[i] * hts.course.d.treeUnit, z = raw[i + 1] * hts.course.d.treeUnit, size = raw[i + 2] / 10, k = raw[i + 3], r = rng(i + 1), y = hts.at(x, z) - 0.05;
     const v = 0.78 + r() * 0.44, w = r(), color = new THREE.Color(v * (0.88 + w * 0.3), v, v * (0.82 + r() * 0.2)), H = HEIGHT[k];
@@ -166,6 +178,8 @@ export function buildTrees(raw: Int16Array, hts: Heights) {
     set(8, norfolk(15, 7), norfolk(9, 4), 80, 900, 80, 300),
     set(9, fanPalm(32, 0.24, 0.026, 7, 3), fanPalm(13, 0.25, 0.026, 4, 0), 80, 800, 260, 1500),
     set(10, palmetto(17), palmetto(7), 45, 260, 160, 400),
+    set(12, oak(110, 0.30, true, 46), oak(20, 0.56, false, 9), 95, 900, 420, 2600),
+    set(13, thicket(64, 0.36), thicket(12, 0.66), 50, 420, 320, 1500),
     set(11, snag(true), snag(false), 90, 700, 60, 120),
   ];
   sets.forEach((s) => s.addTo(g));

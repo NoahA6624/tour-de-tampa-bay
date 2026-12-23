@@ -119,10 +119,15 @@ export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun
     }` });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(24000, 24000).rotateX(-Math.PI / 2), mat), up = new THREE.Vector3(), look = new THREE.Vector3(), clear = new THREE.Color(); let odd = false;
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  // Where the water is, in squares of 100 m: far inland there is nothing to mirror, so that view is not drawn at all.
+  const wet = new Set<string>(); for (let j = 0; j < H; j += 2) for (let i = 0; i < W; i += 2) if (hts.cm[j * W + i] < 0) wet.add(`${Math.floor(((i / (W - 1) - 0.5) * sx) / 100)},${Math.floor(((j / (H - 1) - 0.5) * sz) / 100)}`);
+  let px = 1e9, pz = 1e9, near = true;
+  const byWater = (x: number, z: number) => { if (!wet.size) return false; if (Math.hypot(x - px, z - pz) < 50) return near; px = x; pz = z; near = false; const a = Math.floor(x / 100), b = Math.floor(z / 100); for (let i = a - 12; i <= a + 12 && !near; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(`${i},${j}`)) { near = true; break; } return near; };
   return {
     mesh, tick: (t: number) => { uniforms.t.value = t; },
     /** Draws the upside-down view on every second frame; ripples hide the difference. */
     reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, c: THREE.PerspectiveCamera) {
+      if (!byWater(c.position.x, c.position.z)) { uniforms.useMirror.value = 0; return; }
       odd = !odd; if (!odd && uniforms.useMirror.value) return; uniforms.useMirror.value = 1;
       cam.fov = c.fov; cam.aspect = c.aspect; cam.near = 1; cam.far = 3500; cam.updateProjectionMatrix(); c.getWorldDirection(look); cam.position.copy(c.position).setY(-c.position.y); up.set(0, 1, 0).applyQuaternion(c.quaternion); cam.up.set(up.x, -up.y, up.z); look.y *= -1; cam.lookAt(look.add(cam.position)); cam.updateMatrixWorld();
       vp.multiplyMatrices(bias, cam.projectionMatrix).multiply(cam.matrixWorldInverse);

@@ -17,7 +17,7 @@ import { loadSettings, type Settings } from "./ui/settings";
 import { showSetup } from "./ui/setup";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
-const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.2 mi)" }, { id: "tampa-crit", name: "Stage 2: Downtown Tampa Crit (0.9 mi laps)", crit: true }];
+const COURSES = [{ id: "prologue", name: "Prologue: St. Pete Waterfront (4.2 mi)" }, { id: "north-loop", name: "Stage 1: North Loop Circuit (25.2 mi)" }, { id: "tampa-crit", name: "Stage 2: Downtown Tampa Crit (0.9 mi laps)", crit: true }, { id: "pinellas-park", name: "Stage 3: Pinellas Park Crit (2.1 mi laps)", crit: true }, { id: "brooksville", name: "Stage 4: Brooksville Road Race (16.6 mi laps)" }];
 const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], GROUP_KITS = ["gibbs", "lakewood", "bocaciega", "northeast", "blake"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
 const ui = document.getElementById("ui")!, canvas = document.getElementById("view") as HTMLCanvasElement, hub = new DeviceHub();
 

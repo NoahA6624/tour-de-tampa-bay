@@ -38,13 +38,18 @@ def naip(b, w, h, depth=0):
     q = urllib.parse.urlencode(dict(bbox=",".join(f"{v:.7f}" for v in b), bboxSR=4326, imageSR=4326,
                                     size=f"{w},{h}", format="tiff", bandIds="0,1,2,3", f="image"))
     try:
-        d = get(f"{NAIP}?{q}", timeout=75)  # about 20 s each, whatever the size
+        d = get(f"{NAIP}?{q}", timeout=75 if depth == 0 else 45)  # about 20 s each, whatever the size
         if d[:2] == b"II":
             return np.array(Image.open(io.BytesIO(d)))
     except Exception:
         pass
     if depth == 2:
-        raise RuntimeError(f"aerial tile {b} is unavailable, try again later")
+        # This patch keeps timing out: take its color from the pre-rendered tiles and estimate the near-infrared band.
+        rgb = np.array(Image.open(io.BytesIO(cached_aerial(b, w)))).astype(np.float32)
+        rgb = np.vstack([rgb, rgb[-1:].repeat(max(0, h - len(rgb)), 0)])[:h]
+        r, g, bl = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+        ndvi = np.clip(.12 + ((2 * g - r - bl) / (r + g + bl + 3) - .045) * 3, -.5, .6)
+        return np.dstack([rgb, np.clip(r * (1 + ndvi) / (1 - ndvi), 0, 255)]).astype(np.uint8)
     x0, y0, x1, y1 = b
     xm, ym, hw, hh = (x0 + x1) / 2, (y0 + y1) / 2, w // 2, h // 2
     parts = [(x0, ym, xm, y1), (xm, ym, x1, y1), (x0, y0, xm, ym), (xm, y0, x1, ym)]
@@ -101,8 +106,9 @@ def main():
             jobs.append((name, fn))
 
     code = setting("RWGPS_PRIVACY_CODE")
-    job("route.json", lambda: get(f"https://ridewithgps.com/routes/{cfg['rwgpsId']}.json"
-                                  + (f"?privacy_code={code}" if code else "")))
+    if "fromRide" not in cfg:                              # those come from a recorded ride: see route_from_ride.py
+        job("route.json", lambda: get(f"https://ridewithgps.com/routes/{cfg['rwgpsId']}.json"
+                                      + (f"?privacy_code={code}" if code else "")))
     query = (f"[out:json][timeout:120][bbox:{y0},{x0},{y1},{x1}];(way[building];relation[building];way[highway];"
              "way[natural];relation[natural];way[leisure];relation[leisure];way[landuse];way[man_made];"
              "way[amenity=parking];node[natural=tree];);out body geom;")

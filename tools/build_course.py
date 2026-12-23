@@ -52,7 +52,7 @@ else:
     th_ = min(t_.shape[0] for t_ in tiles.values())        # the service can round a tile one row taller
     aerial = np.vstack([np.hstack([tiles[i, j][:th_] for i in range(nx)]) for j in reversed(range(ny))])
 dem = np.array(Image.open(RAW / "dem.tif")).astype(np.float32)
-_bad = ~(np.abs(dem) < 60)                                # NaN, infinite or absurd: nothing here is above 60 m
+_bad = ~(np.abs(dem) < 110)                               # NaN, infinite or absurd: no ground in Florida is above 106 m
 if _bad.any():
     dem = dem[tuple(ndimage.distance_transform_edt(_bad, return_distances=False, return_indices=True))]
 elements = json.loads((RAW / "osm.json").read_text(encoding="utf8"))["elements"]
@@ -197,7 +197,7 @@ off, curv = racing_line(C[:, 0], C[:, 1], cfg["roadHalfWidth"])
 
 course = dict(id=cfg["id"], name=cfg["name"], stage=cfg["stage"], closedLoop=cfg["closedLoop"], step=step, length=step * N,
               roadHalfWidth=cfg["roadHalfWidth"], origin=dict(lon=CLON, lat=CLAT, mx=MX, my=MY), size=[SIZE_X, SIZE_Z],
-              criterium=cfg.get("criterium", False), city=cfg.get("city", "St. Petersburg"), segments=cfg["segments"], timeChecks=cfg.get("timeChecks", []), bridges=decks,
+              criterium=cfg.get("criterium", False), rural=cfg.get("rural", False), city=cfg.get("city", "St. Petersburg"), segments=cfg["segments"], timeChecks=cfg.get("timeChecks", []), bridges=decks,
               x=np.round(C[:, 0], 2).tolist(), z=np.round(C[:, 1], 2).tolist(), y=np.round(elev, 3).tolist(),
               line=np.round(off, 2).tolist(), curv=np.round(curv, 5).tolist())
 tree_c = cKDTree(C)

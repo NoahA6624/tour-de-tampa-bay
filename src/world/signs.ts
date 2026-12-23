@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Course } from "../sim/course";
 import type { Heights } from "./ground";
 import { at, Shape } from "./instances";
+import type { Farm } from "./farm";
 import { fitLogo, logo } from "./logos";
 import { sponsorsFor } from "./sponsors";
 import type { Piece } from "./stream";
@@ -9,7 +10,7 @@ import type { Piece } from "./stream";
 export interface Sign { /** Name, board color and lettering color. */ t: string; b: string; f: string; /** 0 on a wall, 1 on a tall pole, 2 low by the ground. */ k: 0 | 1 | 2; x: number; y: number; z: number; /** Which way it faces. */ a: number; w: number; h: number }
 export interface Canopy { p: number[]; y: number; h: number; c: string; n: string }
 export interface Ground { t: string; p: number[]; y: number }
-export interface Scenery {
+export interface Scenery extends Farm {
   signs: Sign[]; canopies: Canopy[]; grounds: Ground[]; towers: [number, number, number, string][];
   surfaces: [number, number, "brick" | "trail"][]; lights: [number, number, Light][]; billboards: [number, number][]; landmarks: string[];
 }

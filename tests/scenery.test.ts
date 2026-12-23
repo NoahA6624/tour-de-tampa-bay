@@ -16,6 +16,11 @@ describe.each(ids)("scenery of %s", (id) => {
     for (const c of sc.canopies) for (let i = 0; i < c.p.length; i += 2) expect(gap(c.p[i], c.p[i + 1])).toBeGreaterThan(d.roadHalfWidth + 2);
     for (const [km] of sc.billboards) expect(km * 1000).toBeLessThan(course.d.length);
   });
+  it("keeps fences, cattle and hay off the road", () => {
+    for (const f of sc.fences ?? []) for (let i = 0; i < f.p.length; i += 3) expect(gap(f.p[i], f.p[i + 1]), f.k).toBeGreaterThan(d.roadHalfWidth + 3.3);
+    for (const [x, z] of [...(sc.cattle ?? []), ...(sc.bales ?? [])]) expect(gap(x, z)).toBeGreaterThan(d.roadHalfWidth + 8);
+  });
+  it("puts every mountain prize at the top of a climb", () => { for (const s of d.segments.filter((q) => q.type === "kom")) { const y = (m: number) => course.pose(m).y; expect(y(s.atKm * 1000) - y(s.atKm * 1000 - s.lengthM), s.name).toBeGreaterThan(d.rural ? 20 : 1); } });
   it("names and colors every sign", () => { for (const s of sc.signs) { expect(s.t.length).toBeGreaterThan(1); expect(s.b).toMatch(/^#[0-9a-f]{6}$/i); expect(s.f).toMatch(/^#[0-9a-f]{6}$/i); expect(s.b.toLowerCase()).not.toBe(s.f.toLowerCase()); } });
   it("covers each pitched house with its roof", () => {
     for (const b of list.filter((q) => q.r === "g" || q.r === "h").slice(0, 1500)) {
@@ -24,5 +29,5 @@ describe.each(ids)("scenery of %s", (id) => {
       const c = v.reduce((a, p) => a.add(p), new THREE.Vector2()).divideScalar(v.length); for (const q of parts) expect(Math.hypot(q.x - c.x, q.z - c.y)).toBeLessThan(140);
     }
   });
-  it("plants only kinds that exist", () => { const f = readFileSync(`public/courses/${id}/trees.bin`), t = new Int16Array(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); for (let i = 3; i < t.length; i += 4) expect(t[i] >= 0 && t[i] < 12).toBe(true); });
+  it("plants only kinds that exist", () => { const f = readFileSync(`public/courses/${id}/trees.bin`), t = new Int16Array(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)); for (let i = 3; i < t.length; i += 4) expect(t[i] >= 0 && t[i] < 14).toBe(true); });
 });

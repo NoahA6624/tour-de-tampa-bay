@@ -1,6 +1,6 @@
 # Tour of Tampa Bay
 
-An indoor cycling race game on the real streets of St. Petersburg, Florida. It runs in the browser on your own computer, reads your trainer and sensors over Bluetooth, and makes a KICKR follow the road.
+An indoor cycling race game on the real roads of the Tampa Bay area: St. Petersburg, downtown Tampa, Pinellas Park and the hills of Brooksville. It runs in the browser on your own computer, reads your trainer and sensors over Bluetooth, and makes a KICKR follow the road.
 
 ## Ride
 
@@ -38,7 +38,7 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 ## Adding a course
 
 1. Describe it in `tools/courses/<id>.json`.
-2. `python tools/fetch_data.py <id>` downloads the route, map, aerial photos and elevation. For a private Ride with GPS route, copy `.env.example` to `.env` and add its privacy code.
+2. `python tools/fetch_data.py <id>` downloads the route, map, aerial photos and elevation. To follow a recorded ride instead of a planned route, save its track as `data/raw/<id>/ride.json` and run `python tools/route_from_ride.py <id>`. For a private Ride with GPS route, copy `.env.example` to `.env` and add its privacy code.
 3. `python tools/build_course.py <id>` turns them into the files in `public/courses/<id>/`, plus a `preview.png` to check by eye.
 
 Set `"aerialSource": "cache"` for a big course: the photos are coarser but download in seconds. Every course in `public/courses` is checked by `npm test` for objects in the road, sane heights and a full rideable lap.

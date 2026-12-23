@@ -31,7 +31,7 @@ export class Grass {
   private fill(cell: number, slot: number) {
     const { course: c, hts } = this, P = this.pos.array as Float32Array, I = this.info.array as Float32Array, hw = c.d.roadHalfWidth, r = rng(cell * 131 + 7), st = c.n;
     for (let i = 0; i < PER; i++) {
-      const o = (slot * PER + i), side = i % 2 ? 1 : -1, s = (cell + r()) * CELL, verge = i < PER * 0.62, u = side * (hw + (verge ? 0.36 + r() * 1.8 : 4.1 + r() * r() * 9)), k = Math.floor(c.wrap(s) / c.d.step) % st, p = c.pose(s), x = p.x - p.tz * u, z = p.z + p.tx * u;
+      const o = (slot * PER + i), side = i % 2 ? 1 : -1, s = (cell + r()) * CELL, verge = i < PER * 0.62, u = side * (hw + (verge ? 0.36 + r() * (c.d.rural ? 3.6 : 1.8) : 4.1 + r() * r() * 9)), k = Math.floor(c.wrap(s) / c.d.step) % st, p = c.pose(s), x = p.x - p.tz * u, z = p.z + p.tx * u;
       let size = 0.075 + r() * 0.055, y = p.y + 0.075;
       if (verge) { if (this.onBridge(k) || this.gaps[side > 0 ? 1 : 0][k] || this.gaps[side > 0 ? 1 : 0][(k + 1) % st]) size = 0; }
       else { y = hts.at(x, z) - 0.01; const a = Math.floor((x / c.d.size[0] + 0.5) * this.vw), b = Math.floor((z / c.d.size[1] + 0.5) * this.vh); if (y < 0.3 || (this.veg[(b * this.vw + a) * 4] ?? 0) < 140) size = 0; else size *= 1.15; }

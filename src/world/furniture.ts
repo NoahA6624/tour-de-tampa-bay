@@ -12,7 +12,7 @@ import { sponsorsFor } from "./sponsors";
 import { buildViaducts, type Viaduct } from "./viaduct";
 import type { Piece } from "./stream";
 
-const ROWS = sponsorsFor().length, INK = "#062b33";
+const INK = "#062b33";
 export const HEAD = "italic 900 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
 
 function fit(g: CanvasRenderingContext2D, text: string, font: string, max: number, px: number) {
@@ -20,7 +20,7 @@ function fit(g: CanvasRenderingContext2D, text: string, font: string, max: numbe
   do { g.font = f(px); px -= 2; } while (g.measureText(text).width > max && px > 10);
 }
 function boards(where?: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas"), W = 1024, H = 352; c.width = W; c.height = H * ROWS;
+  const c = document.createElement("canvas"), W = 1024, H = 352; c.width = W; c.height = H * sponsorsFor(where).length;
   const g = c.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle";
   sponsorsFor(where).forEach((s, i) => { g.fillStyle = s.bg; g.fillRect(0, i * H, W, H); g.fillStyle = s.fg; fit(g, s.name, s.font ?? "900 Arial, sans-serif", W * 0.88, 170); g.fillText(s.name, W / 2, (i + 0.5) * H); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -41,7 +41,7 @@ function wave(g: CanvasRenderingContext2D, w: number, h: number, y: number, col:
  * two directions share a single row, marked `shared` so it can carry boards on both faces.
  */
 export function barrierSpots(course: Course, zones: Zones): (Spot & { shared?: boolean })[] {
-  const { d, n } = course, LEN = 2.5, spots: (Spot & { shared?: boolean })[] = [], placed = new Map<string, { q: number; spot: Spot & { shared?: boolean } }[]>(), CELL = 5;
+  const { d, n } = course, LEN = 2.5, ROWS = sponsorsFor(d.city).length, spots: (Spot & { shared?: boolean })[] = [], placed = new Map<string, { q: number; spot: Spot & { shared?: boolean } }[]>(), CELL = 5;
   for (const k of [0, 1] as const) {
     const side = k ? 1 : -1; let run = 0;
     // Walk along the edge itself, so each barrier starts exactly where the last one ended, in corners too.
@@ -72,8 +72,10 @@ export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: 
   if (d.criterium) add(0, d.length, true, 0.45);
   add(-420, 160, true, 1.1); add(-120, 40, true, 2);
   for (const km of race ? d.timeChecks : d.segments.map((s) => s.atKm)) add(km * 1000 - 170, km * 1000 + 40, true, 0.8);
+  // People line the whole of a climb, thickest near the top.
+  if (!race) for (const s of d.segments) if (s.type === "kom") { add(s.atKm * 1000 - s.lengthM, s.atKm * 1000, false, d.rural ? 0.16 : 0.035); add(s.atKm * 1000 - 330, s.atKm * 1000 + 40, false, 0.9); }
   for (let i = 0; i < n; i++) if (Math.abs(d.curv[i]) > 0.025) add(i * st - 45, i * st + 40, true, 0.55);
-  for (const k of [0, 1] as const) for (let i = 0; i < n; i++) { const g = gaps[k][i]; if (g === MOUTH) { barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], 0.3); } else if (g) { barrier[k][i] = g === MEDIAN && k === 0 ? 1 : 0; crowd[k][i] = 0; } }
+  for (const k of [0, 1] as const) for (let i = 0; i < n; i++) { const g = gaps[k][i]; if (g === MOUTH && d.rural) continue; if (g === MOUTH) { barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], 0.3); } else if (g) { barrier[k][i] = g === MEDIAN && k === 0 ? 1 : 0; crowd[k][i] = 0; } }
   // Nobody stands on the water beside a bridge; the railing does the fencing there.
   for (const [a, b] of d.bridges ?? []) for (let i = a; i <= b; i++) for (const k of [0, 1] as const) { crowd[k][i] = 0; barrier[k][i] = 0; }
   return { barrier, crowd };
@@ -100,7 +102,7 @@ function person(detail: boolean): THREE.BufferGeometry {
 }
 
 export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }, lights: [number, number, Light][] = []) {
-  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, city = (d.city ?? "St. Petersburg").toUpperCase(), zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77);
+  const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, city = (d.city ?? "St. Petersburg").toUpperCase(), zones = planZones(course, gaps, race), time = { value: 0 }, r = rng(77), ROWS = sponsorsFor(d.city).length;
   const STEEL = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), steel = STEEL, DARK = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
 
   // ---- barriers with sponsor boards
@@ -161,7 +163,7 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
     if (!dots) wave(c, w, h, h * 0.86, acc); c.fillStyle = fg; fit(c, text, HEAD, w * 0.66, 178); c.fillText(text, w / 2, h * 0.43); c.font = "700 42px Arial"; c.fillText(sub, w / 2, h * 0.8 - (dots ? 4 : 10));
   });
   const post = (bg: string, fg: string, t: string) => sign(128, 784, (c, w, h) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.translate(w / 2, h / 2); c.rotate(-Math.PI / 2); c.fillStyle = fg; fit(c, t, HEAD, h * 0.86, 92); c.fillText(t, 0, 0); });
-  gantry(0.3, () => [head("FINISH", `TOUR OF TAMPA BAY  ·  ${city}`, "#f4c430", INK, "#0a7f8c"), head("TOUR OF TAMPA BAY", `THANK YOU, ${city === "TAMPA" ? city : "ST. PETE"}`, "#0a7f8c", "#ffffff", "#f4c430"), post("#0a7f8c", "#ffffff", "TOUR OF TAMPA BAY")], 2);
+  gantry(0.3, () => [head("FINISH", `TOUR OF TAMPA BAY  ·  ${city}`, "#f4c430", INK, "#0a7f8c"), head("TOUR OF TAMPA BAY", `THANK YOU, ${city === "ST. PETERSBURG" ? "ST. PETE" : city}`, "#0a7f8c", "#ffffff", "#f4c430"), post("#0a7f8c", "#ffffff", "TOUR OF TAMPA BAY")], 2);
   if (!race) for (const s of onRoad) {
     const green = s.type === "sprint";
     gantry(s.atKm * 1000, () => [green ? head("SPRINT", s.name.toUpperCase(), "#1f9d55", "#ffffff", "#ffffff") : head("KOM", s.name.toUpperCase(), "#ffffff", "#c81d25", "#c81d25", "#c81d25"), head("TOUR OF TAMPA BAY", s.name.toUpperCase(), "#0a7f8c", "#ffffff", "#f4c430"), post(green ? "#1f9d55" : "#ffffff", green ? "#ffffff" : "#c81d25", green ? "SPRINT" : "MOUNTAIN")]);

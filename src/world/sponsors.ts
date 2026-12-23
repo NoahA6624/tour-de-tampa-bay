@@ -15,6 +15,11 @@ const ALL: Sponsor[] = [
   { name: "TOUR OF TAMPA BAY", bg: "#0a7f8c", fg: "#ffffff" },
   { name: "St. Pete Bicycle & Fitness", bg: "#16324f", fg: "#ffd23f", city: "St. Petersburg" },
   { name: "The Bikery", bg: "#1a1a1a", fg: "#ffffff" },
+  { name: "Boyette Citrus", bg: "#f28c1b", fg: "#ffffff", font: "800 Georgia", city: "Brooksville" },
+  { name: "Remington Outpost", bg: "#4a2f1d", fg: "#f3dfb4", font: "800 Georgia", city: "Brooksville" },
+  { name: "Tampa Bay Automobile Museum", bg: "#8a1420", fg: "#ffffff", city: "Pinellas Park" },
+  { name: "Valpak", bg: "#1f5fae", fg: "#ffffff", city: "Pinellas Park" },
+  { name: "Mainlands Golf Course", bg: "#1f6b3a", fg: "#ffffff", font: "700 Georgia", city: "Pinellas Park" },
   { name: "Flying Fish Bikes", bg: "#f2b705", fg: "#12253a", city: "Tampa" },
 ];
 /** The boards for the city a course is in. */

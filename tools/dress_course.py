@@ -37,7 +37,7 @@ for x0, z0, x1, z1 in look.get("sink", []):                # the elevation surve
     np.round(ground * 100).astype("<i2").tofile(OUT / "terrain.bin")
 side = cKDTree(np.vstack([np.array(r["p"]).reshape(-1, 3)[:, :2] for r in roads]))
 side_w = np.concatenate([np.full(len(r["p"]) // 3, r["w"] / 2) for r in roads])
-polys = [np.array(b["p"]).reshape(-1, 2) for b in buildings]
+polys = []
 
 
 def height(x, z):
@@ -50,6 +50,34 @@ def on_street(p, room):
     d, i = side.query(p)
     return d < side_w[i] + room
 
+
+if look.get("farmhouses"):                                 # few country houses are mapped, but their driveways are
+    o, taken = course["origin"], [np.array(b["p"]).reshape(-1, 2).mean(0) for b in buildings]
+    for e in load(RAW / "osm.json")["elements"]:
+        g = e.get("geometry")
+        if e.get("tags", {}).get("highway") != "service" or not g or len(g) < 2:
+            continue
+        q = np.array([((v["lon"] - o["lon"]) * o["mx"], -(v["lat"] - o["lat"]) * o["my"]) for v in g])
+        if tree_c.query(q[0])[0] > tree_c.query(q[-1])[0]:
+            q = q[::-1]
+        u = q[-1] - q[-2]
+        u /= max(np.hypot(*u), .01)
+        w = np.array([-u[1], u[0]])
+        h = np.random.default_rng(int(abs(q[-1][0]) * 7 + abs(q[-1][1]) * 13))
+        todo = [(q[-1] + u * 12, h.uniform(15, 22), h.uniform(9, 12), "house")]
+        if h.random() < .45:                               # a barn or an equipment shed beside it
+            todo.append((q[-1] + u * 16 + w * h.choice([-1, 1]) * 30, h.uniform(16, 26), h.uniform(10, 14), "barn"))
+        for c, lx, lz, what in todo:
+            away = tree_c.query(c)[0]
+            if not hw + 24 < away < 420 or abs(c[0]) > SX / 2 - 40 or abs(c[1]) > SZ / 2 - 40 or height(*c) < .5 or on_street(c, 9) or any(np.hypot(*(c - z)) < 26 for z in taken):
+                continue
+            taken.append(c)
+            p = np.array([c + w * a * lx / 2 + u * b * lz / 2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            if np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]) < 0:
+                p = p[::-1]
+            wall = h.choice(["f1ece0", "e8dfcb", "d8d4ca", "c7b299", "b9c4c6", "a9b8a4"]) if what == "house" else h.choice(["8a2e22", "b8bcbb", "7d3428", "c9c6bb", "5c6b62"])
+            buildings.append(dict(h=3.4 if what == "house" else 4.6, y=round(float(min(height(*v) for v in p)), 2), s="house", p=np.round(p, 1).ravel().tolist(), t=what, lv=1.0, rs="gabled" if what == "barn" else None, c=wall))
+polys = [np.array(b["p"]).reshape(-1, 2) for b in buildings]
 
 # Footprints at one pixel per metre: 0 = free, k + 1 = building k.
 foot = Image.new("I", (int(SX) + 1, int(SZ) + 1))
@@ -266,7 +294,7 @@ for c in built["canopies"]:
     canopies.append(dict(p=c["p"], y=round(float(height(*m)), 2), h=5.4 if near[0] < 60 else 4, c=accent.lstrip("#"), n=near[1] if near[0] < 60 else ""))
 
 # ---------------------------------------------------------------- planting
-OAK, COCO, FAN, ROYAL, DATE, PINE, MANGROVE, LEAFY, NORFOLK, SABAL, PALMETTO, DEAD = range(12)
+OAK, COCO, FAN, ROYAL, DATE, PINE, MANGROVE, LEAFY, NORFOLK, SABAL, PALMETTO, DEAD, MOSSY, THICKET = range(14)
 raw = np.fromfile(RAW / "trees.bin", "<i2").reshape(-1, 4).astype(float) * [course["treeUnit"], course["treeUnit"], .1, 1]
 d, i = tree_c.query(raw[:, :2])
 km = i * step / 1000
@@ -306,12 +334,62 @@ for a, b, sides, weights, o0, o1, gap in look.get("hedges", []):   # planting to
             if tree_c.query([x, z])[0] < hw + min(o0, 4.2) - .3 or on_street([x, z], 1.2) or at(x, z) or height(x, z) < .3:
                 continue
             k = int(pick(weights, 1)[0])
-            extra.append((x, z, rng.uniform(2.3, 3.9) if k in (MANGROVE, PALMETTO) else rng.uniform(2.6, 5), k))
+            extra.append((x, z, rng.uniform(1.5, 2.8) if k == THICKET else rng.uniform(2.3, 3.9) if k in (MANGROVE, PALMETTO) else rng.uniform(2.6, 5), k))
+if look.get("woods"):                                      # forest reads as one dark mass from above, so fill it in: trunks and undergrowth
+    known, dark = cKDTree(raw[:, :2]), ndimage.uniform_filter(photo.mean(2), 5)
+    for a, b, reach in look["woods"]:
+        n = int((b - a) * 1000 * reach * 2 / 16)
+        j = (rng.uniform(a * 1000, b * 1000, n) / step).astype(int) % N
+        q = C[j] + R[j] * (rng.choice([-1, 1], n) * (hw + 6.5 + rng.random(n) ** 1.5 * reach))[:, None]
+        green = dark[np.clip((q[:, 1] + SZ / 2).astype(int), 0, photo.shape[0] - 1), np.clip((q[:, 0] + SX / 2).astype(int), 0, photo.shape[1] - 1)]
+        for (x, z), g in zip(q, green):
+            if not 38 < g < 84 or tree_c.query([x, z])[0] < hw + 6 or on_street([x, z], 2.5) or at(x, z):
+                continue
+            if rng.random() < .3 and known.query([x, z])[0] > 3.2:
+                extra.append((x, z, rng.uniform(3.2, 5.6), int(pick(look["woodKinds"], 1)[0])))
+            else:
+                extra.append((x, z, rng.uniform(1.3, 2.7), THICKET))
 trees = np.vstack([raw, np.array(extra).reshape(-1, 4)])
 if stands:                                                # keep signs readable
     trees = trees[cKDTree(np.array(stands)).query(trees[:, :2])[0] > 3.5]
 for x, z, r_ in look.get("clear", []):                     # room for the landmarks
     trees = trees[np.hypot(trees[:, 0] - x, trees[:, 1] - z) > r_]
+if look.get("farmhouses"):                                 # a clearing round every house
+    trees = trees[cKDTree(np.array([p.mean(0) for p in polys])).query(trees[:, :2])[0] > 15]
+
+# ---------------------------------------------------------------- fences, cattle and hay
+fences, cattle, bales = [], [], []
+for a, b, sides, what in look.get("fences", []):
+    for sd in ((-1, 1) if sides == 0 else (sides,)):
+        run, gap = [], 5.0 if what == "wall" else 2.6
+        for s in np.append(np.arange(a * 1000, b * 1000, gap), -1):
+            j = int(s / step) % N
+            c = C[j] + R[j] * sd * (hw + (4.0 if what == "wall" else 5.4))
+            ok = s >= 0 and tree_c.query(c)[0] > hw + 3.4 and not on_street(c, 1.4) and not at(*c) and height(*c) > .3
+            if ok:
+                run += [round(c[0], 2), round(c[1], 2), round(float(height(*c)), 2)]
+            if (not ok or len(run) >= 3 * 32) and run:
+                if len(run) >= 9:
+                    fences.append(dict(k=what, p=run))
+                run = run[-3:] if ok else []
+if fences:
+    trees = trees[cKDTree(np.vstack([np.array(f["p"]).reshape(-1, 3)[:, :2] for f in fences])).query(trees[:, :2])[0] > 1.7]
+near = cKDTree(trees[:, :2])
+
+
+def pasture(x, z, room):
+    v = photo[int(np.clip(z + SZ / 2, 0, SZ - 1)), int(np.clip(x + SX / 2, 0, SX - 1))].mean()
+    return near.query([x, z])[0] > room and tree_c.query([x, z])[0] > hw + 9 and not on_street([x, z], 3) and not at(x, z) and v > 82   # ponds and woods are dark
+
+
+for out, name, room, apart in ((cattle, "cattle", 4, 2.6), (bales, "bales", 5, 9)):
+    for km_, sd, count, o0, o1 in look.get(name, []):
+        n0 = len(out)
+        for _ in range(count * 25):
+            j = int((km_ * 1000 + rng.normal(0, 38)) / step) % N
+            x, z = C[j] + R[j] * sd * rng.uniform(hw + o0, hw + o1)
+            if len(out) - n0 < count and pasture(x, z, room) and all(math.hypot(x - q[0], z - q[1]) > apart for q in out[n0:]):
+                out.append([round(float(x), 1), round(float(z), 1), round(float(rng.uniform(0, 6.28)), 2)])
 trees = trees[tree_c.query(trees[:, :2])[0] > hw + 2.2]
 np.round(trees * [1 / course["treeUnit"], 1 / course["treeUnit"], 10, 1]).astype("<i2").tofile(OUT / "trees.bin")
 
@@ -349,7 +427,7 @@ if grounds:                                               # nothing grows on a c
 buildings = [b for b in buildings if b["s"] != "drop"]
 compact = dict(separators=(",", ":"), ensure_ascii=False)
 (OUT / "buildings.json").write_text(json.dumps(buildings, **compact), encoding="utf8")
-scenery = dict(grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []))
+scenery = dict(grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []), fences=fences, cattle=cattle, bales=bales)
 (OUT / "scenery.json").write_text(json.dumps(scenery, **compact), encoding="utf8")
 print(f"{CID}: {len(grounds)} courts, pools and greens, {len(towers)} towers, {len(signs)} signs ({sum(s['k'] == 1 for s in signs)} on poles, {sum(s['k'] == 2 for s in signs)} at parks), {len(canopies)} canopies, "
-      f"{sum(b['s'] == 'shop' for b in buildings)} shops, roofs {({k: sum(b.get('r') == k for b in buildings) for k in 'ghcf'})}, trees by kind {np.bincount(trees[:, 3].astype(int), minlength=12).tolist()}")
+      f"{sum(b['s'] == 'shop' for b in buildings)} shops, roofs {({k: sum(b.get('r') == k for b in buildings) for k in 'ghcf'})}, trees by kind {np.bincount(trees[:, 3].astype(int), minlength=14).tolist()}, {len(fences)} fence runs, {len(cattle)} cattle, {len(bales)} bales")
