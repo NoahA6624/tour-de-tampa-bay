@@ -227,7 +227,7 @@ export class Race {
     const at = this.overall ? this.groups.find((q) => q.units.some((u) => u.r.id === this.overall!.leader)) : g, lost = !at || Math.abs(at.behind - g.behind) > 8;
     const upRoad = this.groups.slice(0, i);
     /** Yellow is riding away from this team. Everybody works then, near the end even the leader. */
-    const slipping = (k: number) => !!away && this.holds(this.teams[k]) && !lost && gap > this.room(k, upRoad, allowed);
+    const slipping = (k: number) => !!away && this.holds(this.teams[k]) && !lost && gap > this.room(k, upRoad.filter((q) => q !== at), allowed);
     const pickers = (team: number, n: number, keep = away ? 0.18 : 0.35) => us.filter((u) => u.team === team && ((!this.saved(u) && this.team(u).leader.r !== u.r) || (this.saved(u) && slipping(team) && rest < 12000)) && u.energy.left > keep && !u.cracked).sort((a, b) => b.energy.cp - a.energy.cp).slice(0, n);
     let chasing = 0; const blockers = new Set<number>();
     // Never chase a teammate, unless a big group has gone with only one of ours in it and not the one we ride for.
