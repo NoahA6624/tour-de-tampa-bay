@@ -6,7 +6,7 @@ import { HILLY, projection, type Day, type Goal, values, type Value } from "./go
 import { TEAM_KITS } from "../world/kits";
 import { look, scoutFor, type Scout, type Seen } from "./scouting";
 import { planHunts, type Hunt } from "./prizes";
-import { aeroMultiplier, normal, rng, type Specialty } from "./profiles";
+import { aeroMultiplier, gamma, lognormal, normal, rng, type Specialty } from "./profiles";
 
 export type Plan = "sprint" | "break" | "late" | "climb" | "save";
 export const PLAN_NAME: Record<Plan, string> = { sprint: "Keep it together for a sprint", break: "Get someone in the break", late: "Attack in turns, then send one late", climb: "Pace the climbs hard", save: "Stay safe and save legs" };
@@ -67,12 +67,16 @@ export function buildField(player: RiderState, playerRole: Role, level: Level, c
   planAll(teams, course, playerRole);
   return teams;
 }
+/** Body weight in men is lognormal. The spread is that of 76 WorldTour riders: narrower for climbers. */
+const WEIGHT_SPREAD = (s: Specialty) => (s === "climber" ? 0.056 : 0.075);
+/** How much the reserve above threshold differs between riders with the same threshold and sprint. Tests of trained cyclists give about 25% for everything together, part of it measurement error. */
+const RESERVE_SPREAD = 0.16;
 /** One rider of this type, drawn from the level's spread. */
 export function createRacer(R: () => number, level: Level, specialty: Specialty, strength: number, id: number, name: string, team: number): Racer {
-      const A = ABILITY[level], S = SHAPE[specialty], form = normal(R) * 0.55 + strength, mass = Math.max(54, 73 + S[3] + normal(R) * 4.5), cpZ = S[2] + form + normal(R) * 0.6;
+      const A = ABILITY[level], S = SHAPE[specialty], form = normal(R) * 0.55 + strength, mass = Math.max(52, (73 + S[3]) * lognormal(R, WEIGHT_SPREAD(specialty))), cpZ = S[2] + form + normal(R) * 0.6;
       const cp = A.cp * (1 + 0.052 * cpZ) * mass, p1m = A.p1m * (1 + 0.05 * (S[1] + form + normal(R) * 0.6)) * mass, p5s = A.p5s * (1 + 0.055 * (S[0] + form * 0.7 + normal(R) * 0.6)) * mass, bikes = BIKES[specialty];
       const r = makeRider(id, name, { massKg: mass, heightM: 1.79 + (mass - 73) * 0.006 + normal(R) * 0.035, aero: aeroMultiplier(specialty, cpZ, R) }, bikes[Math.floor(R() * bikes.length)], level === "pro" || level === "cat1" ? "pro" : "amateur", cp);
-      return racerFrom(r, team, specialty, level, p5s, Math.max(p1m, cp * 1.35), cp);
+      return racerFrom(r, team, specialty, level, p5s, cp + Math.max((p1m - cp) * gamma(R, RESERVE_SPREAD), cp * 0.3), cp);
 }
 
 export const sprintScore = (q: Racer) => q.seen?.sprint ?? q.energy.peak / Math.sqrt(q.r.baseCda * 1000);
