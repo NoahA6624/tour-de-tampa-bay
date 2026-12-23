@@ -13,6 +13,8 @@ export interface RiderState extends RiderSpec {
   tuck: number;
   /** Speed this rider will not exceed right now, to keep off the wheel ahead. */
   cap?: number;
+  /** 0 at the front of a bunch, 1 deep inside it. Riders further back get squeezed in corners. */
+  depth?: number;
   /** 0 = fresh, 1 = finished. Only affects how the rider looks. */
   fatigue?: number;
   /** Off the course and out of sight. */
@@ -42,6 +44,8 @@ export function makeRider(id: number, name: string, spec: RiderSpec, bikeId: str
   };
 }
 
+/** Speed lost to the traffic in a tight corner at the back of a bunch. Bends taken at 45 km/h or more cost nothing. Estimate, set so that the back of a criterium is hard work. */
+const SQUEEZE = 0.19, TIGHT = 25 / 3.6, WIDE = 45 / 3.6;
 const COMFORT_GAP = 2.3;      // centre to centre: about 60 cm between wheels
 
 /** Pace partners take turns on the front at a target power and otherwise hold the wheel ahead. */
@@ -126,7 +130,8 @@ export class Ride {
     }
     // Away from the racing line the available radius is tighter, so the corner has to be taken slower.
     const offLine = 1 - Math.min(0.15, 0.03 * Math.max(0, Math.abs(r.lateral - p.line) - 0.8));
-    const corner = this.opt.cornerBraking ? this.course.limit(r.s, r.grip * (this.env.grip ?? 1)) * offLine : Infinity, limit = Math.min(corner, r.cap ?? Infinity);
+    const free = this.opt.cornerBraking ? this.course.limit(r.s, r.grip * (this.env.grip ?? 1)) * offLine : Infinity;
+    const corner = r.depth && free < WIDE ? free * (1 - SQUEEZE * r.depth * Math.min(1, (WIDE - free) / (WIDE - TIGHT))) : free, limit = Math.min(corner, r.cap ?? Infinity);
     r.braking = r.v > corner - 0.1;
     r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit, curv: p.curv }, dt);
     r.s += r.v * dt * this.course.gain(r.s, r.lateral);

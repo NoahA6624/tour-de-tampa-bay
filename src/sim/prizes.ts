@@ -1,4 +1,5 @@
 import { climbing, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
+import { rng } from "./profiles";
 import { projection, type Aim, type Day } from "./goals";
 
 /** The jerseys a team can race for besides yellow. */
@@ -66,7 +67,7 @@ export function choosePrizes(teams: Team[], /** The field as each director sees 
 
 /** Whether the break is the better place to win points today, for a rider with this chance in a sprint against everyone. */
 export function breakPays(d: Day, p: Prize, odds: number) {
-  // In simulated races a day in front paid on Brooksville's climbs, and not for the bridge on the North Loop.
+  // A hilly day has points spread along the road, a flat one keeps most of them for the finish. This is a leaning, not a rule: either way can win a jersey.
   if (p === "climb") return d.kind === "hills" && d.climbs > 0;
   const road = onTheWay(d, p), end = atTheEnd(d, p); if (!road) return false;
   return road * CLEAR * SMALL + end * odds * SPENT > road * (1 - CLEAR) * odds + end * odds;
@@ -83,7 +84,7 @@ export function planHunts(teams: Team[], sees: Team[][], role: Role, o: Overall 
     let e = g.prize ? entry(g.prize) : undefined; if (!alive(e, !i)) e = undefined;
     if (!e && i && o && g.aim === "stages") e = PRIZES.map(entry).filter((q): q is Entry => !!q && q.have > 0 && q.have >= lists[q.prize].third && alive(q, false)).sort((a, b) => b.have / lists[b.prize].top - a.have / lists[a.prize].top)[0];
     if (!e) return;
-    const l = lists[e.prize], day = days[0], you = e.rider.r.id === 0, jersey = PRIZE_NAME[e.prize].toLowerCase(), name = e.rider.r.name, away = e.rider !== t.guard && !t.yellow && breakPays(day, e.prize, e.odds), road = onTheWay(day, e.prize), off = l.top - e.have;
+    const l = lists[e.prize], day = days[0], you = e.rider.r.id === 0, jersey = PRIZE_NAME[e.prize].toLowerCase(), name = e.rider.r.name, pays = breakPays(day, e.prize, e.odds), away = onTheWay(day, e.prize) > 0 && e.rider !== t.guard && !t.yellow && (i && t.scout ? rng(t.scout.seed + 977 * days.length)() < (pays ? 0.75 : 0.15) : pays) /* our own team follows the likelier way */, road = onTheWay(day, e.prize), off = l.top - e.have;
     const now = l.top > 0 && !off ? `${you ? "You lead" : `${name} leads`} the race for the ${jersey}.` : l.top > 0 ? `${you ? "You are" : `${name} is`} ${off} point${off === 1 ? "" : "s"} off the ${jersey}.` : `${you ? "You are" : `${name} is`} our rider for the ${jersey}.`;
     const next = !road ? (e.prize === "climb" ? "No climbs count today, so save it for later." : "All the points are at the finish today.") : away ? `The points today are up the road, so ${you ? "get in the break" : "we want them in the break"}.` : e.prize === "climb" ? `${day.climbs === 1 ? "One climb" : `${day.climbs} short climbs`} today. ${you ? "Be first over the top, from the break or from the bunch" : "They stay with the bunch and go just before the top"}.` : `${you ? "Go" : "They go"} for the sprints on the way, then the finish.`;
     t.hunt = { prize: e.prize, rider: e.rider, away, why: `${now} ${next}` };
