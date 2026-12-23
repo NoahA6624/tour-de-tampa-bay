@@ -10,8 +10,8 @@ export const FINISH_POINTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 /** Today's rider for a jersey. `away`: more points are to be had from the break than from the bunch. */
 export interface Hunt { prize: Prize; rider: Racer; away: boolean; why: string }
 
-/** Most teams that set out after the same jersey. */
-const RIVALS = 3;
+/** Most teams that set out after the same jersey: three of eight, and always enough for a contest. */
+const rivals = (teams: number) => Math.max(2, Math.round((3 * teams) / 8));
 /** Fewest that make a contest of it. */
 const CONTEST = 2;
 /** Share of the points left that a rider can be behind and still be worth riding for. Estimate. */
@@ -37,9 +37,9 @@ function entries(teams: Team[], prize: Prize, days: Day[], role: Role, have: (id
   const f = score(prize), top = Math.max(...teams.flatMap((t) => t.riders).map(f)), pull = (q: Racer) => Math.exp(14 * (f(q) / top - 1)), left = onOffer(days, prize), most = Math.max(...teams.flatMap((t) => t.riders).map((q) => have(q.r.id))), list: Entry[] = [];
   const best = teams.map((t, i) => {
     const you = t.riders.find((q) => q.r.id === 0), mine = have(0), ahead = you && mine > 0 && (mine >= most || mine - Math.max(...t.riders.filter((q) => q !== you).map((q) => have(q.r.id))) > left / 4);
-    // A player who has won the points already keeps the job in any role: nobody on the team races them for it.
+    // A player who has won the points already keeps the job in any role: nobody on the team races them for it. In a team of two they may be the only one free.
     if (you && (suits(role, prize) || ahead)) return you;
-    return t.riders.filter((q) => q !== you && !busy(t, q, prize, i)).sort((a, b) => have(b.r.id) + left * 0.5 * pull(b) - have(a.r.id) - left * 0.5 * pull(a))[0];
+    return t.riders.filter((q) => q !== you && !busy(t, q, prize, i)).sort((a, b) => have(b.r.id) + left * 0.5 * pull(b) - have(a.r.id) - left * 0.5 * pull(a))[0] ?? you;
   }), sum = best.reduce((a, q) => a + (q ? pull(q) : 0), 0);
   best.forEach((rider, team) => { if (rider) list.push({ team, prize, rider, have: have(rider.r.id), odds: pull(rider) / sum }); }); return list;
 }
@@ -56,7 +56,7 @@ export function choosePrizes(teams: Team[], /** The field as each director sees 
   const busy = (_: Team, q: Racer, p: Prize, i: number) => { const g = aims[i]; return g.aim !== "stages" && q.r.id === g.gc && !(p === "points" && g.gc === g.fast); }, none = () => 0, out = teams.map((): Prize | null => null);
   if (days.length > 1) {
     const every = PRIZES.filter((p) => onOffer(days, p) > 0).flatMap((p) => sees.flatMap((v, i) => entries(v, p, days, role, none, busy).filter((e) => e.team === i))).sort((a, b) => b.odds - a.odds), all = every.filter((e) => aims[e.team].hunt);
-    for (const e of all) if (!out[e.team] && out.filter((p) => p === e.prize).length < RIVALS) out[e.team] = e.prize;
+    for (const e of all) if (!out[e.team] && out.filter((p) => p === e.prize).length < rivals(teams.length)) out[e.team] = e.prize;
     // A jersey hardly anybody wants is an easy one to win, so the best of the teams without a second goal go for it.
     for (const e of every) if (!out[e.team] && aims[e.team].aim !== "both" && out.filter((p) => p === e.prize).length < CONTEST) out[e.team] = e.prize;
   }

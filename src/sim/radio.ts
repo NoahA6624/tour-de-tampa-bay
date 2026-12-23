@@ -20,7 +20,11 @@ const CHEER = ["Okay, you're off the back. Find your own rhythm and we'll see yo
 export class Radio {
   readonly log: Message[] = []; imperial = true;
   private last = -99; private said = new Map<string, number>(); private now = 0; private was = "P"; private told = 0; private cheered = 0; private lead = 0; private asleep = 0; private clear = false;
-  constructor(readonly role: Role, readonly team: Team, private R: () => number) {}
+  constructor(readonly role: Role, readonly team: Team, private R: () => number, /** Riders in the race. */ private readonly field = 40) {}
+  /** Places in the bunch that exist in a field this small, and a lead-out only where there are riders for one. */
+  private get middle() { return this.field < 30 ? "the middle of the bunch" : "twentieth wheel"; }
+  private get top() { return this.field < 30 ? "Front few wheels" : "Top ten wheels"; }
+  private get train() { return this.team.riders.length < 4 ? "Find a wheel" : "Find our train"; }
 
   say(text: string, from = "Sports director", force = true) { if (!force && this.now - this.last < 14) return false; this.last = this.now; this.log.push({ text, from, team: this.team.name, kit: this.team.kit, at: this.now }); return true; }
   /** One of several ways to put it, at most once every `wait` seconds. */
@@ -71,22 +75,22 @@ export class Radio {
     if (crit) {
       const out = q.group[0] === "E" && q.gap < -8;
       if (q.group[0] === "A") { if (laps === 1) this.line("a1", once, ["Last lap. Finish it off, you've earned the beer."]); }
-      else if (laps === 1) this.line("k1", once, out ? ["Bell lap and you're clear! Watch the others, don't lead it out."] : this.by({ sprinter: ["Bell lap! Be in the first five into the last corner."], any: ["Bell lap. Everything you've got left.", "One to go. Move up now or not at all."] }));
-      else if (laps <= 2) this.line("k3", once, out ? [`Two to go, ${secs(-q.gap)} in hand. Keep rolling, then race it.`] : this.by({ leader: ["Two to go. Top ten wheels, no lower."], sprinter: ["Two to go. Find our train and don't lose it."], any: ["Two to go. One big pull, then you're done."] }));
-      else if (laps <= 5) this.line("k5", once, out ? [`Lap cards are out. Five to go and ${secs(-q.gap)}. This can stay away.`] : ["Lap cards are out, five to go. Move up now.", "Five to go. If you're past twentieth wheel, fix that this lap."]);
+      else if (laps === 1) this.line("k1", once, out ? ["Bell lap and you're clear! Watch the others, don't lead it out."] : this.by({ sprinter: [`Bell lap! Be ${this.field < 12 ? "at the front" : "in the first five"} into the last corner.`], any: ["Bell lap. Everything you've got left.", "One to go. Move up now or not at all."] }));
+      else if (laps <= 2) this.line("k3", once, out ? [`Two to go, ${secs(-q.gap)} in hand. Keep rolling, then race it.`] : this.by({ leader: [`Two to go. ${this.top}, no lower.`], sprinter: [`Two to go. ${this.train} and don't lose it.`], any: ["Two to go. One big pull, then you're done."] }));
+      else if (laps <= 5) this.line("k5", once, out ? [`Lap cards are out. Five to go and ${secs(-q.gap)}. This can stay away.`] : ["Lap cards are out, five to go. Move up now.", `Five to go. If you're past ${this.middle}, fix that this lap.`]);
       else if (q.half) this.line("k10", once, ["That's half-way. Drink now, while it's steady.", "Half-way. Keep something for the last five laps."]);
     }
     else if (q.group[0] === "E" && q.gap < -8 && left < 5200) this.line(left < 1100 ? "e1" : left < 3100 ? "e3" : "e5", once, left < 1100 ? ["Last kilometre and you're clear! Watch the others, don't lead it out."] : left < 3100 ? [`Three to go, ${secs(-q.gap)} in hand. Keep rolling, then race it.`] : [`Five to go with ${secs(-q.gap)}. This can stay away. Everything now.`]);
     else if (q.group[0] === "A") { if (left < 1100) this.line("a1", once, ["Last kilometre. Finish it off, you've earned the beer."]); }
     else if (left < 1100) this.line("k1", once, this.by({ sprinter: ["Last kilometre! Stay on the wheel. Wait. Wait for it.", "Final K. Don't go before 200."], any: ["Last kilometre. Everything you've got left.", "One K to go. Empty it."] }));
-    else if (left < 3100) this.line("k3", once, this.by({ leader: ["Three to go. Top ten wheels, no lower."], sprinter: ["Three K. Find our train and don't lose it."], any: ["Three to go. Take one big pull, then you're done."] }));
-    else if (left < 5200) this.line("k5", once, ["Five to go. It gets fast from here, so move up now.", "Five K left. If you're past twentieth wheel, fix that now."]);
+    else if (left < 3100) this.line("k3", once, this.by({ leader: [`Three to go. ${this.top}, no lower.`], sprinter: [`Three K. ${this.train} and don't lose it.`], any: ["Three to go. Take one big pull, then you're done."] }));
+    else if (left < 5200) this.line("k5", once, ["Five to go. It gets fast from here, so move up now.", `Five K left. If you're past ${this.middle}, fix that now.`]);
     else if (left < 16500 && left > 9000) this.line("k10", once, [`${this.dist(left)} left. Eat now, you won't get another chance.`, `${this.dist(left)} to go. Keep something for the finish.`]);
     if (q.reserve < 0.18) this.line("empty", 150, ["You're deep in the red. Get on a wheel and breathe.", "Ease off, you're cooked. Find shelter now."]);
     else if (q.onFront > 50 && q.group === "P" && left > 1500) this.line("front", 120, this.by({ any: ["You've done your turn. Swing off.", "Good pull. Now let someone else have the wind."], leader: ["What are you doing on the front? Get out of the wind.", "Off the front. You're no use to us tired."], sprinter: ["You're a sprinter, not a tractor. Get off the front."] }));
     // Drifting at the back is fine for a moment. After that somebody has to say it, and louder when something is happening.
     this.asleep = q.group === "P" && q.position > 0.7 ? this.asleep + 1 : 0;
-    if (this.asleep > 15 && left > 1500) { const hot = left < 8000 || q.threat > 55; this.line("rear", hot ? (crit ? 110 : 60) : crit ? 240 : 130, hot ? ["Wake up! It's about to split and you're at the back. Move up now.", "You can't race from there. Get to the front third, now."] : ["You're too far back. Move up on the outside while it's easy.", q.protected ? "I need you further up. If it splits back there, your race is over." : "I need you further up. If someone goes, you can't cover it from there.", "Last wheels again. Drift forward, ten places."]); }
+    if (this.asleep > 15 && left > 1500) { const hot = left < 8000 || q.threat > 55; this.line("rear", hot ? (crit ? 110 : 60) : crit ? 240 : 130, hot ? ["Wake up! It's about to split and you're at the back. Move up now.", "You can't race from there. Get to the front third, now."] : ["You're too far back. Move up on the outside while it's easy.", q.protected ? "I need you further up. If it splits back there, your race is over." : "I need you further up. If someone goes, you can't cover it from there.", `Last wheels again. Drift forward, ${this.field < 30 ? "a few" : "ten"} places.`]); }
     // When the rider we have been saving should spend it.
     const strong = q.reserve > 0.6 && q.group === "P"; if (q.protected && strong && q.plan !== "sprint" && left < 9000 && left > 1500 && (q.edge > 0.08 || left < 4000 || q.climbing) && !this.said.has("spend")) { this.said.set("spend", this.now); this.shout(q.climbing ? ["They're hurting on this climb and you're not. Attack now!"] : ["This is what we saved you for. They're tired. Attack now!", "Now. Hit them hard and don't look back!"]); }
     if (q.protected && q.plan === "sprint" && left < 230 && !this.said.has("open")) { this.said.set("open", this.now); this.shout(["Go! Go! Go!"]); }

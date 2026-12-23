@@ -27,10 +27,17 @@ export function dress(teams: Team[], kit: string, seed: number) {
   [mine, ...rest].slice(0, teams.length).forEach(([name, id], i) => Object.assign(teams[i], { name, kit: id }));
 }
 const NAMES = "M. Castellano,J. Whitcomb,R. Okafor,D. Lindqvist,T. Alvarez,S. Bakker,L. Moreau,K. Tanaka,P. Hughes,A. Ferrante,C. Delgado,B. Novak,E. Sorensen,G. Pruitt,H. Mbeki,I. Kowalski,N. Abara,O. Reyes,F. Lindgren,V. Costa,W. Tran,Z. Haddad,J. Burke,M. Oyelaran,T. Vasquez,R. Keller,D. Amato,S. Petrov,L. Nguyen,K. Doyle,P. Marchetti,A. Boateng,C. Rourke,B. Eklund,E. Santos,G. Walsh,H. Ito,N. Farrow,O. Lund,F. Beck".split(",");
+/** Called up only when a field has more than forty riders, so the names in a normal field never change. */
+const RESERVES = "J. Mercer,S. Adeyemi,P. Nowicki,C. Barreto,D. Hollis,R. Vance,M. Ishikawa,T. Garnier,A. Solberg,L. Carmody,K. Osei,B. Radford,E. Castile,G. Ashworth,H. Zielinski,N. Prescott,O. Villanueva,F. Rahimi,V. Tanner,W. Ostrowski,Z. Malik,J. Pereira,M. Stroud,T. Engel,R. Cardenas,D. Whitlock,S. Halloran,L. Baptiste,K. Vesely,P. Lockhart,A. Kimura,C. Thorne,B. Quintero,E. Haugen,G. Sandoval,H. Bellamy,N. Zamora,O. Fischer,F. Mwangi,V. Leclair".split(",");
 const BIKES: Record<Specialty, string[]> = { gc: ["tarmac-sl8", "madone-g8"], sprinter: ["foil-rc", "s5", "aeroad-cfr"], climber: ["emonda-slr", "addict-rc"], rouleur: ["s5", "foil-rc", "madone-g8"], puncheur: ["tarmac-sl8", "aeroad-cfr"], tt: ["foil-rc", "s5"] };
 /** How each type differs from the field: 5 s, 1 min and threshold in standard deviations, then weight in kilos. */
 const SHAPE: Record<Specialty, [number, number, number, number]> = { sprinter: [1.7, 0.6, -0.7, 5], puncheur: [0.5, 1.1, 0.1, -2], rouleur: [0, 0.1, 0.4, 4], tt: [-0.4, -0.2, 0.8, 2], climber: [-1, 0, 0.8, -9], gc: [-0.3, 0.3, 1.1, -4] };
-const SQUADS: Specialty[][] = [["sprinter", "rouleur", "rouleur", "puncheur", "tt"], ["gc", "rouleur", "climber", "puncheur", "rouleur"], ["puncheur", "tt", "rouleur", "puncheur", "sprinter"], ["sprinter", "rouleur", "tt", "rouleur", "rouleur"], ["gc", "climber", "puncheur", "rouleur", "tt"]];
+/** Most important rider first, so a small team is the start of the list and a big one goes to the end. */
+const SQUADS: Specialty[][] = [["sprinter", "rouleur", "rouleur", "puncheur", "tt", "rouleur", "climber", "puncheur"], ["gc", "rouleur", "climber", "puncheur", "rouleur", "climber", "tt", "rouleur"], ["puncheur", "tt", "rouleur", "puncheur", "sprinter", "rouleur", "climber", "rouleur"], ["sprinter", "rouleur", "tt", "rouleur", "rouleur", "puncheur", "rouleur", "climber"], ["gc", "climber", "puncheur", "rouleur", "tt", "rouleur", "climber", "sprinter"]];
+/** Fewest and most teams, riders in a team, and the most in a race. Above sixty, hard races in the hills break into a dozen groups and leave riders behind who are not spent yet. */
+export const FIELD_LIMITS = { teams: [2, 10], riders: [2, 8], most: 60 } as const;
+/** The most teams of this size a race has room for. */
+export const teamsThatFit = (perTeam: number) => Math.min(FIELD_LIMITS.teams[1], Math.floor(FIELD_LIMITS.most / perTeam));
 
 export function racerFrom(r: RiderState, team: number, specialty: Specialty, level: Level, p5s: number, p1m: number, cp: number): Racer {
   // The 5 s figure is an average over a fading effort, so the very first pedal strokes are a little higher.
@@ -43,9 +50,9 @@ export function playerRacer(player: RiderState, role: Role, level: Level): Racer
   return racerFrom(player, 0, role === "sprinter" ? "sprinter" : role === "leader" ? "gc" : "rouleur", level, Math.max(fitness * 3, A.p5s * kg * (role === "sprinter" ? 1.05 : 0.95)), Math.max(fitness * 1.7, fitness + (A.p1m - A.cp) * kg), fitness);
 }
 
-/** Forty riders, five to a team, spread around the level's averages. The player takes a place in the first team. */
+/** The field, forty riders unless told otherwise, spread around the level's averages. The player takes a place in the first team. */
 export function buildField(player: RiderState, playerRole: Role, level: Level, course: Course, seed: number, teamCount = 8, perTeam = 5): Team[] {
-  const R = rng(seed), names = [...NAMES]; for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [names[i], names[j]] = [names[j], names[i]]; }
+  const R = rng(seed), names = [...NAMES]; for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [names[i], names[j]] = [names[j], names[i]]; } names.push(...RESERVES);
   let id = 1;
   const teams = TEAMS.slice(0, teamCount).map(([name, kit], t) => {
     const strength = normal(R) * 0.35, squad = SQUADS[Math.floor(R() * SQUADS.length)];
@@ -73,6 +80,9 @@ export const engine = (q: Racer) => q.seen?.engine ?? q.energy.cp0 / Math.sqrt(q
 /** Chance of winning a bunch sprint, as a softmax over every team's fastest rider. */
 export function sprintOdds(team: Team, teams: Team[], /** Who could sprint for the team. */ ours = team.riders) { const best = teams.map((t) => Math.max(...(t === team ? ours : t.riders).map(sprintScore))), top = Math.max(...best), w = best.map((b) => Math.exp(((b - top) / top) * 14)); return w[teams.indexOf(team)] / w.reduce((a, b) => a + b, 0); }
 
+/** A chance in the sprint that is good for eight teams, adjusted to how many race. Better than even is always good. */
+export const goodOdds = (odds: number, teams: Team[]) => Math.min(0.5, (odds * 8) / teams.length);
+
 export const climbing = (q: Racer) => q.seen?.climb ?? q.energy.cp0 / q.r.massKg;
 /** Metres climbed per kilometre. */
 function hilliness(course: Course) { let up = 0; for (let i = 1; i < course.n; i++) up += Math.max(0, course.d.y[i] - course.d.y[i - 1]); return up / (course.length / 1000); }
@@ -95,8 +105,8 @@ export function planAll(teams: Team[], course: Course, role: Role, overall: Over
 /** The rider a plan is best ridden for. A player who rides as a domestique is never the one. */
 export function bestFor(team: Team, plan: Plan, role: Role) { const f = plan === "sprint" ? sprintScore : plan === "climb" ? climbing : engine; return [...mates(team, role)].sort((a, b) => f(b) - f(a))[0]; }
 export const mates = (team: Team, role: Role) => (role === "helper" && team.riders.length > 1 ? team.riders.filter((q) => q.r.id !== 0) : team.riders);
-/** On a team riding for two people, the helpers who stay with the rider for the overall while the others work: half of those free, rounded up, because the overall comes first. */
-export function minders(t: Team) { const free = t.split ? t.riders.filter((q) => q !== t.leader && q !== t.guard && q !== t.hunt?.rider && q.r.id !== 0).sort((a, b) => a.energy.cp0 - b.energy.cp0) : []; return free.slice(0, Math.ceil(free.length / 2)); }
+/** On a team riding for two people, the helpers who stay with the rider for the overall while the others work: half of those free, rounded up, because the overall comes first. A team of two or three has nobody to spare for it. */
+export function minders(t: Team) { const free = t.split && t.riders.length > 3 ? t.riders.filter((q) => q !== t.leader && q !== t.guard && q !== t.hunt?.rider && q.r.id !== 0).sort((a, b) => a.energy.cp0 - b.energy.cp0) : []; return free.slice(0, Math.ceil(free.length / 2)); }
 
 type Orders = Pick<Team, "suggested" | "why" | "leader">;
 /** Race to win today, for the rider the course suits best. */
@@ -105,15 +115,15 @@ function forTheDay(team: Team, teams: Team[], course: Course, role: Role): Order
   const you = team.riders.find((q) => q.r.id === 0), named = (q: Racer) => (q === you ? "You are" : `${q.r.name} is`);
   if (hilliness(course) > HILLY && (!you || (role !== "sprinter" && role !== "attacker"))) {
     const goat = you && role === "leader" ? you : by(climbing), rank = teams.filter((t) => best(t, climbing) > climbing(goat)).length;
-    if (rank < 4) return { suggested: "climb", leader: goat, why: `${named(goat)} one of the best climbers here.` };
+    if (rank < teams.length / 2) return { suggested: "climb", leader: goat, why: `${named(goat)} one of the best climbers here.` };
     // Heavy sprinters seldom see the finish of a hilly race with the bunch, so the others gamble on a move.
     return { suggested: "break", leader: goat, why: `${goat === you ? "You climb" : `${goat.r.name} climbs`} well, but others climb better. Get up the road before the hills decide it.` };
   }
-  if (you && role === "leader") return { suggested: odds > 0.18 ? "sprint" : "late", leader: you, why: odds > 0.18 ? "We can win a sprint, so keep you fresh for it." : "Others are faster in a sprint. Go before it comes to that." };
+  if (you && role === "leader") return { suggested: odds > goodOdds(0.18, teams) ? "sprint" : "late", leader: you, why: odds > goodOdds(0.18, teams) ? "We can win a sprint, so keep you fresh for it." : "Others are faster in a sprint. Go before it comes to that." };
   if (you && role === "attacker") return { suggested: "break", leader: you, why: "You are here to get up the road." };
-  if (odds > 0.15 || (you && role === "sprinter")) return { suggested: "sprint", leader: you && role === "sprinter" ? you : fast, why: `${you && role === "sprinter" ? "You are" : `${fast.r.name} is`} fast enough to win a bunch sprint.` };
+  if (odds > goodOdds(0.15, teams) || (you && role === "sprinter")) return { suggested: "sprint", leader: you && role === "sprinter" ? you : fast, why: `${you && role === "sprinter" ? "You are" : `${fast.r.name} is`} fast enough to win a bunch sprint.` };
   const rank = [...teams].sort((a, b) => best(b, engine) - best(a, engine)).indexOf(team);
-  return rank < 3 ? { suggested: "late", leader: strong, why: `Other teams have faster sprinters, but ${strong.r.name} can hold off the bunch over the last few miles.` } : { suggested: "break", leader: strong, why: "Other teams have faster sprinters, so a bunch finish is a losing bet." };
+  return rank < (3 * teams.length) / 8 ? { suggested: "late", leader: strong, why: `Other teams have faster sprinters, but ${strong.r.name} can hold off the bunch over the last few miles.` } : { suggested: "break", leader: strong, why: "Other teams have faster sprinters, so a bunch finish is a losing bet." };
 }
 
 /**
@@ -130,7 +140,7 @@ function forTheTour(team: Team, teams: Team[], course: Course, role: Role, o: Ov
   // Otherwise the rider chosen before the race keeps the job, unless a teammate is clearly better placed to win it.
   const keep = o && first && first.r.id === o.leader ? first : boss && !out(boss) ? boss : (first && place < 3 && (aim === "stages" || ahead.every((d) => d.kind === "flat")) ? first : null), chances = (q: Racer) => end.get(q.r.id)! - (q.r.id === goal?.gc ? 15 : 0), pick = keep ?? [...mates(team, role)].sort((a, b) => chances(a) - chances(b) || behind(a) - behind(b))[0], man = out(pick) && first && !out(first) ? first : pick, gap = behind(man);
   const you = man.r.id === 0, name = man.r.name, short = (q: Racer) => (q.r.id === 0 ? "you" : q.r.name.split(" ").at(-1)!), hilly = hilliness(course) > HILLY, hills = ahead.find((d) => d.kind === "hills"), turn = hills ?? ahead.find((d) => d.kind === "trial");
-  const climbs = hilly && field.filter((q) => climbing(q) > climbing(man)).length < 10, say = (s: number) => (s < 60 ? `${Math.round(s)} second${Math.round(s) === 1 ? "" : "s"}` : `${Math.floor(s / 60)}:${`${Math.floor(s % 60)}`.padStart(2, "0")}`), alone = { guard: null, split: false };
+  const climbs = hilly && field.filter((q) => climbing(q) > climbing(man)).length < field.length / 4, say = (s: number) => (s < 60 ? `${Math.round(s)} second${Math.round(s) === 1 ? "" : "s"}` : `${Math.floor(s / 60)}:${`${Math.floor(s % 60)}`.padStart(2, "0")}`), alone = { guard: null, split: false };
   // The player's own choice of role stands: the team rides for them, and looks after its rider for the overall too.
   const chosen = team.riders.some((q) => q.r.id === 0) && role !== "helper", two = aim === "both" && day.leader !== man;
   // The rest of the team works for whatever it can expect most from. The player's own team keeps to what the player chose, except that yellow is always worth defending there.

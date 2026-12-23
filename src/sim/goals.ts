@@ -1,6 +1,6 @@
 import { look } from "./scouting";
 import { choosePrizes, prizeOdds, type Prize } from "./prizes";
-import { climbing, engine, mates, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
+import { climbing, engine, goodOdds, mates, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
 
 /** What a team wants from a stage race: the overall, stage wins, or some of each. A jersey can come on top, but nobody chases more than two things: see `settle`. */
 export type Aim = "gc" | "stages" | "both" | "free";
@@ -57,7 +57,7 @@ export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
     return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, sees[i], crew.length && fast !== you ? crew : t.riders) };
   });
   const goals = picks.map((p, i): Goal & { hunt: boolean } => {
-    const v = values(sees[i], days, null, role)[i], jersey = Math.max(v.points, v.climb), sprint = sprints && p.odds > 0.12, many = days.length > 1;
+    const v = values(sees[i], days, null, role)[i], jersey = Math.max(v.points, v.climb), sprint = sprints && p.odds > goodOdds(0.12, teams), many = days.length > 1;
     // The best of the three, and the next one if it is worth the trouble.
     const [a, b] = ([["gc", v.gc], ["stages", v.stages], ["jersey", jersey]] as const).slice().sort((x, y) => y[1] - x[1]), two = b[1] > a[1] * SECOND ? b[0] : null;
     const aim: Aim = !many ? "stages" : a[0] === "gc" ? (two === "stages" && sprint ? "both" : "gc") : a[0] === "stages" && two === "gc" ? "free" : two === "gc" ? "gc" : "stages";
