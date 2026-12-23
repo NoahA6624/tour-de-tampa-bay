@@ -16,6 +16,7 @@
   ],
   "closedLoop": true,
   "roadHalfWidth": 5.5,
+  "timeChecks": [10.9, 31.0],
   "segments": [
     {
       "type": "sprint",

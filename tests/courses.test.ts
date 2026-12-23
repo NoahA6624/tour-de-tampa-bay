@@ -33,7 +33,7 @@ describe.each(ids)("course %s", (id) => {
     let lo = 0, hi = 0; for (const v of hts.cm) { lo = Math.min(lo, v); hi = Math.max(hi, v); } expect(lo).toBeGreaterThan(-500); expect(hi).toBeLessThan(6000);
   });
   it("can be ridden for a whole lap, on the road, at a sensible speed", () => {
-    const r = new Ride(course, { rho: 1.18, windX: 0, windZ: 0 }, makeRider(0, "You", { massKg: 78, heightM: 1.8 }, "tarmac-sl8"), { cornerBraking: true, mode: "race" });
+    const r = new Ride(course, { rho: 1.18, windX: 0, windZ: 0 }, makeRider(0, "You", { massKg: 78, heightM: 1.8 }, "tarmac-sl8"), { cornerBraking: true, segments: false });
     let worst = 0, slow = 99, steep = 0;
     while (!r.laps.length && r.time < 9000) { r.player.power = 250; r.step(1 / 30); worst = Math.max(worst, Math.abs(r.player.lateral)); steep = Math.max(steep, Math.abs(r.player.grade)); if (r.time > 40) slow = Math.min(slow, r.player.v); }
     const kmh = course.length / r.laps[0] * 3.6; console.info(`${id}: ${(r.laps[0] / 60).toFixed(1)} min at 250 W, ${kmh.toFixed(1)} km/h, slowest ${(slow * 3.6).toFixed(0)} km/h, steepest ${(steep * 100).toFixed(1)} %`);

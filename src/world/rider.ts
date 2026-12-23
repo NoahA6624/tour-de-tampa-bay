@@ -30,7 +30,9 @@ export const riderModel = (p: Pose) => models[p]!;
 export const eyeTexture = () => eyeMap!;
 
 /** Jersey print wrapped around the torso: u = 0.5 is the middle of the back, v = 0 the waist and 1 the collar. */
-function jersey(k: Kit, num: number): THREE.CanvasTexture {
+const prints = new Map<string, THREE.CanvasTexture>();
+function jersey(k: Kit): THREE.CanvasTexture {
+  const made = prints.get(k.id); if (made) return made;
   const c = document.createElement("canvas"); c.width = 2048; c.height = 1024; const g = c.getContext("2d")!; g.scale(2, 2); const Y = (v: number) => (1 - v) * 512;
   g.fillStyle = k.base; g.fillRect(0, 0, 1024, 512);
   if (k.dots) { g.fillStyle = k.accent; for (let y = 0; y < 9; y++) for (let x = 0; x < 17; x++) { g.beginPath(); g.ellipse(x * 62 + (y % 2) * 31, y * 58 + 24, 17, 19, 0, 0, 7); g.fill(); } }
@@ -45,25 +47,29 @@ function jersey(k: Kit, num: number): THREE.CanvasTexture {
   g.fillStyle = "rgba(0,0,0,.16)"; for (const x of [238, 762]) g.fillRect(x, Y(0.72), 24, 512);
   g.strokeStyle = "rgba(0,0,0,.38)"; g.lineWidth = 1.6; for (const x of [380, 468, 556, 644]) { g.beginPath(); g.moveTo(x, Y(0.1)); g.lineTo(x, Y(0.3)); g.stroke(); } g.beginPath(); g.moveTo(380, Y(0.3)); g.quadraticCurveTo(512, Y(0.285), 644, Y(0.3)); g.stroke();
   for (const x of [1, 1022]) { g.fillStyle = "rgba(15,15,15,.75)"; g.fillRect(x - 1.5, 0, 3, 512); }
-  g.save(); g.translate(440, Y(0.205)); g.rotate(-0.05); g.fillStyle = "#fbfbf8"; g.fillRect(-34, -29, 68, 58); word(`${num}`, 0, 3, 60, 46, "#111"); g.restore();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; prints.set(k.id, t); return t;
+}
+/** Race number pinned over the left pocket. */
+function bib(num: number) {
+  const c = document.createElement("canvas"); c.width = 272; c.height = 232; const g = c.getContext("2d")!; g.fillStyle = "#fbfbf8"; g.fillRect(0, 0, 272, 232); g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "italic 900 184px Arial"; g.fillText(`${num}`, 134, 126, 240);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 export interface BodyLook { skin: string; hair: string; long: boolean; gloves: boolean; number: number; build: number; stubble: number }
 /** Skin, lycra, gloves and socks in one material. Hems, seams and facial features are drawn per pixel from where each point lies on the body. */
 export function bodyMaterial(k: Kit, look: BodyLook, noise: THREE.Texture) {
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.6, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffffff) }), C = (v: string) => ({ value: new THREE.Color(v) });
-  const u = { print: { value: jersey(k, look.number) }, noiseMap: { value: noise }, cSkin: C(look.skin), cHair: C(look.hair), cShort: C(k.shorts), cBase: C(k.base), cAcc: C(k.accent), cuff: { value: look.long ? 1.93 : 0.83 }, glove: { value: look.gloves ? 1 : 0 }, stubble: { value: look.stubble }, build: { value: look.build }, hideHead: { value: 0 }, sweat: { value: 0 } };
+  const u = { print: { value: jersey(k) }, bib: { value: bib(look.number) }, noiseMap: { value: noise }, cSkin: C(look.skin), cHair: C(look.hair), cShort: C(k.shorts), cBase: C(k.base), cAcc: C(k.accent), cuff: { value: look.long ? 1.93 : 0.83 }, glove: { value: look.gloves ? 1 : 0 }, stubble: { value: look.stubble }, build: { value: look.build }, hideHead: { value: 0 }, armCut: { value: 0.62 }, sweat: { value: 0 } };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 zone, face; attribute vec2 wrap; uniform float build; varying vec3 vZone, vFace, vRest; varying vec2 vWrap;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvZone=zone; vWrap=wrap; vRest=position; vFace=face; transformed+=normal*build*(zone.x+zone.y>.02?1.-smoothstep(1.5,1.9,zone.y):1.-smoothstep(.85,1.1,zone.z));");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-      varying vec3 vZone, vFace, vRest; varying vec2 vWrap; uniform sampler2D print, noiseMap; uniform vec3 cSkin,cHair,cShort,cBase,cAcc; uniform float cuff,glove,stubble,hideHead,sweat; float isSkin, isHair, bodyBump, edge;
+      varying vec3 vZone, vFace, vRest; varying vec2 vWrap; uniform sampler2D print, bib, noiseMap; uniform vec3 cSkin,cHair,cShort,cBase,cAcc; uniform float armCut,cuff,glove,stubble,hideHead,sweat; float isSkin, isHair, bodyBump, edge;
       float EDGE(float v,float e){ float w=fwidth(v)*.8+.0008; return smoothstep(e-w,e+w,v); }
       float spot(vec2 p,vec2 c,vec2 r){ return 1.-smoothstep(.55,1.,length((p-c)/r)); }`)
       .replace("#include <map_fragment>", /* glsl */ `
-        float leg=vZone.x, arm=vZone.y, tor=vZone.z; bool head=vFace.z>-1.; if(hideHead>.5 && leg<.02 && arm<.62) discard;
+        float leg=vZone.x, arm=vZone.y, tor=vZone.z; bool head=vFace.z>-1.; if(hideHead>.5 && leg<.02 && arm<armCut) discard;
         isSkin=0.; isHair=0.; edge=0.; vec4 n0=texture2D(noiseMap,vRest.xy*1.7+vRest.z*1.3), n1=texture2D(noiseMap,vRest.xy*9.+vRest.z*7.), n2=texture2D(noiseMap,vRest.zy*31.+vRest.x*23.); vec3 col;
         #define HEM(v,e,w) edge=max(edge,1.-smoothstep(0.,w,abs(v-e)))
         if(leg>.02){ float g=EDGE(leg,.655)*(1.-EDGE(leg,.70)); col=mix(cShort,cAcc,g); isSkin=EDGE(leg,.70); HEM(leg,.70,.012);
@@ -71,7 +77,7 @@ export function bodyMaterial(k: Kit, look: BodyLook, noise: THREE.Texture) {
         else if(arm>.02){ col=mix(cBase,cShort,.0); float band=EDGE(arm,cuff-.07)*(1.-EDGE(arm,cuff)); col=mix(col,cAcc,band); isSkin=EDGE(arm,cuff); HEM(arm,cuff,.014); HEM(arm,.05,.03);
           float gl=glove*EDGE(arm,1.97); col=mix(col,vec3(.028,.03,.034),gl); isSkin*=1.-gl; if(glove>.5) HEM(arm,1.97,.02); }
         else { float a=atan(vWrap.x,vWrap.y)*.15915494; vec2 uvj=vec2(.5-a,tor), dx=dFdx(uvj), dy=dFdy(uvj); dx.x-=floor(dx.x+.5); dy.x-=floor(dy.x+.5);
-          col=textureGrad(print,uvj,dx,dy).rgb; float sh=1.-EDGE(tor,.105); col=mix(col,cShort,sh); HEM(tor,.105,.010);
+          col=textureGrad(print,uvj,dx,dy).rgb; vec2 nk=vec2(15.06,8.83), nb=(uvj-vec2(.4297,.205))*nk+.5; if(all(greaterThan(nb,vec2(0.)))&&all(lessThan(nb,vec2(1.)))) col=textureGrad(bib,nb,dx*nk,dy*nk).rgb; float sh=1.-EDGE(tor,.105); col=mix(col,cShort,sh); HEM(tor,.105,.010);
           isSkin=EDGE(tor,1.035); col=mix(col,cAcc,EDGE(tor,1.018)*(1.-isSkin)); HEM(tor,1.035,.012); if(head) isSkin=1.; }
         vec3 sk=cSkin*(.95+.10*n1.r)*(.965+.07*n2.g); float lum=dot(cSkin,vec3(.33));
         sk=mix(sk,sk*vec3(1.10,.80,.74),(.35*smoothstep(.12,.0,abs(leg-1.0))+.30*smoothstep(.14,.0,abs(arm-1.0)))*step(.02,leg+arm));      // redder knees and elbows

@@ -9,5 +9,8 @@ export const KITS: Kit[] = [
   { id: "gulf", name: "Gulfport Velo", base: "#ef6f51", accent: "#143642", text: "#ffffff", shorts: "#143642", short: "GULFPORT" },
   { id: "skyway", name: "Skyway Cycling", base: "#1d3f8a", accent: "#ffd23f", text: "#ffd23f", shorts: "#0d1a38", short: "SKYWAY" },
   { id: "pelican", name: "Pelican Pro", base: "#efe9dc", accent: "#5a7d7c", text: "#24403f", shorts: "#24403f", short: "PELICAN" },
+  { id: "dunedin", name: "Dunedin Causeway CC", base: "#2f8f5b", accent: "#ffffff", text: "#ffffff", shorts: "#12301f", short: "DUNEDIN" },
+  { id: "seminole", name: "Seminole Heights", base: "#20242b", accent: "#ff7a1a", text: "#ff7a1a", shorts: "#101216", short: "SEMINOLE" },
+  { id: "tarpon", name: "Tarpon Sponge Dockers", base: "#7fc4e8", accent: "#12355b", text: "#12355b", shorts: "#12355b", short: "TARPON" },
 ];
 export const kitById = (id: string) => KITS.find((k) => k.id === id) ?? KITS[0];

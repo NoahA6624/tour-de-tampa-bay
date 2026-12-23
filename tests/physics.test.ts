@@ -113,7 +113,7 @@ describe("real time trials", () => {
     expect(Math.abs(r.kmh / 50.9 - 1)).toBeLessThan(0.025);
   });
   it("a pro at 500 W averages 46-54 km/h round this twisty prologue, in line with Romandie's (47-51 km/h)", () => {
-    const r = new Ride(course, { rho: 1.18, windX: 0, windZ: 0 }, makeRider(0, "Pro", { massKg: 69.4, heightM: 1.83 }, "tt2", "pro"), { cornerBraking: true, mode: "race" });
+    const r = new Ride(course, { rho: 1.18, windX: 0, windZ: 0 }, makeRider(0, "Pro", { massKg: 69.4, heightM: 1.83 }, "tt2", "pro"), { cornerBraking: true, segments: false });
     while (!r.laps.length) { r.player.power = 488; r.step(1 / 30); }
     const kmh = (course.length / r.laps[0]) * 3.6;
     console.info(`prologue at 500 W: ${r.laps[0].toFixed(0)} s, ${kmh.toFixed(1)} km/h`);
@@ -133,7 +133,7 @@ describe("riding position", () => {
   });
   it("orders casual > racing > solo TT kit > TT bike for drag", () => {
     const spec = { massKg: 80, heightM: 1.8 }, road = makeRider(0, "", spec, "tarmac-sl8"), kit = makeRider(0, "", { ...spec, ttKit: true }, "tarmac-sl8"), tt = makeRider(0, "", spec, "p5");
-    expect(kit.cda).toBeCloseTo(0.242, 2);                 // the real time trial this is based on
+    expect(kit.cda).toBeCloseTo(0.242, 2);                // the measured road-bike time trial, scaled to this size
     expect(road.baseCda * 0.87).toBeGreaterThan(kit.cda); expect(kit.cda).toBeGreaterThan(tt.cda);
   });
 });
@@ -142,7 +142,7 @@ describe("ride", () => {
   const rider = () => makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac-sl8");
   const go = (r: Ride, secs: number, f?: (t: number) => void) => { for (let i = 0; i < secs * 30; i++) { f?.(i / 30); r.step(1 / 30); } };
   it("completes laps, times segments, and slows for corners", () => {
-    const r = new Ride(course, calm, rider(), { cornerBraking: true, mode: "free" });
+    const r = new Ride(course, calm, rider(), { cornerBraking: true, segments: true });
     let min = 99; go(r, 1500, () => { r.player.power = 280; if (r.time > 30) min = Math.min(min, r.player.v); });
     expect(r.laps.length).toBeGreaterThanOrEqual(2);
     expect(r.results.map((x) => x.segment.type)).toContain("sprint");
@@ -152,22 +152,22 @@ describe("ride", () => {
     expect(lap).toBeGreaterThan(36); expect(lap).toBeLessThan(42);
   });
   it("has no sprint or KOM points in race mode", () => {
-    const r = new Ride(course, calm, rider(), { cornerBraking: true, mode: "race" });
+    const r = new Ride(course, calm, rider(), { cornerBraking: true, segments: false });
     go(r, 700, () => { r.player.power = 300; });
     expect(r.results).toHaveLength(0);
   });
   it("keeps a partner paceline together, and lets the player sit in for less power", () => {
-    const r = new Ride(course, calm, rider(), { cornerBraking: false, mode: "free" });
+    const r = new Ride(course, calm, rider(), { cornerBraking: false, segments: true });
     r.addPartners([1, 2, 3, 4].map((i) => makeRider(i, `P${i}`, { massKg: 74, heightM: 1.8 }, "foil-rc")));
     r.partnerPower = 260;
-    let e = 0, n = 0, worst = 0, saved = 0;
+    let e = 0, n = 0, worst = 0, saved = 0, pulling = 0;
     go(r, 600, () => {
       const p = r.player, w = r.riders.slice(1).reduce((a, b) => (b.s < a.s ? b : a));
       p.power = Math.max(0, Math.min(600, powerFor(Math.max(3, w.v), p.grade, p.cda, 82, RHO, p.draft) + (w.s - p.s - 2.3) * 40 + (w.v - p.v) * 120));
-      if (r.time > 90) { e += p.power; n++; saved += p.draft; worst = Math.max(worst, Math.max(...r.riders.map((x) => x.s)) - Math.min(...r.riders.map((x) => x.s))); }
+      if (r.time > 90) { e += p.power; n++; pulling += r.riders.slice(1).reduce((a, b) => a + b.power, 0) / 4; saved += p.draft; worst = Math.max(worst, Math.max(...r.riders.map((x) => x.s)) - Math.min(...r.riders.map((x) => x.s))); }
     });
     expect(worst).toBeLessThan(22);
     expect(saved / n).toBeGreaterThan(0.25);
-    expect(e / n).toBeLessThan(215);
+    expect(e / pulling).toBeLessThan(0.95);
   });
 });

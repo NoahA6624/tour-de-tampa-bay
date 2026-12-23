@@ -1,10 +1,12 @@
 import { DeviceHub, type Role } from "../devices/hub";
 import { BIKES } from "../sim/bikes";
+import { PLAN_NAME, ROLE_NAME, type Plan, type Role as RaceRole } from "../sim/field";
+import { LEVEL_NAME, LEVELS } from "../sim/levels";
 import { KITS } from "../world/kits";
+import { el } from "./dom";
 import { saveSettings, type Settings } from "./settings";
 
 const LB = 2.20462;
-export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, courses: { id: string; name: string }[], recover: (() => void) | null): Promise<Settings> {
   return new Promise((go) => {
@@ -15,6 +17,8 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
       const num = (get: () => number, set: (v: number) => void, min: number, max: number, _step: number) => { const i = document.createElement("input"); i.type = "number"; i.min = `${min}`; i.max = `${max}`; i.step = "any"; i.value = `${+get().toFixed(1)}`; i.onchange = () => { const v = Number(i.value); if (i.value !== "" && Number.isFinite(v)) set(Math.min(max, Math.max(min, v))); i.value = `${+get().toFixed(1)}`; save(); }; return i; };
       const pick = <K extends keyof Settings>(k: K, opts: [Settings[K], string][], redraw = false) => { const x: HTMLSelectElement = document.createElement("select"); opts.forEach(([v, t], i) => x.append(el("option", { value: `${i}`, textContent: t, selected: v === s[k] }))); x.onchange = () => { s[k] = opts[+x.value][0]; save(); if (redraw) draw(); }; return x; };
       const tick = (k: "ttKit" | "feelDraft" | "cornerBraking") => { const i = document.createElement("input"); i.type = "checkbox"; i.checked = s[k]; i.onchange = () => { s[k] = i.checked; save(); }; return i; };
+      const road = s.mode === "road"; if (road && BIKES.find((b) => b.id === s.bike)?.kind === "tt") s.bike = "tarmac-sl8";
+      const levels = LEVELS.map((l) => [l, LEVEL_NAME[l]] as [typeof l, string]), hint = (t: string) => el("p", { className: "note", textContent: t });
       const inch = 0.0254, imp = s.imperial, tt = BIKES.find((b) => b.id === s.bike)?.kind === "tt";
       const you = el("section", {}, el("h2", { textContent: "Rider" }),
         row("Units", pick("imperial", [[true, "Miles, pounds"], [false, "Kilometres, kilos"]], true)),
@@ -23,13 +27,13 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
         row("Threshold power (W)", num(() => s.ftp, (v) => { s.ftp = v; }, 60, 550, 5)),
         row("Jersey", pick("kit", KITS.map((k) => [k.id, k.name]))));
       const kinds = { "all-round": "All-round", aero: "Aero", climbing: "Climbing", tt: "Time trial" };
-      const bike = el("section", {}, el("h2", { textContent: "Bike" }), row("Bike", pick("bike", BIKES.map((b) => [b.id, `${kinds[b.kind]}: ${b.brand} ${b.model}`]), true), true),
-        tt ? row("TT position", pick("fit", [["amateur", "Typical amateur"], ["pro", "Wind-tunnel pro"]])) : row("Aero suit and TT helmet", tick("ttKit")),
-        el("p", { className: "note", textContent: tt ? "Time-trial bikes get no draft, and corner a little slower." : "You sit up when it is easy or sheltered, and get low when you are working in the wind. With the aero suit you hold a full tuck, but get no draft." }));
+      const bike = el("section", {}, el("h2", { textContent: "Bike" }), row("Bike", pick("bike", BIKES.filter((b) => !road || b.kind !== "tt").map((b) => [b.id, `${kinds[b.kind]}: ${b.brand} ${b.model}`]), true), true),
+        ...(road ? [hint("Road bikes only in a mass start. You sit up when it is easy or sheltered, and get low when you work in the wind.")] : [tt ? row("TT position", pick("fit", [["amateur", "Typical amateur"], ["pro", "Wind-tunnel pro"]])) : row("Aero suit and TT helmet", tick("ttKit")),
+        el("p", { className: "note", textContent: tt ? "Time-trial bikes get no draft, and corner a little slower." : "You sit up when it is easy or sheltered, and get low when you are working in the wind. With the aero suit you hold a full tuck, but get no draft." })]));
       const dir: [number, string][] = [[0, "North"], [45, "North-east"], [60, "East-north-east"], [90, "East"], [135, "South-east"], [180, "South"], [225, "South-west"], [270, "West"], [315, "North-west"]];
       const ride = el("section", {}, el("h2", { textContent: "Ride" }), row("Course", pick("course", courses.map((c) => [c.id, c.name])), true),
-        row("Mode", pick("mode", [["free", "Free ride with a group"], ["race", "Time trial, alone"]], true), true),
-        ...(s.mode === "race" ? [row("Laps", num(() => s.laps, (v) => { s.laps = Math.round(v); }, 1, 20, 1))] : [row("Riders with you", num(() => s.partners, (v) => { s.partners = Math.round(v); }, 0, 9, 1)), row("Their effort (W/kg)", num(() => s.partnerWkg, (v) => { s.partnerWkg = v; }, 1, 6, 0.1))]),
+        row("Mode", pick("mode", [["road", "Road race, 40 riders"], ["race", "Time trial"], ["free", "Free ride with a group"]], true), true),
+        ...(s.mode !== "free" ? [row("Laps", num(() => s.laps, (v) => { s.laps = Math.round(v); }, 1, 20, 1)), row("Ability", pick("ability", levels)), ...(road ? [row("Strategy", pick("tactics", levels)), row("Your role", pick("role", Object.entries(ROLE_NAME) as [RaceRole, string][])), row("How to win", pick("win", [["auto", "Let the director decide"], ...(Object.entries(PLAN_NAME) as [Plan, string][])]), true), hint("Ability sets how strong the others are. Strategy sets how they race: Cat 5 attacks on impulse, Pro rides to a plan.")] : [hint("Ability sets the times you are up against.")])] : [row("Riders with you", num(() => s.partners, (v) => { s.partners = Math.round(v); }, 0, 9, 1)), row("Their effort (W/kg)", num(() => s.partnerWkg, (v) => { s.partnerWkg = v; }, 1, 6, 0.1))]),
         row(`Wind (${imp ? "mph" : "km/h"})`, num(() => s.windMs * (imp ? 2.23694 : 3.6), (v) => { s.windMs = v / (imp ? 2.23694 : 3.6); }, 0, imp ? 30 : 50, 1)), row("Wind from", pick("windFrom", dir)),
         row("Brake for corners", tick("cornerBraking")), row("Graphics", pick("quality", [["low", "Low (720p)"], ["medium", "Medium (900p)"], ["high", "High (Full HD)"]])));
       const dev = el("section", {}, el("h2", { textContent: "Sensors and trainer" }));

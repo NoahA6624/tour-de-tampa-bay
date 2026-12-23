@@ -2,7 +2,7 @@ import { CRR_PAVEMENT } from "../sim/physics";
 import { crankCadence, FTMS, parseCsc, parseHeartRate, parseIndoorBike, parsePower, WAHOO, type CrankState } from "./protocol";
 
 export type Role = "trainer" | "power" | "hr" | "cadence";
-export interface Terrain { gradePct: number; headwindMs: number; cda: number; rho: number; draft: number; totalKg: number }
+export interface Terrain { gradePct: number; headwindMs: number; cda: number; rho: number; draft: number; totalKg: number; /** Coasting through a corner: let the pedals go light. */ ease?: boolean }
 interface Slot { name: string; device: BluetoothDevice; connected: boolean }
 interface Reading { value: number; at: number }
 
@@ -117,7 +117,7 @@ export class DeviceHub {
   update(t: Terrain) {
     if (!this.send || this.busy) return;
     const now = performance.now();
-    const grade = t.gradePct * this.difficulty, draft = this.feelDraft ? t.draft : 0, cw = t.cda * t.rho * (1 - draft);
+    const grade = t.ease ? Math.min(-2, t.gradePct * this.difficulty) : t.gradePct * this.difficulty, draft = t.ease ? 1 : this.feelDraft ? t.draft : 0, cw = t.cda * t.rho * (1 - draft);
     const changed = Math.abs(grade - this.last.grade) > 0.05 || Math.abs(cw - this.last.cw) > 0.01 || Math.abs(t.headwindMs - this.last.wind) > 0.3;
     if (now - this.last.at < 500 || (!changed && now - this.last.at < 5000)) return;
     this.last = { at: now, grade, cw, wind: t.headwindMs };

@@ -54,7 +54,7 @@ export class Cyclist {
     // Frame size goes with height, so bike and rider are scaled together. Weight for height shows as bulk.
     this.group.scale.setScalar(Math.min(1.06, Math.max(0.94, r.heightM / 1.8)));
     const [skin, hair, face] = PEOPLE[(index * 5) % PEOPLE.length], m = (this.model = riderModel(this.tt ? "tt" : "road")), J = m.joints; this.face = face;
-    this.mat = bodyMaterial(kit, { skin, hair, long: this.suit, gloves: !this.suit && index % 4 !== 3, number: index * 10 + 1, build: Math.min(0.009, Math.max(-0.002, (r.massKg / r.heightM ** 2 - 21.8) * 0.0016)), stubble: [0.35, 0.7, 0.15, 0.5][index % 4] }, noise);
+    this.mat = bodyMaterial(kit, { skin, hair, long: this.suit, gloves: !this.suit && index % 4 !== 3, number: Math.floor(index / 5) * 10 + (index % 5) + 1, build: Math.min(0.009, Math.max(-0.002, (r.massKg / r.heightM ** 2 - 21.8) * 0.0016)), stubble: [0.35, 0.7, 0.15, 0.5][index % 4] }, noise);
     this.body = new THREE.SkinnedMesh(m.bodies[face], this.mat); this.body.castShadow = this.body.receiveShadow = true; this.body.frustumCulled = false;
     const bones = RIDER_BONES.map((n) => { const q = (this.bones[n] = new THREE.Bone()); q.position.copy(J[n]); this.group.add(q); return q; });
     this.group.add(this.body); this.group.updateMatrixWorld(true); this.body.bind(new THREE.Skeleton(bones), this.body.matrixWorld);
@@ -83,9 +83,9 @@ export class Cyclist {
   }
 
   /** Head and shoulders are left out when looking through this rider's eyes; the arms, hands and bike stay. */
-  set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.headGear.visible = !on; for (const e of this.extras) if (e.parent === this.bones.head) e.visible = !on; }
+  set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.mat.look.armCut.value = this.tt ? 0.03 : 0.62; this.headGear.visible = !on; for (const e of this.extras) if (e.parent === this.bones.head) e.visible = !on; }
   /** Where the camera sits for the rider's own view, in the bike's space. */
-  get eye() { return this.tt ? V(0, 1.40, 0.10) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.04 + 0.10 * this.stand); }
+  get eye() { return this.tt ? V(0, 1.36, 0.24) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.04 + 0.10 * this.stand); }
 
   update(r: RiderState, dt: number, distance = 0) {
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);

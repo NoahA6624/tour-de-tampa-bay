@@ -38,7 +38,7 @@ export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: 
   const add = (from: number, to: number, fence: boolean, density: number, side = 0) => { for (let s = from; s <= to; s += st) { const i = Math.floor(course.wrap(s) / st); for (const k of [0, 1]) if (!side || k === (side > 0 ? 1 : 0)) { if (fence) barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], density); } } };
   add(0, d.length, false, 0.035);
   add(-420, 160, true, 1.1); add(-120, 40, true, 2);
-  if (!race) for (const s of d.segments) add(s.atKm * 1000 - 170, s.atKm * 1000 + 40, true, 0.8);
+  for (const km of race ? d.timeChecks : d.segments.map((s) => s.atKm)) add(km * 1000 - 170, km * 1000 + 40, true, 0.8);
   for (let i = 0; i < n; i++) if (Math.abs(d.curv[i]) > 0.025) add(i * st - 45, i * st + 40, true, 0.55);
   for (const k of [0, 1] as const) for (let i = 0; i < n; i++) { const g = gaps[k][i]; if (g === MOUTH) { barrier[k][i] = 1; crowd[k][i] = Math.max(crowd[k][i], 0.3); } else if (g) { barrier[k][i] = g === MEDIAN && k === 0 ? 1 : 0; crowd[k][i] = 0; } }
   // Nobody stands on the water beside a bridge; the railing does the fencing there.
@@ -121,6 +121,14 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
     for (const x of [-W / 2, W / 2]) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.75, 4.6, 0.6), std({ map: pillar, roughness: 0.6 })); c.position.set(x, 2.3, 0); c.castShadow = true; o.add(c); }
     o.position.set(p.x, p.y, p.z); o.rotation.y = Math.atan2(p.tx, p.tz); return o;
   });
+  /** A line painted across the road. */
+  const paint = (s: number, depth: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void) => piece(s, () => {
+    const p = course.pose(s), m = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 - 0.3, depth).rotateX(-Math.PI / 2), std({ map: sign(2048, Math.round((2048 * depth) / (hw * 2)), draw), roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); m.receiveShadow = true;
+    m.position.set(p.x, p.y + 0.035, p.z); m.rotation.y = Math.atan2(p.tx, p.tz) + Math.PI; return m;
+  });
+  paint(0, 3, (c, w, h) => { c.fillStyle = "#f4f4f0"; c.fillRect(0, 0, w, h); c.fillStyle = "#14171a"; const q = w / 32; for (let y = 0; y < 2; y++) for (let x = 0; x < 32; x++) if ((x + y) % 2) { c.fillRect(x * q, y * q, q, q); c.fillRect(x * q, h - (y + 1) * q, q, q); } c.fillStyle = "#0a7f8c"; fit(c, "TOUR OF TAMPA BAY", HEAD, w * 0.7, 230); c.fillText("TOUR OF TAMPA BAY", w / 2, h / 2 + 8); });
+  const line = (km: number, col: string) => paint(km * 1000, 0.5, (c, w, h) => { c.fillStyle = col; c.fillRect(0, 0, w, h); });
+  if (race) for (const km of d.timeChecks) line(km, "#f4c430"); else for (const s of d.segments) line(s.atKm, s.type === "sprint" ? "#1f9d55" : "#f4f4f0");
   const head = (text: string, sub: string, bg: string, fg: string, acc: string, dots?: string) => sign(2048, 272, (c, w, h) => {
     c.fillStyle = bg; c.fillRect(0, 0, w, h); if (dots) { c.fillStyle = dots; for (let y = 0; y < 5; y++) for (let x = 0; x < 40; x++) { c.beginPath(); c.arc(x * 56 + (y % 2) * 28, y * 62 + 10, 17, 0, 7); c.fill(); } c.fillStyle = bg; c.fillRect(w * 0.16, 28, w * 0.68, h - 56); }
     if (!dots) wave(c, w, h, h * 0.86, acc); c.fillStyle = fg; fit(c, text, HEAD, w * 0.66, 178); c.fillText(text, w / 2, h * 0.43); c.font = "700 42px Arial"; c.fillText(sub, w / 2, h * 0.8 - (dots ? 4 : 10));
@@ -131,6 +139,8 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
     const green = s.type === "sprint";
     gantry(s.atKm * 1000, () => [green ? head("SPRINT", s.name.toUpperCase(), "#1f9d55", "#ffffff", "#ffffff") : head("KOM", s.name.toUpperCase(), "#ffffff", "#c81d25", "#c81d25", "#c81d25"), head("TOUR OF TAMPA BAY", s.name.toUpperCase(), "#0a7f8c", "#ffffff", "#f4c430"), post(green ? "#1f9d55" : "#ffffff", green ? "#ffffff" : "#c81d25", green ? "SPRINT" : "MOUNTAIN")]);
   }
+  // A time trial has clocks where a road race has sprints.
+  else d.timeChecks.forEach((km, i) => gantry(km * 1000, () => [head(`TIME CHECK ${i + 1}`, "TOUR OF TAMPA BAY", INK, "#f4c430", "#0a7f8c"), head("TOUR OF TAMPA BAY", "ST. PETERSBURG", "#0a7f8c", "#ffffff", "#f4c430"), post(INK, "#f4c430", `TIME CHECK ${i + 1}`)]));
   // The red kite at one kilometre to go.
   gantry(d.length - 1000, () => [head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), head("1 KM", "TO GO", "#c8102e", "#ffffff", "#ffffff"), post("#c8102e", "#ffffff", "FLAMME ROUGE")]);
   // Distance-to-go boards on both sides.

@@ -8,6 +8,8 @@ import json, math, pathlib, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance
 from scipy import ndimage
+
+from racing_line import racing_line
 from scipy.spatial import cKDTree
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -187,24 +189,11 @@ for k in range(1, cnt + 1):
 elev = ndimage.gaussian_filter1d(raw_y, 14, mode="wrap")
 elev = np.maximum(elev, 0.6)
 
-# Racing line: minimise bending inside the usable road (outside - apex - outside), as riders do.
-# Minimising length instead would hug the inside kerb and make every corner far too tight.
-limit, off = cfg["roadHalfWidth"] - 1.2, np.zeros(N)
-for k, rounds in ((8, 4000), (4, 6000), (2, 3000)):
-    for _ in range(rounds):
-        q = C + NRM * off[:, None]
-        near, far = np.roll(q, k, 0) + np.roll(q, -k, 0), np.roll(q, 2 * k, 0) + np.roll(q, -2 * k, 0)
-        off = np.clip(off + .5 * np.einsum("ij,ij->i", (4 * near - far) / 6 - q, NRM), -limit, limit)
-off = ndimage.gaussian_filter1d(off, 2, mode="wrap")
-q = C + NRM * off[:, None]
-a, b, c = np.roll(q, 4, 0), q, np.roll(q, -4, 0)
-la, lb, lc = np.hypot(*(b - a).T), np.hypot(*(c - b).T), np.hypot(*(c - a).T)
-cross = (b - a)[:, 0] * (c - b)[:, 1] - (b - a)[:, 1] * (c - b)[:, 0]
-curv = ndimage.gaussian_filter1d(2 * cross / np.maximum(la * lb * lc, 1e-6), 1.5, mode="wrap")
+off, curv = racing_line(C[:, 0], C[:, 1], cfg["roadHalfWidth"])
 
 course = dict(id=cfg["id"], name=cfg["name"], stage=cfg["stage"], closedLoop=cfg["closedLoop"], step=step, length=step * N,
               roadHalfWidth=cfg["roadHalfWidth"], origin=dict(lon=CLON, lat=CLAT, mx=MX, my=MY), size=[SIZE_X, SIZE_Z],
-              segments=cfg["segments"], bridges=decks,
+              segments=cfg["segments"], timeChecks=cfg.get("timeChecks", []), bridges=decks,
               x=np.round(C[:, 0], 2).tolist(), z=np.round(C[:, 1], 2).tolist(), y=np.round(elev, 3).tolist(),
               line=np.round(off, 2).tolist(), curv=np.round(curv, 5).tolist())
 tree_c = cKDTree(C)

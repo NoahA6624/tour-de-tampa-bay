@@ -21,12 +21,14 @@ export interface RiderState extends RiderSpec {
   s: number; v: number; power: number; cadence: number;
   /** Offset from the road centre in metres, positive to the right. */
   lateral: number; lateralGoal: number;
-  draft: number; grade: number; pose: Pose; x: number; z: number; braking: boolean;
+  draft: number; grade: number; pose: Pose; x: number; z: number;
+  /** A corner is setting the speed, so there is nothing to gain from pedalling. */
+  braking: boolean;
 }
 export interface RideOptions {
   cornerBraking: boolean;
-  /** Race mode hides sprint and KOM points that do not belong in this stage. */
-  mode: "free" | "race" | "road";
+  /** Off where sprint and KOM points do not belong, as in a prologue. */
+  segments: boolean;
 }
 export interface SegmentResult { segment: Segment; seconds: number; lap: number }
 
@@ -86,7 +88,7 @@ export class Ride {
   get lap() { return Math.floor(this.player.s / this.course.length); }
   get lapTime() { return this.time - this.lapStart; }
   get activeSegments(): { segment: Segment; index: number }[] {
-    return this.opt.mode === "race" ? [] : this.course.d.segments.map((segment, index) => ({ segment, index }));
+    return !this.opt.segments ? [] : this.course.d.segments.map((segment, index) => ({ segment, index }));
   }
   segmentRunning(i: number) { const t = this.segStart.get(i); return t === undefined ? null : this.time - t; }
 
@@ -118,7 +120,7 @@ export class Ride {
     // Away from the racing line the available radius is tighter, so the corner has to be taken slower.
     const offLine = 1 - Math.min(0.15, 0.03 * Math.max(0, Math.abs(r.lateral - p.line) - 0.8));
     const corner = this.opt.cornerBraking ? this.course.limit(r.s, r.grip) * offLine : Infinity, limit = Math.min(corner, r.cap ?? Infinity);
-    r.braking = r.v > corner + 0.15;
+    r.braking = r.v > corner - 0.1;
     r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit, curv: p.curv }, dt);
     r.s += r.v * dt * this.course.gain(r.s, r.lateral);
     r.grade = p.grade;
@@ -213,6 +215,6 @@ export class Ride {
       }
       if (crossed(start)) this.segStart.set(index, when(start));
     });
-    if (Math.floor(b / L) > Math.floor(a / L)) { const t = when(0); this.laps.push(t - this.lapStart); this.lapStart = t; }
+    if (b >= L && Math.floor(b / L) > Math.floor(a / L)) { const t = when(0); this.laps.push(t - this.lapStart); this.lapStart = t; }
   }
 }

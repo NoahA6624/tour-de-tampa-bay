@@ -1,0 +1,14 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { Course } from "../src/sim/course";
+import { buildField } from "../src/sim/field";
+import { makeRider } from "../src/sim/ride";
+import { fieldTimes, timeChecks } from "../src/sim/timetrial";
+
+it("times a field over the prologue at T1 and the finish", async () => {
+  const course = new Course(JSON.parse(readFileSync("public/courses/prologue/course.json", "utf8"))), env = { rho: 1.18, windX: 0, windZ: 0 }, me = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tt2"), checks = timeChecks(course, 1);
+  expect(checks.map((c) => c.name)).toEqual(["T1", "Finish"]); expect(checks[0].at).toBe(3930);
+  const speed = async (level: "cat4" | "pro") => { const f = await fieldTimes(course, env, buildField(me, "helper", level, course, 5), me, level === "pro", checks, () => {}); expect(f.length).toBe(39); for (const q of f) { expect(q.times.length).toBe(2); expect(q.times[1]).toBeGreaterThan(q.times[0]); } return f.map((q) => (course.length / q.times[1]) * 3.6).sort((a, b) => b - a); };
+  const cat4 = await speed("cat4"), pro = await speed("pro"); console.log("prologue km/h: cat 4", cat4[0].toFixed(1), cat4[38].toFixed(1), "pro", pro[0].toFixed(1), pro[38].toFixed(1));
+  expect(pro[0]).toBeGreaterThan(48); expect(pro[0]).toBeLessThan(56); expect(cat4[0]).toBeLessThan(pro[19]);
+});
