@@ -1,6 +1,7 @@
 import { COURSES } from "./courses";
 import { DeviceHub } from "./devices/hub";
-import { buildField, dress, type Team } from "./sim/field";
+import { buildField, dress, planAll, playerRacer, type Role, type Team } from "./sim/field";
+import { changePlan } from "./sim/jobs";
 import { CRIT_MINUTES, TACTICS } from "./sim/levels";
 import { aeroMultiplier, normal, rng } from "./sim/profiles";
 import { Race } from "./sim/race";
@@ -8,7 +9,7 @@ import { makeRider, Ride } from "./sim/ride";
 import { chosen, describe, liveWeather, rideEnv, type Weather } from "./sim/weather";
 import { jerseys, loadTours, nextStage, overallNow, record as addStage, roadRows, saveTour, stageSeed, tourField, trialRows, type Row, type Tour } from "./sim/tour";
 import { bestTimes, fieldTimes, keepBest, timeChecks } from "./sim/timetrial";
-import { showBriefing } from "./ui/briefing";
+import { showBus } from "./ui/bus";
 import { screenshot, ScreenRecorder } from "./ui/capture";
 import { button, clock, el, ordinal } from "./ui/dom";
 import { Hud } from "./ui/hud";
@@ -17,8 +18,8 @@ import { preview } from "./ui/preview";
 import { Recorder } from "./ui/recorder";
 import { raceTable, trialTable } from "./ui/results";
 import { loadSettings, type Settings } from "./ui/settings";
-import { showSetup } from "./ui/setup";
-import { showTours, stageTitle, standings } from "./ui/stagerace";
+import { showMenu } from "./ui/menu";
+import { stageTitle, standings } from "./ui/stagerace";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
 const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], GROUP_KITS = ["ybor", "lakewood", "tarpon", "gulfport", "dunedin"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
@@ -29,7 +30,7 @@ const pointsCount = (s: Settings) => s.mode === "free" || (s.mode === "road" && 
 
 function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>, weather: Weather) {
   const road = s.mode === "road", env = rideEnv(weather);
-  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, ttKit: s.ttKit && !road }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) && !(road && files.course.d.criterium) });
+  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, /* For a time trial on a road bike. It would switch off drafting anywhere else. */ ttKit: s.ttKit && !s.ttBike && s.mode === "race" }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) && !(road && files.course.d.criterium) });
   if (s.mode === "free" && s.partners) {
     const r = rng(2026); ride.addPartners(Array.from({ length: s.partners }, (_, i) => { const m = 72 + normal(r) * 6; return makeRider(i + 1, NAMES[i], { massKg: m, heightM: 1.79 + normal(r) * 0.05 + (m - 72) * 0.004, aero: aeroMultiplier("rouleur", 0, r) }, GROUP_BIKES[i % GROUP_BIKES.length]); }));
     ride.partnerPower = s.partnerWkg * 72;
@@ -39,17 +40,16 @@ function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>, we
 
 async function main() {
   const s = await loadSettings(), auto = new URLSearchParams(location.search), testing = auto.has("auto");
-  // ?auto=250 skips the setup page and rides at that power; used for testing.
+  // ?auto=250 skips the menus and rides at that power; used for testing.
   if (testing) for (const k of ["quality", "bike", "mode", "course", "ability", "tactics", "role", "win", "weather"] as const) { const v = auto.get(k); if (v) (s as unknown as Record<string, string>)[k] = v; }
   if (testing && !auto.has("weather")) s.weather = "clear";
-  let looking = auto.has("preview"), tour: Tour | null = testing && auto.has("tour") ? loadTours()[0] ?? null : null, open = location.hash.startsWith("#race=") ? location.hash.slice(6) : "";
-  if (!testing) for (;;) {
-    if (!open) { const choice = await showSetup(ui, s, hub, COURSES, Recorder.unfinished()); looking = choice === "preview"; if (choice !== "tour") break; }
-    tour = await showTours(ui, s, hub, open || loadTours().find(nextStage)?.id); open = ""; history.replaceState(null, "", location.pathname); if (tour) break;
-  }
+  let looking = auto.has("preview"), tour: Tour | null = testing && auto.has("tour") ? loadTours()[0] ?? null : null;
+  const open = location.hash.startsWith("#race=") ? location.hash.slice(6) : "";
+  if (!testing) { const choice = await showMenu(ui, s, hub, Recorder.unfinished(), open); looking = choice.go === "preview"; if (choice.go === "stage") tour = choice.tour; if (open) history.replaceState(null, "", location.pathname); }
   const stage = tour && nextStage(tour), day = tour ? tour.results.length + 1 : 0; if (!stage) tour = null;
   // A stage sets the course and the rules. These choices are for this ride only and are not saved as settings.
   if (tour && stage) Object.assign(s, { course: stage.course, mode: stage.mode, laps: stage.laps, minutes: stage.minutes, ability: tour.ability, tactics: tour.tactics, role: tour.role, win: "auto", bike: tour.bikes[stage.mode], kit: tour.teams[0].kit });
+  else if (!testing && s.ttBike && (s.mode === "race" || (s.mode === "free" && s.aeroRide))) s.bike = s.ttBike;
   if (looking) { s.mode = "free"; s.partners = 0; }
   const crit = !!COURSES.find((c) => c.id === s.course)?.crit; if (crit && s.mode === "race") s.mode = "road";
   if (s.mode === "road" && s.bike.startsWith("tt")) s.bike = "tarmac-sl8";
@@ -64,9 +64,16 @@ async function main() {
   if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
   let field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
-    const teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed); if (!tour) dress(teams, s.kit, seed); if (s.win !== "auto") teams[0].plan = s.win;
+    let teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed, s.teams, s.perTeam); if (!tour) dress(teams, s.kit, seed);
+    const minutes = crit ? s.minutes || CRIT_MINUTES[s.ability] : 0, chosenPlan = (role: Role) => { if (s.win !== "auto") changePlan(teams[0], s.win, role); }; chosenPlan(s.role);
+    // The same riders with new jobs: in a one-day race only the player's own entry changes.
+    const replan = (role: Role) => { if (tour) return tourField(tour, p, role, course); const us = teams[0], i = us.riders.findIndex((q) => q.r === p); us.riders[i] = playerRacer(p, role, s.ability); planAll(teams, course, role); chosenPlan(role); return teams; };
+    if (!testing && (tour || s.mode === "road")) {
+      load.remove(); const met = await showBus(ui, { course, title: COURSES.find((c) => c.id === s.course)!.title, weather: describe(weather, s.imperial), wet: weather.rain > 0 || weather.clouds > 0.8, imperial: s.imperial, trial: s.mode === "race", laps: crit ? 1 : s.laps, minutes, points: pointsCount(s), tour, role: s.role, teams, replan, save: () => { if (tour) saveTour(tour); } });
+      teams = field = met.teams; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
+    }
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
-    else { if (!testing) { load.remove(); await showBriefing(ui, teams[0], p, s.role, tour && overallNow(tour)); } race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), crit ? s.minutes || CRIT_MINUTES[s.ability] : 0, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
+    else { race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), minutes, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
   }
   if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit));
   else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit));
@@ -104,7 +111,7 @@ async function main() {
       after = [el("section", {}, el("h2", { textContent: last ? "Final standings" : `Standings after stage ${day}` }), standings(t)), el("div", { className: "acts" }, note, again)];
     } else if (tour) after = [el("p", { textContent: `Stage ${day} does not count until you finish it. Ride it again from the stage race page.` })];
     const save = el("button", { className: "go", textContent: "Save ride file" }); save.disabled = rec.samples.length < 2; save.onclick = () => { rec.save(ride); save.textContent = "Saved to Downloads"; };
-    ui.append(el("div", { className: "end" }, el("h1", { textContent: heading }), el("dl", {}, item("Time", clock(t, true)), item(s.imperial ? "Miles" : "Kilometres", (gone / U).toFixed(2)), item(s.imperial ? "Average mph" : "Average km/h", t ? ((gone / t) * 3600 / U).toFixed(1) : "0"), item("Average watts", `${Math.round(rec.averagePower)}`)), ...(table ? [el("div", { className: "tables" }, el("section", {}, ...(tour ? [el("h2", { textContent: `Stage ${day}: ${stageTitle(stage!)}` })] : []), table), ...after.slice(0, 1))] : after), ...(table ? after.slice(1) : []), el("div", { className: "acts" }, save, ...(tour ? [button("Back to the stage race", () => { location.hash = `race=${tour!.id}`; location.reload(); }, "go")] : []), button("Back to setup", () => { location.href = location.pathname; })), el("p", { textContent: "Upload the file at strava.com/upload/select, or in Garmin Connect under Import Data. Strava files it as a Virtual Ride." })));
+    ui.append(el("div", { className: "end" }, el("h1", { textContent: heading }), el("dl", {}, item("Time", clock(t, true)), item(s.imperial ? "Miles" : "Kilometres", (gone / U).toFixed(2)), item(s.imperial ? "Average mph" : "Average km/h", t ? ((gone / t) * 3600 / U).toFixed(1) : "0"), item("Average watts", `${Math.round(rec.averagePower)}`)), ...(table ? [el("div", { className: "tables" }, el("section", {}, ...(tour ? [el("h2", { textContent: `Stage ${day}: ${stageTitle(stage!)}` })] : []), table), ...after.slice(0, 1))] : after), ...(table ? after.slice(1) : []), el("div", { className: "acts" }, save, ...(tour ? [button("Back to the stage race", () => { location.hash = `race=${tour!.id}`; location.reload(); }, "go")] : []), button("Back to the home screen", () => { location.href = location.pathname; })), el("p", { textContent: "Upload the file at strava.com/upload/select, or in Garmin Connect under Import Data. Strava files it as a Virtual Ride." })));
   }
 
   let last = performance.now();

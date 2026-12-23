@@ -1,6 +1,6 @@
 # How the racing works
 
-Forty riders in eight teams of five. Every rider obeys the same physics as you and tires the same way. Their choices are made about once a second; their speed always comes from watts.
+Forty riders in eight teams of five, unless you choose otherwise: 2 to 10 teams of 2 to 8, and up to 60 riders in all. Every rider obeys the same physics as you and tires the same way. Their choices are made about once a second; their speed always comes from watts.
 
 ## Ability and strategy are separate
 
@@ -24,21 +24,52 @@ Riders only lose the bunch when their reserve is spent and they can no longer ho
 ## What teams do
 
 - Each team works out its chance in a bunch sprint. The quick ones want it together, so they ride tempo, chase, keep their sprinter near the front and lead out. The others attack, go late, or pace the climbs.
-- Nobody chases a teammate, unless a big group has gone with only one of theirs in it.
+- Nobody chases a teammate, unless a big group has gone with only one of theirs in it. With fewer than five teams it can happen that all of them have a rider in front. Then the team with the slowest finisher there does the chasing.
 - Nobody gets a free gap by riding a little harder. The front of the bunch takes the wheel, so it takes a real attack to get clear.
 - A break is given room according to how far is left, then brought back.
 
 In the hills a team protects its best climber, by threshold watts per kilo. On flatter courses it protects its fastest finisher or its strongest rider, whichever suits the plan.
 
+## Smaller and bigger fields
+
+The numbers were set for forty riders. In other fields the rate of attacks and how many follow one go with the square root of the size, so 10 riders attack half as often as 40. A small field also has fewer riders sharing the pace. What counts as a good chance in a sprint, or as one of the best climbers, depends on how many teams there are. All of this is an **estimate**, checked by simulating races.
+
+Sixty is the limit because of how the bigger races went, not because of speed. In simulated pro races with 70 or 80 riders in the hills, the bunch split into so many groups that some riders were left behind with a third of their reserve unspent.
+
 ## Stage races
 
-A one-day race is ridden to win that day. In a stage race every team first decides what it is there for, from its riders and the stages to come:
+A one-day race is ridden to win that day. In a stage race every director first works out what the team can expect from each goal: **the chance that it comes off, times what it is worth**.
 
-- **The overall:** the four teams whose best rider should gain the most time in the time trials and the hills. If every stage is flat, that is whoever can win the bonus seconds.
-- **Stage wins:** everybody else.
-- **Both:** a team that also has a better than 12% chance in a bunch sprint. It rides for its sprinter on flat days, while one helper stays with the rider for the overall and does no other work.
+| Goal | Worth | Chance comes from |
+|---|---|---|
+| The overall | 100 | Time each rider should gain in the time trials and hills still to come, plus their gap now |
+| A stage | 16 | Sprint speed on flat days (60% of them end in a bunch sprint), climbing in the hills, power against the clock |
+| Green or polka dots | 30 | Points so far, and what the best rider for it can still win |
+| Another day in yellow | 10 | Added for the team that has it |
 
-You can see every team's goal on the race page, and change your own before any stage.
+In the UCI rankings for the biggest races the overall pays about six times a stage or a jersey. Jerseys count for more here, so there is a race for them. The worth and the chances are **estimates**.
+
+The best goal comes first, and a team takes a second one if it is worth at least 45% of the first. **Nobody has more than two.** That gives five kinds of team:
+
+- **The overall:** everybody looks after one rider. It may add a jersey.
+- **The overall and sprints:** it rides for its sprinter on flat days, while half the helpers left over stay with the rider for the overall and do no other work.
+- **Stage wins**, perhaps with a jersey.
+- **Stage wins, one rider free for the overall:** that rider races for it alone, and the others work for the stage.
+- **A jersey first**, with stages when they come up.
+
+In 40 simulated five-stage races, about half of the teams had the overall as one of their two goals with the whole team behind it, one in five to eight left a rider free to race for it alone, and the rest came for stages and jerseys.
+
+It is worked out again every morning. A team in yellow nearly always defends it, because it is worth a lot and already in hand. If a team can expect clearly more from its other goal, its rider for the overall is left to race alone. Your own team keeps to the goals you choose, and it always defends yellow.
+
+### What directors know
+
+Directors never see the other teams' numbers, before the race or on the radio. They have their own riders' figures, the type of every rival, and the spread that riders at this level are drawn from, so they can judge where their own riders stand. Each rival starts as a guess from that spread.
+
+Results sharpen the guess. A time trial says something about power, a hilly stage about climbing, and the front third of a flat finish about sprinting. In a made-up five-stage race that cut the average mistake about a rival's power from 7.6% to 4.1%, and about sprinting, the hardest to read, from 7.6% to 6.2%.
+
+During a race your director also judges how tired rivals look, which a good one gets nearly right.
+
+Some directors are better at it than others: they read more into a result and start with a truer picture. Higher levels have better ones on average. How good they are, and how much a result can mislead them, are **estimates**.
 
 Each morning the director adds the time a rider should still gain to where they stand now. So a climber who is well down stays protected while Brooksville is to come. With only flat stages left, a rider in the first three is protected whatever the forecast. A team drops the overall for stages once its rider can no longer win it. A team there only for the overall saves its legs on flat days before the hills.
 
@@ -46,7 +77,7 @@ Time trial gains come from power and drag. In the hills, each 1% more threshold 
 
 ### Green and polka dots
 
-Up to three teams set out after each jersey. The strongest sprint teams go for green. Teams here for stage wins go for whichever suits their riders better, and the polka dots are theirs alone. Teams here only for the overall go for neither. You can change your own team's choice before any stage. Ride as a sprinter and you go for green yourself, or as a breakaway rider and you go for the polka dots. In any other role a teammate does, unless you are the one who has won the points. A rider who is protected for the overall never goes in a break for a jersey.
+A team sets out after a jersey if it has room for a second goal and its director rates its rider among the best three of eight for it, or the same share of another field. Directors decide this alone, so it varies: usually one to three teams each, sometimes four or five. In about a third of them nobody chose the polka dots before the start, and in a quarter nobody chose green. Teams can still take one up later, once a rider of theirs is in the first three. Riders with a real chance overall leave the polka dots to others. You can change your own team's choice before any stage. Ride as a sprinter and you go for green yourself, or as a breakaway rider and you go for the polka dots. In any other role a teammate does, unless you are the one who has won the points. A rider who is protected for the overall never goes in a break for a jersey, and nobody does while the team defends yellow.
 
 Every morning the director looks at the points again. A team gives up a jersey once its rider is further behind than half of what they can hope to win. A hilly finish counts little towards that for a sprinter. Your own choice stands for as long as it is possible at all. A team with no jersey to chase takes one up if a rider of theirs has got into the first three.
 
@@ -65,6 +96,11 @@ Then the directors look at the standings:
 Rivals carry about 15% of a day's work into the next stage, and their threshold varies by about 1% from day to day. Both are **estimates**. Your own legs are your own, so nothing is added to you.
 
 If you choose **Attack in turns, then send one late**, your teammates go one after another to wear the others down, and the team leader waits for the last few miles.
+
+### The race goal and today's goal
+A team has a goal for the whole race (two at most, from the overall, stage wins and a jersey) and a separate goal for each day. They can differ: a team after the polka dots saves its legs on a flat stage the day before the hills, unless it has a sprinter who can win there.
+
+The meeting on the team bus shows both on one page with the course, and the player can change either. Other teams' goals stay hidden. It also gives every rider a job, taken from the same rules the race uses. The player can work for the team, have the team ride for them, sprint, or go in the break. A player who works for the team is never made leader, unless they wear yellow: then the team defends it. If the player picks a plan the director did not suggest, the team rides for whoever suits it best.
 
 ## The sports director
 

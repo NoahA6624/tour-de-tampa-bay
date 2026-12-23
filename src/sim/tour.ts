@@ -2,18 +2,19 @@ import { courseInfo } from "../courses";
 import type { Course } from "./course";
 import { Energy } from "./energy";
 import { planAll, playerRacer, type Overall, type Role, type Team } from "./field";
-import { chooseGoals, HILLY, type Aim, type Day, type Goal } from "./goals";
+import { chooseGoals, HILLY, type Aim, type Day, type Goal, settle } from "./goals";
 import { ABILITY, type Level } from "./levels";
 import { suits, TRIAL_POINTS, type Prize } from "./prizes";
 import { normal, rng, type Specialty } from "./profiles";
 import type { Race } from "./race";
 import { makeRider, type RiderState } from "./ride";
+import { scoutFor } from "./scouting";
 import type { Splits } from "./timetrial";
 
 /** One day of a stage race. `laps` counts for road stages and time trials, `minutes` for criteriums. */
 export interface Stage { course: string; mode: "race" | "road"; laps: number; minutes: number }
 interface SavedRider { id: number; name: string; specialty: Specialty; massKg: number; heightM: number; aero: number; bike: string; cp: number; wPrime: number; peak: number }
-/** A gap in `riders` is the player's place, whose own numbers come from the setup page every day. */
+/** A gap in `riders` is the player's place, whose own numbers come from the settings every day. */
 interface SavedTeam { name: string; kit: string; riders: (SavedRider | null)[]; /** Missing in races saved before teams had goals. */ goal?: Goal }
 export interface Row { id: number; place: number; time: number; bonus: number; points: number; climb: number; down: number }
 export interface Result { mode: Stage["mode"]; at: number; rows: Row[] }
@@ -30,10 +31,10 @@ export function critSprints(minutes: number, km: number) { const each = (km / 42
 /** The stages as a director sees them in the race book. */
 export const raceBook = (stages: Stage[]): Day[] => stages.map((s) => { const c = courseInfo(s.course); return { title: c?.title ?? s.course, kind: s.mode === "race" ? "trial" : (c?.up ?? 0) > HILLY ? "hills" : "flat", km: s.minutes ? (s.minutes / 60) * 40 : (c?.km ?? 0) * s.laps, sprints: s.mode === "race" ? 0 : s.minutes ? critSprints(s.minutes, c?.km ?? 2) : (c?.sprints ?? 0) * s.laps, climbs: s.mode === "race" || s.minutes ? 0 : (c?.climbs ?? 0) * s.laps }; });
 /** A team's goal. The player can change role from day to day: a leader rides for the overall, a sprinter for the sprints. */
-export function goalOf(t: Tour, i: number, role = t.role): Goal | undefined { const g = t.teams[i].goal; return g && !i ? { ...g, gc: role === "leader" ? 0 : g.gc, fast: role === "sprinter" ? 0 : g.fast, hunters: g.hunters && { points: suits(role, "points") ? 0 : g.hunters.points, climb: suits(role, "climb") ? 0 : g.hunters.climb } } : g; }
-/** Our own team's goal can be changed at any time. */
-export function setAim(t: Tour, aim: Aim) { const g = t.teams[0].goal; if (g) g.aim = aim; }
-export function setPrize(t: Tour, prize: Prize | null) { const g = t.teams[0].goal; if (g) g.prize = prize; }
+export function goalOf(t: Tour, i: number, role = t.role): Goal | undefined { const own = t.teams[i].goal, g = own && settle(own, !i); return g && !i ? { ...g, gc: role === "leader" ? 0 : g.gc, fast: role === "sprinter" ? 0 : g.fast, hunters: g.hunters && { points: suits(role, "points") ? 0 : g.hunters.points, climb: suits(role, "climb") ? 0 : g.hunters.climb } } : g; }
+/** Our own team's goal can be changed at any time. The newest choice stands when the two don't go together. */
+export function setAim(t: Tour, aim: Aim) { const g = t.teams[0].goal; if (g) { g.aim = aim; if (aim === "both" || aim === "free") g.prize = null; } }
+export function setPrize(t: Tour, prize: Prize | null) { const g = t.teams[0].goal; if (g) { g.prize = prize; if (prize) g.aim = g.aim === "both" ? "gc" : g.aim === "free" ? "stages" : g.aim; } }
 
 export function createTour(o: Pick<Tour, "name" | "seed" | "ability" | "tactics" | "stages" | "bikes" | "role">, field: Team[]): Tour {
   const goals = chooseGoals(field, raceBook(o.stages), o.role), teams = field.map((t, i) => ({ name: t.name, kit: t.kit, riders: t.riders.map((q) => (q.r.id === 0 ? null : { id: q.r.id, name: q.r.name, specialty: q.specialty, massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero ?? 1, bike: q.r.bike.id, cp: q.energy.cp0, wPrime: q.energy.wPrime0, peak: q.energy.peak })), goal: goals[i] }));
@@ -45,17 +46,19 @@ export const stageSeed = (t: Tour) => t.seed + 7919 * (t.results.length + 1);
 /** Everybody on the start line, with the legs they have today. */
 function lineUp(t: Tour, player: RiderState, role: Role): Team[] {
   const R = rng(stageSeed(t) + 5), fit = t.ability === "pro" || t.ability === "cat1" ? "pro" : "amateur";
+  const book = raceBook(t.stages), watched = t.results.map((q, i) => ({ day: book[i], rows: q.rows }));
   return t.teams.map((s, team) => {
     const riders = s.riders.map((q) => {
       if (!q) return playerRacer(player, role, t.ability);
       const day = 1 + FORM * Math.max(-2, Math.min(2, normal(R))), r = makeRider(q.id, q.name, { massKg: q.massKg, heightM: q.heightM, aero: q.aero }, q.bike, fit, q.cp), energy = new Energy(q.cp * day, q.wPrime, q.peak, q.massKg, ABILITY[t.ability]);
       energy.load = t.tired[q.id] ?? 0; return { r, team, specialty: q.specialty, energy };
     });
-    return { name: s.name, kit: s.kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0] } as Team;
+    return { name: s.name, kit: s.kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0], scout: scoutFor(t.ability, t.seed, team, watched) } as Team;
   });
 }
 /** Gives every team a goal in a race saved before teams had them. */
-export function ensureGoals(t: Tour, player: RiderState, teams = lineUp(t, player, t.role)) { if (t.teams.some((s) => s.goal?.prize === undefined)) chooseGoals(teams, raceBook(t.stages), t.role).forEach((g, i) => { const s = t.teams[i]; s.goal = { ...g, ...s.goal, prize: s.goal?.prize ?? (i && s.goal?.aim === "gc" ? null : g.prize) }; }); }
+export function ensureGoals(t: Tour, player: RiderState, teams = lineUp(t, player, t.role)) { if (t.teams.some((s) => s.goal?.prize === undefined)) chooseGoals(teams, raceBook(t.stages), t.role).forEach((g, i) => { const s = t.teams[i]; s.goal = { ...g, ...s.goal, prize: s.goal?.prize ?? (i && s.goal?.aim === "gc" ? null : g.prize) }; });
+  t.teams.forEach((s, i) => { if (s.goal) s.goal = settle(s.goal, !i); }); }
 /** The field on the morning of the next stage, with plans for the day. */
 export function tourField(t: Tour, player: RiderState, role: Role, course: Course): Team[] {
   const teams = lineUp(t, player, role); ensureGoals(t, player, teams); teams.forEach((s, i) => { s.goal = goalOf(t, i, role); });

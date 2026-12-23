@@ -24,7 +24,7 @@ describe("weather", () => {
     expect(e.grip).toBeCloseTo(WET_GRIP, 1); const pick = rideEnv(chosen("clear", 24, 3, 0)); expect(pick.windZ).toBeCloseTo(3, 6); expect(pick.grip).toBe(1);
     expect(steadySpeed(250, 0, 0.32, 83, e.rho, 0, -3)).toBeLessThan(steadySpeed(250, 0, 0.32, 83, e.rho));
   });
-  it("starts the ride in the weather the setup page showed", async () => {
+  it("starts the ride in the weather the menu showed", async () => {
     const ask = vi.fn(async () => new Response(JSON.stringify(reply({ precipitation: 1.5, weather_code: 63 })))); vi.stubGlobal("fetch", ask);
     const shown = await liveWeather(noon); vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
     expect(await liveWeather(new Date(noon.getTime() + 5 * 60e3))).toBe(shown); await expect(liveWeather(new Date(noon.getTime() + 15 * 60e3))).rejects.toThrow("offline"); vi.unstubAllGlobals();
