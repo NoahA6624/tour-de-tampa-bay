@@ -14,7 +14,7 @@ import type { Splits } from "./timetrial";
 /** One day of a stage race. `laps` counts for road stages and time trials, `minutes` for criteriums. */
 export interface Stage { course: string; mode: "race" | "road"; laps: number; minutes: number }
 interface SavedRider { id: number; name: string; specialty: Specialty; massKg: number; heightM: number; aero: number; bike: string; cp: number; wPrime: number; peak: number }
-/** A gap in `riders` is the player's place, whose own numbers come from the setup page every day. */
+/** A gap in `riders` is the player's place, whose own numbers come from the settings every day. */
 interface SavedTeam { name: string; kit: string; riders: (SavedRider | null)[]; /** Missing in races saved before teams had goals. */ goal?: Goal }
 export interface Row { id: number; place: number; time: number; bonus: number; points: number; climb: number; down: number }
 export interface Result { mode: Stage["mode"]; at: number; rows: Row[] }

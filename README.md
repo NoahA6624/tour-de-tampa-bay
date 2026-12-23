@@ -24,17 +24,17 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **If it is very slow** (a few frames a second), the browser is not using your graphics card. Open `chrome://settings/system`, turn on *Use graphics acceleration when available* and relaunch Chrome.
 
-**Three ways to ride:** a 40-rider road race with teams, a time trial against 39 posted times, or a free ride with a small group. In a road race you choose the field's ability, its strategy, your role and how your team should try to win. Before the start your director holds a meeting on the team bus, with the course, the plan, everybody's job and the standings. You can change your job there, from domestique to having the team ride for you. The groups list uses E for groups in front, P for the bunch and A for groups behind.
+**Ride or race:** the home screen has *Ride*, for a free ride on any route, and *Race*, for a road race, a criterium, a time trial or a stage race. Sensors are paired along the bottom. For a race you choose the number of teams and riders, how strong the others are (*Ability*) and how well the teams work together (*Strategy*). Before the start your director holds a meeting on the team bus, with the course, the plan, everybody's job and the standings. You can change your job there, from domestique to having the team ride for you. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
-**Stage race:** choose *Set one up* on the setup page and put any courses in any order, as road races, time trials or criteriums. The same riders race you every day. Overall time, points, mountains and team standings carry over, and the leaders wear yellow, green and polka dots. It is saved after every stage, in the browser you ride in, so you can spread it over as many days as you like. Every team decides before the start what it is there for: the overall, stage wins, a jersey, or two of those. A stage counts once you cross the line; if you stop early, you ride it again.
+**Stage race:** choose *Race*, then *Stage race*, and put any courses in any order, as road races, time trials or criteriums. The same riders race you every day. Overall time, points, mountains and team standings carry over, and the leaders wear yellow, green and polka dots. It is saved after every stage, in the browser you ride in, so you can spread it over as many days as you like. Every team decides before the start what it is there for: the overall, stage wins, a jersey, or two of those. A stage counts once you cross the line; if you stop early, you ride it again.
 
 **Weather:** by default the ride has St. Pete's weather right now: sun, clouds, rain, wind and temperature. Wind and air change your speed, and wet roads mean slower corners. You can also pick clear, cloudy, rain or storm. After dark the light stays at dusk or dawn, so you can still see the road.
 
-**After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the setup page offers *Save unfinished ride* next time.
+**After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the home screen offers *Save unfinished ride* next time.
 
-**See a course without riding it:** choose *Preview course* on the setup page. It flies the route at up to 240 mph, from the road or from above. Jump to a named place or drag the slider to go anywhere, and drag the picture to look around.
+**See a course without riding it:** pick it under *Ride* or *Race*, then choose *Preview course*. It flies the route at up to 240 mph, from the road or from above. Jump to a named place or drag the slider to go anywhere, and drag the picture to look around.
 
-**Your own details:** change them on the setup page, or put defaults in `public/rider.local.json` (never committed): `{"weightKg": 75, "heightM": 1.78, "ftp": 240, "imperial": true}`
+**Your own details:** change them under *Rider and bike*, or put defaults in `public/rider.local.json` (never committed): `{"weightKg": 75, "heightM": 1.78, "ftp": 240, "imperial": true}`
 
 ## What works, and what is not tested
 

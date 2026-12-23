@@ -57,13 +57,13 @@ export function parse(r: Reply, now: Date): Weather {
 }
 
 let last: { at: number; w: Weather } | null = null;
-/** Asks again only when the last answer is over ten minutes old, so a ride starts in the weather the setup page showed. */
+/** Asks again only when the last answer is over ten minutes old, so a ride starts in the weather the menu showed. */
 export async function liveWeather(now = new Date()): Promise<Weather> {
   if (last && now.getTime() - last.at < 10 * 60e3) return last.w;
   const r = await fetch(URL_, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error(`Weather service: ${r.status}`); last = { at: now.getTime(), w: parse(await r.json() as Reply, now) }; return last.w;
 }
 
-/** Weather you pick yourself. Wind comes from the setup page, temperature from the saved settings. */
+/** Weather you pick yourself. Wind comes from the menu, temperature from the saved settings. */
 export function chosen(kind: Exclude<WeatherChoice, "live">, tempC: number, windMs: number, windFrom: number): Weather {
   const k = { clear: { clouds: 0.3, rain: 0, wet: 0, visibilityM: 22000 }, cloudy: { clouds: 0.9, rain: 0, wet: 0, visibilityM: 16000 }, rain: { clouds: 0.95, rain: 0.45, wet: 0.8, visibilityM: 6000 }, storm: { clouds: 1, rain: 1, wet: 1, visibilityM: 2500 } }[kind];
   return { tempC, humidity: k.rain ? 0.9 : 0.65, ...k, windMs: windMs / AT_RIDER, windFrom, sunHeight: 40, sunFrom: 118, words: WEATHER_NAME[kind].toLowerCase() };
