@@ -60,7 +60,7 @@ export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
     const v = values(sees[i], days, null, role)[i], jersey = Math.max(v.points, v.climb), sprint = sprints && p.odds > goodOdds(0.12, teams), many = days.length > 1;
     // The best of the three, and the next one if it is worth the trouble.
     const [a, b] = ([["gc", v.gc], ["stages", v.stages], ["jersey", jersey]] as const).slice().sort((x, y) => y[1] - x[1]), two = b[1] > a[1] * SECOND ? b[0] : null;
-    const aim: Aim = !many ? "stages" : a[0] === "gc" ? (two === "stages" && sprint ? "both" : "gc") : a[0] === "stages" && two === "gc" ? "free" : two === "gc" ? "gc" : "stages";
+    const aim: Aim = !many ? "stages" : a[0] === "gc" ? (two === "stages" && sprint ? "both" : "gc") : a[0] === "stages" && two === "gc" ? (teams[i].riders.length > 2 ? "free" : "stages") : two === "gc" ? "gc" : "stages";
     return { aim, suggested: aim, gc: p.able.r.id, fast: p.quick.r.id, hunt: a[0] === "jersey" || two === "jersey" };
   }), prizes = choosePrizes(teams, sees, goals, days, role);
   return goals.map(({ hunt: _, ...g }, i) => settle({ ...g, suggested: prizes[i].prize && g.aim === "free" ? "stages" : g.suggested, prize: prizes[i].prize, suggestedPrize: prizes[i].prize, hunters: prizes[i].hunters }, true));

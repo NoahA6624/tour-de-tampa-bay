@@ -30,7 +30,7 @@ const pointsCount = (s: Settings) => s.mode === "free" || (s.mode === "road" && 
 
 function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>, weather: Weather) {
   const road = s.mode === "road", env = rideEnv(weather);
-  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, ttKit: s.ttKit && !road }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) && !(road && files.course.d.criterium) });
+  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, /* For a time trial on a road bike. It would switch off drafting anywhere else. */ ttKit: s.ttKit && !s.ttBike && s.mode === "race" }, s.bike, s.fit, s.ftp), ride = new Ride(files.course, env, me, { cornerBraking: s.cornerBraking, segments: pointsCount(s) && !(road && files.course.d.criterium) });
   if (s.mode === "free" && s.partners) {
     const r = rng(2026); ride.addPartners(Array.from({ length: s.partners }, (_, i) => { const m = 72 + normal(r) * 6; return makeRider(i + 1, NAMES[i], { massKg: m, heightM: 1.79 + normal(r) * 0.05 + (m - 72) * 0.004, aero: aeroMultiplier("rouleur", 0, r) }, GROUP_BIKES[i % GROUP_BIKES.length]); }));
     ride.partnerPower = s.partnerWkg * 72;
