@@ -5,7 +5,7 @@ import { HILLY } from "./goals";
 import type { Tactics } from "./levels";
 import { powerFor } from "./physics";
 import { CLIMB_POINTS, FINISH_POINTS, SPRINT_POINTS, type Hunt, type Prize } from "./prizes";
-import { normal, rng } from "./profiles";
+import { gamma, normal, rng } from "./profiles";
 import { Radio } from "./radio";
 import type { Ride, RiderState } from "./ride";
 import { look } from "./scouting";
@@ -48,7 +48,9 @@ export class Race {
   /** Counts for tests: attacks made, and the longest lead a group has held. */
   readonly tally = { attacks: 0, caught: 0, bestGap: 0 };
   private R: () => number; private lines: Line[] = []; private passed: Float64Array; private lead = 0; private nextGroup = 0; private nextRider = 0; private nextTeam = 0;
-  private think: number[]; private commit: number[]; private patience = 1; private lastCatch = -99; private hadBreak = false; private frontSince = 0; private strain = 0.8;
+  private think: number[]; private commit: number[]; private patience = 1;
+  /** Races go through lively and quiet spells. Attacks come at random moments, and the rate behind them changes, so counts vary more than chance alone would make them. */
+  private mood = 1; private moodUntil = -1; private lastCatch = -99; private hadBreak = false; private frontSince = 0; private strain = 0.8;
   /** Effort of the chase, corrected every couple of seconds from how fast the gap is really closing. */
   private chase = 1; private gaps: number[] = []; private reactUntil = 0; private width = 4; /** Moves and followers grow with the field, but slower than it does. */ private readonly scale: number; private typicalPeak: number; private widthSince = 0;
 
@@ -318,10 +320,10 @@ export class Race {
   }
 
   private launch(u: Unit, forced = false) {
-    const T = this.tactics, t = this.time; this.tally.attacks++; u.mode = "attack"; u.worker = false; u.side = this.R() < 0.5 ? -1 : 1; u.until = t + T.attackFor[0] + this.R() * (T.attackFor[1] - T.attackFor[0]); u.power = u.energy.cp * T.attackAt * (0.94 + 0.12 * this.R());
-    this.patience = clamp(1 + normal(this.R) * T.temperature * 0.7, 0.35, 2.2);
+    const T = this.tactics, t = this.time; this.tally.attacks++; u.mode = "attack"; u.worker = false; u.side = this.R() < 0.5 ? -1 : 1; u.until = t + clamp(((T.attackFor[0] + T.attackFor[1]) / 2) * gamma(this.R, 0.3), T.attackFor[0] * 0.6, T.attackFor[1] * 1.15); u.power = u.energy.cp * T.attackAt * (0.94 + 0.12 * this.R());
+    this.patience = clamp(gamma(this.R, 0.15 + 0.6 * T.temperature), 0.2, 3);
     // Most moves are closed down at once. Some go in a lull, when everyone looks at somebody else, and those are the ones that stick.
-    const g = this.group(u); if (g?.label === "P") { const rest = this.total - g.head, sure = clamp(T.shut + (rest < 9000 ? 0.15 : 0) - (this.R() < 0.5 ? 0.1 * T.temperature : 0), 0, 0.95); this.reactUntil = this.R() < sure ? t + T.attackFor[1] + 12 : 0; }
+    const g = this.group(u); if (g?.label === "P") { const rest = this.total - g.head, sure = clamp(T.shut + (rest < 9000 ? 0.15 : 0) - (this.R() < 0.5 ? 0.1 * T.temperature : 0), 0, 0.95); this.reactUntil = this.R() < sure ? u.until + 12 : 0; }
     this.answer(u, forced); if (u.team === 0) this.radio.mate(u); else this.cover(u);
   }
   /** Teams with nobody in the move decide whether to send someone after it. */
@@ -364,7 +366,8 @@ export class Race {
     } }
     if (front.head < 700 || rest < 1200) return;
     const pace = g.units.find((u) => u.mode === "bunch" && !u.ahead), hard = pace?.worker ? pace.effort : 0.7, late = rest < 9000 ? 1.8 - T.order : 1, rate = this.scale * (breakGap > 8 ? T.attacksAfterBreak : T.attacks) * (hard < 0.82 ? 1.6 : hard > 1.04 ? 0.35 : 1) * late * (t - this.lastCatch < 40 ? 2.2 : 1) * (g.units[0].r.grade > 0.025 ? 1.6 : 1);
-    if (this.R() < rate / 3600) { const u = this.choose(g, rest); if (u) this.launch(u); }
+    if (t > this.moodUntil) { this.mood = clamp(gamma(this.R, 0.45), 0.2, 3); this.moodUntil = t + 360 + this.R() * 480; }
+    if (this.R() < (rate * this.mood) / 3600) { const u = this.choose(g, rest); if (u) this.launch(u); }
     // Riding for a late move means softening everybody up first: our riders attack one after another.
     const ours = this.teams[0]; if (ours.plan === "late" && this.order === "plan" && rest > 11000 && front === g && t > this.nextProbe) {
       this.nextProbe = t + 200 + this.R() * 140; const u = g.units.filter((q) => q.team === 0 && q !== this.me && q.r !== ours.leader.r && !this.saved(q) && q.mode === "bunch" && q.energy.left > 0.6).sort((a, b) => b.energy.left - a.energy.left)[0]; if (u) this.launch(u);

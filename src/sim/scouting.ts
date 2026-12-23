@@ -1,7 +1,7 @@
 import { climbing, createRacer, engine, sprintScore, type Racer, type Team } from "./field";
 import { HILL_GAIN, type Day } from "./goals";
 import { LEVELS, type Level } from "./levels";
-import { normal, rng, type Specialty } from "./profiles";
+import { beta, normal, rng, type Specialty } from "./profiles";
 
 /**
  * What a director knows. They have their own riders' numbers. Of the others they know the type of rider and the spread
@@ -18,7 +18,7 @@ const TRAITS: Trait[] = ["engine", "sprint", "climb"], TYPES: Specialty[] = ["gc
 const NOISE = { trial: 0.03, hills: 0.05, sprint: 0.05 };
 
 /** Better directors work at higher levels, but they vary everywhere. */
-export function scoutFor(level: Level, seed: number, team: number, watched: Watched[] = []): Scout { const R = rng(seed * 13 + team * 101 + 7); return { level, seed: seed * 17 + team * 997, eye: Math.max(0.1, Math.min(1, 0.35 + LEVELS.indexOf(level) * 0.09 + normal(R) * 0.18)), watched }; }
+export function scoutFor(level: Level, seed: number, team: number, watched: Watched[] = []): Scout { const R = rng(seed * 13 + team * 101 + 7); return { level, seed: seed * 17 + team * 997, eye: beta(R, 0.35 + LEVELS.indexOf(level) * 0.09, 0.17), watched }; }
 
 interface Spread { mean: number; sd: number }
 type Spreads = Record<Trait, Spread & { type: Record<Specialty, Spread> }>;

@@ -38,7 +38,7 @@ describe("green and polka dots", () => {
     const [, loop, , , brooksville] = days; expect(breakPays(brooksville, "climb", 0.2)).toBe(true); expect(breakPays(loop, "climb", 0.2)).toBe(false); expect(breakPays(raceBook([day("north-loop", "road", 0, 2)])[0], "climb", 0.2)).toBe(false); expect(breakPays(brooksville, "points", 0.3)).toBe(true); expect(breakPays(loop, "points", 0.4)).toBe(false); expect(breakPays(loop, "points", 0.05)).toBe(true); expect(breakPays(days[0], "points", 0.05)).toBe(false);
   });
   it("are dropped once they are out of reach, and defended by whoever leads", () => {
-    const f = field(3), k = f.findIndex((t, i) => i > 0 && t.goal!.prize === "climb"), own = f[k].goal!.hunters!.climb, other = f[k === 1 ? 2 : 1].riders[0].r.id, last = days.slice(4), plan = (pts: [number, number][]) => { planAll(f, hills, "helper", scored(f, "climb", pts, 0), last); return f[k].hunt; };
+    const f = Array.from({ length: 12 }, (_, i) => field(i + 3)).find((x) => x.some((t, i) => i > 0 && t.goal!.prize === "climb"))!, k = f.findIndex((t, i) => i > 0 && t.goal!.prize === "climb"), own = f[k].goal!.hunters!.climb, other = f[k === 1 ? 2 : 1].riders[0].r.id, last = days.slice(4), plan = (pts: [number, number][]) => { planAll(f, hills, "helper", scored(f, "climb", pts, 0), last); return f[k].hunt; };
     expect(plan([[other, 6], [own, 0]])!.prize).toBe("climb"); expect(plan([[other, 6]])!.why).toContain("off the polka dot jersey"); expect(plan([[other, 14]])?.prize).not.toBe("climb"); expect(plan([[own, 9], [other, 5]])!.why).toContain("leads the race"); expect(plan([[own, 40], [other, 5]])?.prize).not.toBe("climb");
   });
   it("belong to the player in the right role, and follow the player's choice", () => {

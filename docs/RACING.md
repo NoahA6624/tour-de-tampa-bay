@@ -115,20 +115,38 @@ For each attack the director looks at who on your team is fresh, close enough an
 
 You also hear about it when you sit too long at the back, and get encouragement every few minutes if you are dropped.
 
+## How the numbers are spread
+
+Riders and races are drawn at random, and not everything follows a bell curve.
+
+| What | Shape | Why |
+|---|---|---|
+| Threshold, sprint and one-minute power, for a type of rider in a category | Normal | No study found tests the shape within a category. A category is a narrow slice, so a small bell curve is the plain choice. **Estimate.** |
+| Height, and drag for a given size | Normal | Height is normal within each sex (Brainard and Burmaster 1992). Drag is an estimate. |
+| Body weight | Lognormal: a few riders well above the average, fewer well below | The same study fits it for men. The spread is from 76 WorldTour riders: climbers 63.8 ± 3.6 kg, flat specialists 74.5 ± 5.6 kg (read as a search summary). Every type except climbers uses the wider one. |
+| Reserve above threshold (W′) | Gamma on top of what sprint and threshold imply, about 19% in all | It differs far more between riders than threshold does. Tests give about 24%, part of it measurement error. The gamma shape is an estimate. |
+| When attacks come | Poisson, at a rate that depends on the race: higher just after a catch or on a climb, lower once a break is away | The usual model for events at random moments. |
+| How many attacks a race has | More varied than Poisson, because the rate changes between lively and quiet spells (gamma) | Counts of goals in football also vary more than Poisson allows. No counts for bike races were found, so the lively and quiet spells and their size are estimates. |
+| How long an attack lasts | Gamma, close to even around the average for the level, with a shortest and a longest | From about 15 seconds in Cat 5 to 80 for pros. Criterium studies describe repeated efforts of 10 to 30 seconds. The shape is an estimate. |
+| How good a director is at judging riders | Beta: always between hopeless and perfect | Estimate. |
+| Whether a break succeeds | Not drawn at all | It comes out of the race. Over many races it is a yes or no each time, which is a binomial count. |
+
+There are no crashes, and one-day races have no good and bad days.
+
 ## What simulated races look like
 
-One lap of the North Loop, about an hour. Four races per level, with settings as committed.
+One lap of the North Loop, about an hour. Ten races per level, with settings as committed.
 
-| Level | Winner's speed | Attacks | 20th rider behind the winner |
-|---|---|---|---|
-| Cat 5 | 34.8 km/h | 36 | 14-45 s |
-| Cat 4 | 37.6 km/h | 28 | 27-81 s |
-| Cat 3 | 40.0 km/h | 17 | 21-104 s |
-| Cat 2 | 43.1 km/h | 17 | 4-29 s |
-| Cat 1 | 46.3 km/h | 17 | 13-66 s |
-| Pro | 48.4 km/h | 14 | 1-29 s |
+| Level | Winner's speed | Attacks, average and range | 20th rider behind the winner | Won by fewer than ten riders |
+|---|---|---|---|---|
+| Cat 5 | 34.5 km/h | 33 (22-43) | 0-31 s | 6 of 10 |
+| Cat 4 | 37.5 km/h | 18 (10-27) | 0-102 s | 6 of 10 |
+| Cat 3 | 40.1 km/h | 15 (7-22) | 3-124 s | 10 of 10 |
+| Cat 2 | 43.1 km/h | 17 (7-26) | 0-86 s | 3 of 10 |
+| Cat 1 | 45.9 km/h | 14 (7-22) | 2-55 s | 7 of 10 |
+| Pro | 48.3 km/h | 12 (5-20) | 0-56 s | 4 of 10 |
 
-In Cat 5 to Cat 3 a break or a small group nearly always wins. That is more often than on most real flat courses, and it is deliberate: breaks are meant to stick. At pro level about two races in three end in a sprint from the bunch or a large group, with a sprinter in the first four. These are small samples, so treat them as a guide.
+The last column counts races where a rider alone or a small group came in ahead of the bunch. Breaks win more often than in most real flat races, and that is deliberate: they are meant to stick. Ten races is a small sample, so treat these as a guide.
 
 ## What is estimated
 
@@ -142,3 +160,7 @@ Some of these were read as search summaries and not in full.
 - Durability: [Aeris Performance](https://aerisperformance.substack.com/p/durability-the-science-and-practical), [PubMed 36521188](https://pubmed.ncbi.nlm.nih.gov/36521188/), [PMC12881052](https://pmc.ncbi.nlm.nih.gov/articles/PMC12881052/)
 - Professional critical power: [PubMed 35977108](https://pubmed.ncbi.nlm.nih.gov/35977108/)
 - Criterium efforts and tactics: [TrainerRoad](https://www.trainerroad.com/blog/how-to-analyze-criterium-data-to-become-a-better-crit-racer/), [PMC6383108](https://pmc.ncbi.nlm.nih.gov/articles/PMC6383108/), [CTS](https://trainright.com/race-winning-strategies-for-criterium-racing/), [Wenzel Coaching](https://www.wenzelcoaching.com/blog/tactics-101-road-racing-strategy/)
+- Weight and height: [Burmaster and Crouch 1997](https://ideas.repec.org/a/wly/riskan/v17y1997i4p499-505.html), [Brainard and Burmaster 1992](https://ideas.repec.org/a/wly/riskan/v12y1992i2p267-275.html), [76 WorldTour riders by role](https://digibug.ugr.es/handle/10481/108285)
+- How far W′ varies: [PubMed 28530476](https://pubmed.ncbi.nlm.nih.gov/28530476/)
+- Counts of events in sport: [Football fever](https://arxiv.org/pdf/physics/0606016)
+- Length of efforts in criteriums: [Frontiers in Physiology 2019](https://www.frontiersin.org/journals/physiology/articles/10.3389/fphys.2019.00100/pdf)
