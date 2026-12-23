@@ -106,6 +106,29 @@ function thicket(cards: number, size: number) {
   const m = new Mesh3(), r = rng(41), lumps: [number, number, number, number][] = [[0, 0.72, 0, 0.74], [0.5, 0.42, 0.25, 0.56], [-0.42, 0.5, 0.45, 0.6], [-0.15, 0.38, -0.58, 0.56]];
   m.tint = [1.12, 1.08, 0.9]; for (const [x, y, z, k] of lumps) crown(m, r, V(x, y, z), k, k * 0.95, Math.round(cards / 4), size, LEAF, 1.75); return m.build();
 }
+/** A piece of forest seen from far off, unit radius and height: several crowns grown together, leaves down to the ground at the rim, dark between the stems. */
+function wood(cards: number, size: number, col = LEAF) {
+  const m = new Mesh3(), r = rng(53), heads = 7;
+  for (let i = 0; i < heads; i++) {
+    const a = i * 1.047 + r() * 0.5, d = i ? 0.56 + r() * 0.12 : 0, k = i ? 0.42 + r() * 0.1 : 0.5, y = i ? 0.56 + r() * 0.16 : 0.74, v = 0.86 + r() * 0.3; m.tint = [v * 1.02, v, v * 0.95];
+    crown(m, r, V(Math.cos(a) * d, y, Math.sin(a) * d), k, 0.26, Math.round((cards * 0.7) / heads), size, col, 1.6);
+  }
+  const low = Math.round(cards * 0.3); for (let i = 0; i < low; i++) {
+    const a = (i / low) * 6.283 + r() * 0.3, d = 0.74 + r() * 0.2, c = V(Math.cos(a) * d, 0.16 + r() * 0.2, Math.sin(a) * d), n = V(Math.cos(a), 0.35, Math.sin(a)).normalize(), x = V(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(size * 1.15), y = V(0, size * 0.75, 0), v = 0.62 + r() * 0.24; m.tint = [v, v, v * 0.95];
+    const q = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([s, t]) => m.v(c.clone().addScaledVector(x, s).addScaledVector(y, t), n, U(col, s > 0 ? 1 : 0), t > 0 ? 0.98 : 0.02, 0.3)); m.q(q[0], q[1], q[2], q[3]);
+  }
+  return m.build();
+}
+/** The same for slash pines: bare stems with tufts on top, over a low belt of bushes. */
+function pinewood(tufts: number, size: number, stems: number) {
+  const m = new Mesh3(), r = rng(59);
+  for (let i = 0; i < stems; i++) {
+    const a = i * 2.39996, d = 0.88 * Math.sqrt((i + 0.4) / stems), x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.82 + r() * 0.18, v = 0.85 + r() * 0.3; m.tint = [1.1, 0.82, 0.7]; limb(m, V(x, 0, z), V(x, h * 0.94, z), 0.022, 0.012, 3);
+    m.tint = [v, v, v]; for (let k = 0; k < tufts; k++) { const t = k / tufts, b = k * 2.4 + i, l = 0.2 * (1 - t * 0.7); crown(m, r, V(x + Math.cos(b) * l, h * (0.6 + t * 0.38), z + Math.sin(b) * l), 0.13, 0.045, 2, size, NEEDLE, 1.8); }
+  }
+  for (let i = 0; i < 9; i++) { const a = i * 0.698 + r() * 0.3, c = V(Math.cos(a) * 0.8, 0.07, Math.sin(a) * 0.8), n = V(Math.cos(a), 0.5, Math.sin(a)).normalize(), x = V(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(0.34), y = V(0, 0.085, 0); m.tint = [0.8, 0.8, 0.7]; const q = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([s, t]) => m.v(c.clone().addScaledVector(x, s).addScaledVector(y, t), n, U(LEAF, s > 0 ? 1 : 0), t > 0 ? 0.98 : 0.02, 0.2)); m.q(q[0], q[1], q[2], q[3]); }
+  return m.build();
+}
 /** Slash pine of unit height: a long bare trunk with open tufts towards the top. */
 function pine(tufts: number, size: number, detail: boolean) {
   const m = new Mesh3(), r = rng(17); m.rep = 7; m.tint = [1.1, 0.82, 0.7]; limb(m, V(0, -0.03, 0), V(0.015, 0.94, 0), 0.016, 0.007, detail ? 7 : 4);
@@ -161,13 +184,16 @@ function palm(fronds: number, crown: number, droop: number, thick: number, seg: 
 
 /** Height range in metres of the kinds whose size does not come from the aerial photo. */
 const HEIGHT: Record<number, [number, number]> = { 1: [6, 11], 2: [13, 21], 3: [11, 19], 4: [6.5, 10], 5: [13, 21], 8: [9, 20], 9: [4.5, 10], 11: [5, 11], 14: [7, 12] };
+/** Clumps that stand for a whole group of crowns: height range in metres. Their radius is in the data. */
+const CLUMP: Record<number, [number, number]> = { 16: [9.5, 14], 17: [14, 19], 18: [4.5, 7] };
+export const KINDS = 19;
 
 export function buildTrees(raw: Int16Array, hts: Heights) {
-  const map = atlas(), time = { value: 0 }, kinds: Spot[][] = Array.from({ length: 16 }, () => []);
+  const map = atlas(), time = { value: 0 }, kinds: Spot[][] = Array.from({ length: KINDS }, () => []);
   for (let i = 0; i < raw.length; i += 4) {
     const x = raw[i] * hts.course.d.treeUnit, z = raw[i + 1] * hts.course.d.treeUnit, size = raw[i + 2] / 10, k = raw[i + 3], r = rng(i + 1), y = hts.at(x, z) - 0.05;
-    const v = 0.78 + r() * 0.44, w = r(), color = new THREE.Color(v * (0.88 + w * 0.3), v, v * (0.82 + r() * 0.2)), H = HEIGHT[k];
-    const h = H ? H[0] + r() * r() * 0.4 * (H[1] - H[0]) + r() * 0.6 * (H[1] - H[0]) : k === 7 ? size * (1.0 + r() * 0.45) : k === 10 ? 0.8 + r() * 0.7 : size * (0.9 + r() * 0.35);
+    const v = 0.78 + r() * 0.44, w = r(), color = new THREE.Color(v * (0.88 + w * 0.3), v, v * (0.82 + r() * 0.2)), H = HEIGHT[k], G = CLUMP[k];
+    const h = G ? G[0] + r() * (G[1] - G[0]) : H ? H[0] + r() * r() * 0.4 * (H[1] - H[0]) + r() * 0.6 * (H[1] - H[0]) : k === 7 ? size * (1.0 + r() * 0.45) : k === 10 ? 0.8 + r() * 0.7 : size * (0.9 + r() * 0.35);
     kinds[k].push({ x, y, z, rot: r() * 6.28, sx: H ? h * (0.9 + r() * 0.2) : k === 10 ? h * 1.3 : size * (k === 7 ? 0.85 : 1), sy: h, color, seed: r() });
   }
   const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.72, alphaToCoverage: false });
@@ -182,7 +208,7 @@ export function buildTrees(raw: Int16Array, hts: Heights) {
 #include <opaque_fragment>`);
   };
   const g = new THREE.Group();
-  const set = (k: number, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number) => new Scatter(kinds[k], near, far, mat, dNear, dFar, { shadow: true, maxNear, maxFar });
+  const set = (k: number, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number, shadow = true) => new Scatter(kinds[k], near, far, mat, dNear, dFar, { shadow, maxNear, maxFar });
   const sets = [
     set(0, oak(208, 0.185, true), oak(32, 0.4, false), 85, 900, 420, 2600),
     set(1, palm(20, 0.36, 0.95, 0.022, 4, false, 0, 0.09), palm(9, 0.36, 0.95, 0.022, 2, false, 0, 0.09), 85, 800, 160, 900),
@@ -199,6 +225,9 @@ export function buildTrees(raw: Int16Array, hts: Heights) {
     set(13, thicket(64, 0.36), thicket(12, 0.66), 50, 420, 320, 1500),
     set(14, palm(22, 0.33, 1.15, 0.016, 4, false, 0.07, 0.02, [1.35, 1.35, 1.35], 0.2), palm(12, 0.33, 1.15, 0.016, 2, false, 0.07, 0.02, [1.35, 1.35, 1.35], 0.22), 90, 800, 260, 1200),
     set(15, crape(true), crape(false), 60, 500, 120, 500),
+    set(16, wood(96, 0.27), wood(34, 0.42), 150, 900, 300, 1800, false),
+    set(17, pinewood(6, 0.13, 7), pinewood(4, 0.17, 5), 150, 900, 160, 700, false),
+    set(18, wood(80, 0.27, BROAD), wood(28, 0.44, BROAD), 150, 900, 200, 1200, false),
     set(11, snag(true), snag(false), 90, 700, 60, 120),
   ];
   sets.forEach((s) => s.addTo(g));

@@ -35,17 +35,19 @@ export const CAMERAS = ["Chase", "Close", "Side", "Front", "Helicopter", "First 
 export interface CourseFiles { scenery: Scenery; course: Course; buildings: Building[]; roads: SideRoad[]; water: { boats: number[][]; piers: number[][] }; terrain: Int16Array; trees: Int16Array; base: string; overview: THREE.Texture; veg: THREE.Texture }
 
 export async function loadCourse(id: string, progress: (done: number, total: number) => void): Promise<CourseFiles> {
-  const base = `courses/${id}/`; let done = 0, total = 9;
+  const base = `courses/${id}/`; let done = 0, total = 10;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Could not load ${f} (${r.status})`); return r; };
   const track = <T,>(p: Promise<T>) => p.then((v) => { progress(++done, total); return v; });
   const riders = Promise.all([track(loadRiders()), loadSurfaces()]);
   const course = new Course((await (await get("course.json")).json()) as CourseData); progress(++done, total);
   const tex = async (f: string, srgb: boolean, flip: boolean) => { const t = await new THREE.TextureLoader().loadAsync(base + f); t.flipY = flip; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.needsUpdate = true; return t; };
-  const [scenery, buildings, roads, water, terrain, trees, veg, overview] = await Promise.all([
+  const [scenery, buildings, roads, water, terrain, noted, cover, veg, overview] = await Promise.all([
     track(get("scenery.json").then((r) => r.json() as Promise<Scenery>)), track(get("buildings.json").then((r) => r.json())), track(get("roads.json").then((r) => r.json())), track(get("water.json").then((r) => r.json())),
-    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
+    track(get("terrain.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("trees.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), track(get("cover.bin").then(async (r) => new Int16Array(await r.arrayBuffer()))), tex("veg.png", false, false), track(tex("overview.jpg", true, true)),
   ]);
   await riders;
+  // Trees worked out from the map and the street come first; the woods filled in from the infrared photo follow.
+  const trees = new Int16Array(noted.length + cover.length); trees.set(noted); trees.set(cover, noted.length);
   return { course, scenery, buildings, roads, water, terrain, trees, veg, overview, base };
 }
 

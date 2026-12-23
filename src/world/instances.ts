@@ -34,15 +34,20 @@ export class Scatter {
     if (Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) < 6 && Math.abs(ang - this.lastA) < 0.08) return;
     this.lastX = cam.x; this.lastZ = cam.z; this.lastA = ang;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
-    const meshes = [this.near, this.mid, this.far], count = [0, 0, 0], m2 = (this.dMid * scale) ** 2, reach = (this.far ? this.dFar : this.dNear) * scale, R = Math.ceil(reach / 100), ci = Math.floor(cam.x / 100), cj = Math.floor(cam.z / 100), n2 = (this.dNear * scale) ** 2, r2 = reach * reach;
+    const meshes = [this.near, this.mid, this.far], count = [0, 0, 0], found: Spot[][] = [[], [], []], m2 = (this.dMid * scale) ** 2, reach = (this.far ? this.dFar : this.dNear) * scale, R = Math.ceil(reach / 100), ci = Math.floor(cam.x / 100), cj = Math.floor(cam.z / 100), n2 = (this.dNear * scale) ** 2, r2 = reach * reach;
     for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) for (const t of this.grid.get(`${i},${j}`) ?? []) {
       const dx = t.x - cam.x, dz = t.z - cam.z, d2 = dx * dx + dz * dz, front = dx * dirX + dz * dirZ;
       if (d2 > r2 || (d2 > 2500 && front < Math.sqrt(d2) * 0.45)) continue;
-      const k = this.far && d2 >= n2 ? 2 : this.mid && d2 >= m2 ? 1 : 0, mesh = meshes[k]!, c = count[k];
-      if (c >= mesh.instanceMatrix.count) continue;
+      found[this.far && d2 >= n2 ? 2 : this.mid && d2 >= m2 ? 1 : 0].push(t);
+    }
+    for (let k = 0; k < 3; k++) {
+      const mesh = meshes[k]; if (!mesh) continue; const room = mesh.instanceMatrix.count, list = found[k];
+      // More than fit: leave out the farthest, which stand behind the others.
+      if (list.length > room) { const away = (t: Spot) => (t.x - cam.x) ** 2 + (t.z - cam.z) ** 2; list.sort((a, b) => away(a) - away(b)); list.length = room; }
+      const a = mesh.geometry.getAttribute("aInst"); for (const t of list) { const c = count[k]++;
       m.compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(up, t.rot), s.set(t.sx, t.sy, t.sx)); mesh.setMatrixAt(c, m);
       if (t.color) t.color.toArray(mesh.instanceColor!.array, c * 3);
-      const a = mesh.geometry.getAttribute("aInst"); a.setXY(c, t.seed, t.frame ?? 0); count[k]++;
+      a.setXY(c, t.seed, t.frame ?? 0); }
     }
     meshes.forEach((mesh, k) => {
       if (!mesh) return;
