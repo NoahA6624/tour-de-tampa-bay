@@ -291,8 +291,8 @@ export class Race {
     const slipping = (k: number) => !!away && this.holds(this.teams[k]) && !lost && gap > this.room(k, upRoad.filter((q) => q !== at), allowed);
     const pickers = (team: number, n: number, keep = away ? 0.18 : 0.35) => us.filter((u) => u.team === team && !this.minds(u) && ((!this.saved(u) && this.team(u).leader.r !== u.r) || (this.saved(u) && slipping(team) && rest < 12000)) && u.energy.left > keep && !u.cracked).sort((a, b) => b.energy.cp - a.energy.cp).slice(0, n);
     let chasing = 0; const blockers = new Set<number>();
-    // Never chase a teammate, unless a big group has gone with only one of ours in it and not the one we ride for.
-    for (const q of this.groups.slice(0, Math.min(i, 2))) this.teams.forEach((team, k) => { const there = q.units.filter((u) => u.team === k && (u.away || u === this.me)); if (there.length && (q.units.length < 8 || there.length > 1 || there.some((u) => u.r === team.leader.r || u === this.me)) && !slipping(k)) blockers.add(k); });
+    // Never chase a teammate.
+    for (const q of this.groups.slice(0, Math.min(i, 2))) this.teams.forEach((_, k) => { const there = q.units.filter((u) => u.team === k && (u.away || u === this.me)); if (there.length && !slipping(k)) blockers.add(k); });
     // With only a few teams everybody can have a rider in the move, and then nobody would ever ride. The team with the slowest finisher up there has the least to lose.
     if (gap > allowed && this.teams.length < 5 && blockers.size === this.teams.length) {
       const kick = (k: number) => Math.max(...this.groups.slice(0, i).flatMap((q) => q.units).filter((u) => u.team === k).map((u) => (u === this.me ? Infinity : u.energy.peak))); blockers.delete([...blockers].sort((a, b) => kick(a) - kick(b))[0]);
@@ -300,11 +300,11 @@ export class Race {
     // Nor pull for a leader in yellow who is not here.
     if (lost) this.teams.forEach((team, k) => { if (this.holds(team)) blockers.add(k); });
     this.teams.forEach((team, k) => {
-      const ours = k === 0 && this.order !== "plan"; if (blockers.has(k) && !ours) { this.commit[k] = 0; return; }        // never chase a teammate
-      if (t > this.think[k]) {
+      const ours = k === 0 && this.order !== "plan"; if (blockers.has(k)) { this.commit[k] = 0; if (!ours) return; }        // only an order from the player sends a team after its own rider
+      if (t > this.think[k] && !blockers.has(k)) {
         this.think[k] = t + 8 + this.R() * 12; const room = away ? this.room(k, upRoad, allowed) : allowed, care = Math.min(1, { sprint: 1, climb: 0.8, late: 0.55, break: 0.65, save: 0.35 }[team.plan] + (room < allowed ? 0.4 : 0)), late = (gap - room) / Math.max(12, room), noise = normal(this.R) * T.temperature * 0.8;
         // A tidy team waits for the right moment; an impulsive one chases because somebody moved.
-        const want = away ? late * 2 + (care - 0.6) + noise > 0 && this.R() < care * (0.62 + 0.38 * T.order) * (1 - 0.6 * (blockers.size / this.teams.length) ** 2 /* why ride for teams that are sitting on? */) + (gap < 12 ? 0.25 * T.temperature : 0) : false; const must = slipping(k), on = this.commit[k] > 0 && team.plan !== "save" && !!away && gap > Math.max(6, room * 0.4) && this.R() > 0.3 * T.temperature;
+        const want = away ? late * 2 + (care - 0.6) + noise > 0 && this.R() < care * (0.8 + 0.2 * T.order) * (1 - 0.6 * (blockers.size / this.teams.length) ** 2 /* why ride for teams that are sitting on? */) + (gap < 12 ? 0.25 * T.temperature : 0) : false; const must = slipping(k), on = this.commit[k] > 0 && team.plan !== "save" && !!away && gap > Math.max(6, room * 0.4) && this.R() > 0.2 * T.temperature;
         // Whoever holds yellow has to answer. A team that has started chasing carries on until the job is nearly done, though impulsive ones lose heart.
         this.commit[k] = must ? 1 : want || on ? clamp(0.5 + late, 0.35, 1) : 0;
       }
@@ -323,7 +323,7 @@ export class Race {
     if (g.units[0].r.grade > 0.02 && (!away || gap > allowed || rest < 12000)) this.teams.forEach((team, k) => { if (team.plan === "climb" && !(k === 0 && this.order === "sit") && !blockers.has(k)) { const w = pickers(k, 2, 0.45); for (const u of w) { u.worker = true; u.effort = Math.max(u.effort, 1.06 + 0.1 * T.order); } chasing += w.length; } });
     if (reacting) { const w = us.filter((u) => !blockers.has(u.team) && this.team(u).plan !== "save" && !this.minds(u) && u.energy.left > 0.45 && this.team(u).leader.r !== u.r && !this.saved(u)).sort((a, b) => b.r.s - a.r.s).slice(0, this.crew(5)); for (const u of w) { u.worker = true; u.effort = 1.05 + 0.2 * T.order; } chasing += w.length; }
     // A chase of one or two gets help from whoever else is tired of waiting.
-    // Against a break, each team with nobody in it spares one at most: the more teams up the road, the fewer are left to ride.
+    // Against a break the helpers come from teams with nobody in it: the more teams up the road, the fewer are left to ride.
     const open = this.teams.length - blockers.size, crew = away ? Math.min(6, open) : 4, extra = away && chasing ? Math.min(Math.round(T.order * 2), Math.max(0, open - 6)) : Math.round(T.order * 2);
     if (chasing < this.crew(crew)) {
       // Tempo: at pro level the teams with a sprinter share it, lower down whoever feels like it.

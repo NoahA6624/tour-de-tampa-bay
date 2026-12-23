@@ -24,7 +24,8 @@ Riders only lose the bunch when their reserve is spent and they can no longer ho
 ## What teams do
 
 - Each team works out its chance in a bunch sprint. The quick ones want it together, so they ride tempo, chase, keep their sprinter near the front and lead out. The others attack, go late, or pace the climbs.
-- Nobody chases a teammate, unless a big group has gone with only one of theirs in it. With fewer than five teams it can happen that all of them have a rider in front. Then the team with the slowest finisher there does the chasing.
+- Nobody chases a teammate, however big the group. With fewer than five teams it can happen that all of them have a rider in front. Then the team with the slowest finisher there does the chasing.
+- In the hills a team protects its best climber, by threshold watts per kilo. On flatter courses it protects its fastest finisher or its strongest rider, whichever suits the plan.
 - Nobody gets a free gap by riding a little harder. The front of the bunch takes the wheel, so it takes a real attack to get clear.
 - A break is given room according to how far is left, then the bunch tries to bring it back. See below.
 
@@ -33,16 +34,14 @@ Riders only lose the bunch when their reserve is spent and they can no longer ho
 1. **The move goes.** Some attacks are closed at once. When one gets clear, the bunch sits up and looks around.
 2. **Room.** Each team accepts a gap that shrinks as the finish gets closer: about 20 seconds for every 10 km left, more on a hilly course. In a stage race the team in yellow gives far more to riders who are minutes down, and less to one who threatens the lead.
 3. **Who rides.** Every 8 to 20 seconds each team decides whether to chase. Sprint teams are keenest. A team with a rider in front never helps, and the more teams that are sitting on, the less the others want to. A team that starts keeps going until the job is nearly done, but in the lower categories some lose heart.
-4. **How hard.** Committed teams send up to three riders to the front, and other teams without a rider away add one each. With more riders sharing the pulls the pace can be higher. The chase rides only as hard as it needs to make the catch in the last few kilometres.
+4. **How hard.** Committed teams send up to three riders to the front, with help from other teams that have nobody in front, sprint teams first in the higher categories. With more riders sharing the pulls the pace can be higher. The chase rides only as hard as it needs to make the catch in the last few kilometres.
 5. **Whether it works.** How well the teams cooperate is drawn once per break, so some days nobody commits.
 
-In 120 simulated races on the North Loop, breaks with one or two teams survived about 28% of the time, and those with five or more teams 52%. One rider alone survived 25% of the time, two or more riders about 35%. Counted are breaks that led by 15 seconds or more.
+In 120 simulated races on the North Loop, 182 breaks led by 15 seconds or more and 27% of them stayed away. Sorted by size and make-up at their biggest lead: breaks with one to four teams survived 21% of the time and those with five or more teams 68%. Up to three riders survived 22% of the time, four to seven 39%, and eight or more 50%, though only 12 breaks were that big.
 
 ## Corners and the back of the bunch
 
 Riders far back get squeezed in tight corners, leave them slower, and have to sprint back onto the wheel ahead. The tighter the bend and the further back, the bigger the loss. Bends taken at 45 km/h or more cost nothing. In a pro race on the Tampa criterium, the back third spent about 8% of the time above 130% of threshold, against 3% before this was added. The size of the effect is an **estimate**.
-
-In the hills a team protects its best climber, by threshold watts per kilo. On flatter courses it protects its fastest finisher or its strongest rider, whichever suits the plan.
 
 ## Smaller and bigger fields
 
@@ -143,7 +142,8 @@ Riders and races are drawn at random, and not everything follows a bell curve.
 | How many attacks a race has | More varied than Poisson, because the rate changes between lively and quiet spells (gamma) | Counts of goals in football also vary more than Poisson allows. No counts for bike races were found, so the lively and quiet spells and their size are estimates. |
 | How long an attack lasts | Gamma, close to even around the average for the level, with a shortest and a longest | From about 15 seconds in Cat 5 to 80 for pros. Criterium studies describe repeated efforts of 10 to 30 seconds. The shape is an estimate. |
 | How good a director is at judging riders | Beta: always between hopeless and perfect | Estimate. |
-| Whether a break succeeds | Not drawn at all | It comes out of the race. Over many races it is a yes or no each time, which is a binomial count. |
+| How well a chase works together | Gamma, drawn once per break | Some days nobody commits. The shape and size are estimates. |
+| Whether a break succeeds | Not drawn | It comes out of the race. Over many races it is a yes or no each time, which is a binomial count. |
 
 There are no crashes, and one-day races have no good and bad days.
 
@@ -153,18 +153,18 @@ One lap of each course. Ten races per level.
 
 | Course | Level | Winner's speed | Attacks, average and range | 20th rider behind the winner | Breaks that led by 15 s | Races a break won |
 |---|---|---|---|---|---|---|
-| North Loop | Cat 5 | 36.5 km/h | 42 (25-57) | 0-23 s | 21 | 3 of 10 |
-| North Loop | Cat 4 | 39.5 km/h | 24 (9-45) | 0-80 s | 14 | 4 of 10 |
-| North Loop | Cat 3 | 41.9 km/h | 20 (8-32) | 0-63 s | 10 | 3 of 10 |
-| North Loop | Cat 2 | 44.7 km/h | 18 (5-33) | 0-50 s | 9 | 1 of 10 |
-| North Loop | Cat 1 | 46.6 km/h | 11 (5-23) | 0-81 s | 11 | 2 of 10 |
-| North Loop | Pro | 48.6 km/h | 11 (2-27) | 0-64 s | 13 | 3 of 10 |
-| Brooksville | Cat 5 | 33.3 km/h | 19 (12-27) | 0-37 s | 20 | 4 of 10 |
-| Brooksville | Cat 4 | 36.9 km/h | 19 (12-26) | 0-25 s | 26 | 4 of 10 |
-| Brooksville | Cat 3 | 40.5 km/h | 13 (3-21) | 0-112 s | 13 | 4 of 10 |
-| Brooksville | Cat 2 | 43.1 km/h | 12 (7-18) | 0-26 s | 15 | 1 of 10 |
-| Brooksville | Cat 1 | 45.7 km/h | 9 (1-15) | 0-11 s | 15 | 0 of 10 |
-| Brooksville | Pro | 48.1 km/h | 8 (3-18) | 0-63 s | 11 | 3 of 10 |
+| North Loop | Cat 5 | 36.5 km/h | 29 (12-39) | 3-47 s | 19 | 4 of 10 |
+| North Loop | Cat 4 | 39.7 km/h | 26 (6-45) | 0-245 s | 14 | 7 of 10 |
+| North Loop | Cat 3 | 42.0 km/h | 20 (7-45) | 0-152 s | 12 | 6 of 10 |
+| North Loop | Cat 2 | 44.6 km/h | 15 (9-31) | 0-103 s | 10 | 3 of 10 |
+| North Loop | Cat 1 | 46.8 km/h | 11 (6-18) | 0-180 s | 12 | 3 of 10 |
+| North Loop | Pro | 48.6 km/h | 7 (3-15) | 0-76 s | 11 | 3 of 10 |
+| Brooksville | Cat 5 | 33.3 km/h | 18 (6-35) | 0-69 s | 9 | 2 of 10 |
+| Brooksville | Cat 4 | 37.0 km/h | 17 (6-27) | 0-81 s | 20 | 2 of 10 |
+| Brooksville | Cat 3 | 40.3 km/h | 14 (6-22) | 0-107 s | 18 | 3 of 10 |
+| Brooksville | Cat 2 | 43.3 km/h | 12 (7-24) | 0-130 s | 14 | 2 of 10 |
+| Brooksville | Cat 1 | 45.9 km/h | 10 (3-23) | 0-39 s | 13 | 2 of 10 |
+| Brooksville | Pro | 48.1 km/h | 9 (1-20) | 0-26 s | 15 | 4 of 10 |
 
 Ten races is a small sample, so treat these as a guide.
 

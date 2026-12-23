@@ -18,4 +18,17 @@ describe("the chase", () => {
     const slowest = (depth: number) => { const r = makeRider(0, "R", { massKg: 72, heightM: 1.8 }, "s5", "pro", 380), ride = new Ride(tampa, { rho: 1.15, windX: 0, windZ: 0 }, r, { cornerBraking: true, segments: false }); r.depth = depth; r.v = 12; let low = 99, top = 0; for (let t = 0; t < 130; t += 0.1) { r.power = 380; ride.step(0.1); low = Math.min(low, r.v); top = Math.max(top, r.v); } return { low, top }; };
     const front = slowest(0), back = slowest(1); expect(back.low).toBeLessThan(front.low * 0.96); expect(back.low).toBeGreaterThan(front.low * 0.8); expect(back.top).toBeCloseTo(front.top, 0);
   });
+  it("sends nobody after a teammate, however big the group in front", () => {
+    let own = 0, sent = 0, clear = 0, set = false;
+    run("pro", "pro", 3, 0.1, (r) => {
+      if (r.time < 240 || r.time > 900) return; const g = r.bunch!, front = Math.max(...g.units.map((u) => u.r.s));
+      // One ordinary rider from every team, held 25 seconds up the road.
+      if (!set) r.teams.forEach((t, k) => { const u = g.units.find((q) => q.team === k && q !== r.me && q.r !== t.leader.r); if (u) { u.away = true; u.mode = "bunch"; u.r.s = front + 330; } });
+      set = true; const gone = r.units.filter((u) => u.r.s > front + 100); for (const u of gone) { u.r.s = front + 330 + (u.r.s % 8); u.away = true; } if (gone.length < 8 || r.time < 270) return; clear++; if (r["commit"].some((c) => c > 0)) sent++;
+      for (const u of g.units) if (u.worker && u.mode === "bunch" && u.effort > 0.95 && u.r.s > front - 25 && gone.some((q) => q.team === u.team)) own++;
+    });
+    expect(clear).toBeGreaterThan(200); expect(sent).toBe(0);
+    // A few riders may still be jumping across for a moment.
+    expect(own).toBeLessThan(clear * 0.05);
+  }, 60000);
 });
