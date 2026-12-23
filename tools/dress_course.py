@@ -190,6 +190,8 @@ for km, sd, what in look.get("paint", []):
     for k, p in enumerate(polys):
         if abs(p[0, 0] - C[i, 0]) + abs(p[0, 1] - C[i, 1]) > 260:
             continue
+        if what.get("s") == "drop" and named.get(k, {}).get("s") == "drop":
+            continue                                       # already gone: the next one is meant
         q = p - C[i]
         along, across = np.abs(q @ T[i]).min(), q @ R[i]
         if np.sign(across.mean()) != sd or along > 26:
@@ -371,13 +373,15 @@ if look.get("farmhouses"):                                 # a clearing round ev
 
 # ---------------------------------------------------------------- fences, cattle and hay
 fences, cattle, bales = [], [], []
+seen = [q for f in added_fences if f["k"] not in ("hedge", "screen", "guard") for q in np.array(f["p"]).reshape(-1, 3)[:, :2]]
+seen = cKDTree(np.array(seen)) if seen else None          # a fence noted on the street replaces the one supposed here
 for a, b, sides, what in look.get("fences", []):
     for sd in ((-1, 1) if sides == 0 else (sides,)):
         run, gap = [], 5.0 if what == "wall" else 2.6
         for s in np.append(np.arange(a * 1000, b * 1000, gap), -1):
             j = int(s / step) % N
             c = C[j] + R[j] * sd * (hw + (4.0 if what == "wall" else 5.4))
-            ok = s >= 0 and tree_c.query(c)[0] > hw + 3.4 and not on_street(c, 1.4) and not at(*c) and height(*c) > .3
+            ok = s >= 0 and tree_c.query(c)[0] > hw + 3.4 and not on_street(c, 1.4) and not at(*c) and height(*c) > .3 and not (seen and seen.query(c)[0] < 8)
             if ok:
                 run += [round(c[0], 2), round(c[1], 2), round(float(height(*c)), 2)]
             if (not ok or len(run) >= 3 * 32) and run:
@@ -390,6 +394,10 @@ for x, z, r_ in felled:
     trees = trees[np.hypot(trees[:, 0] - x, trees[:, 1] - z) > r_]
 if placer.new:
     trees = trees[~placer.inside_new(trees[:, :2], 3)]
+if placer.drives:
+    trees = trees[~placer.on_drive(trees[:, :2])]
+beside = tree_c.query(trees[:, :2])[0] < 60
+trees = trees[~np.array([bool(b) and placer.indoors(t) for b, t in zip(beside, trees)])]
 if placer.trees:                                           # trees noted one by one replace whatever the photo suggested there
     own = np.array(placer.trees, float)
     trees = np.vstack([trees[cKDTree(own[:, :2]).query(trees[:, :2])[0] > 4], own])
@@ -400,7 +408,7 @@ near = cKDTree(trees[:, :2])
 
 def pasture(x, z, room):
     v = photo[int(np.clip(z + SZ / 2, 0, SZ - 1)), int(np.clip(x + SX / 2, 0, SX - 1))].mean()
-    return near.query([x, z])[0] > room and tree_c.query([x, z])[0] > hw + 9 and not on_street([x, z], 3) and not at(x, z) and v > 82   # ponds and woods are dark
+    return near.query([x, z])[0] > room and tree_c.query([x, z])[0] > hw + 9 and not on_street([x, z], 3) and not at(x, z) and not placer.indoors((x, z)) and v > 82   # ponds and woods are dark
 
 
 for out, name, room, apart in ((cattle, "cattle", 4, 2.6), (bales, "bales", 5, 9)):
@@ -416,7 +424,7 @@ trees = trees[(tree_c.query(trees[:, :2])[0] > hw + 2.2) | planted]
 np.round(trees * [1 / course["treeUnit"], 1 / course["treeUnit"], 10, 1]).astype("<i2").tofile(OUT / "trees.bin")
 
 # ---------------------------------------------------------------- courts, pools, playgrounds, greens and towers
-grounds, towers = [], []
+grounds, towers = [], [[*q, "mast"] for q in look.get("towers", [])]   # [x, z, height] of masts the map lacks
 for e in load(RAW / "osm.json")["elements"] + (load(RAW / "places.json")["elements"] if (RAW / "places.json").exists() else []):
     t, g, o = e.get("tags", {}), e.get("geometry"), course["origin"]
     xy = lambda q: ((q["lon"] - o["lon"]) * o["mx"], -(q["lat"] - o["lat"]) * o["my"])
