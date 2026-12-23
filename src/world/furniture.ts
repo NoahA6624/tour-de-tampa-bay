@@ -3,6 +3,7 @@ import type { Course } from "../sim/course";
 import { rng } from "../sim/profiles";
 import type { Heights } from "./ground";
 import { spectator } from "./human";
+import { simplify } from "./detail";
 import { at, Scatter, Shape, type Spot } from "./instances";
 import { MEDIAN, MOUTH } from "./road";
 import { SPONSORS } from "./sponsors";
@@ -109,7 +110,7 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
       .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .32 + .95*fract(aInst.x*7.3);")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (uv.x > 1.5) { float up = keen*step(.62, aInst.x); float yy = position.y - 1.395, zz = position.z; float a = up*(2.5+.35*sin(ph*1.7+sign(position.x))); transformed.y = mix(transformed.y, transformed.y - yy + yy*cos(a) + zz*sin(a), up); transformed.z = mix(zz, zz*cos(a) - yy*sin(a), up); } transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
   };
-  const crowds = [0, 1, 2].map((v) => new Scatter(fans.filter((f) => Math.floor(f.seed * 97) % 3 === v), spectator(v), person(false), fanMat, 34, 260, { shadow: true, maxNear: 90, maxFar: 420 }));
+  const crowds = [0, 1, 2].map((v) => { const body = spectator(v); return new Scatter(fans.filter((f) => Math.floor(f.seed * 97) % 3 === v), body, person(false), fanMat, 34, 260, { shadow: true, caster: simplify(body, 0.06), maxNear: 90, maxFar: 420 }); });
 
   // ---- gantries
   const truss = (x: number, y0: number, y1: number, z: number, s: Shape) => { for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) s.add(new THREE.BoxGeometry(0.06, y1 - y0, 0.06), 0xffffff, at(x + a, (y0 + y1) / 2, z + b)); for (let y = y0 + 0.3; y < y1; y += 0.5) s.add(new THREE.BoxGeometry(0.44, 0.035, 0.44), 0xffffff, at(x, y, z)); };

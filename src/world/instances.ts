@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { COPY_SHADOW, SHADOW_LAYER } from "./detail";
 
 export interface Spot { x: number; y: number; z: number; rot: number; sx: number; sy: number; color?: THREE.Color; seed: number; frame?: number }
 
@@ -7,10 +8,10 @@ export interface Spot { x: number; y: number; z: number; rot: number; sx: number
  * is in range and in front of the camera, so thousands of trees and spectators cost only two draw calls per kind.
  */
 export class Scatter {
-  readonly near: THREE.InstancedMesh; readonly far: THREE.InstancedMesh | null;
+  readonly near: THREE.InstancedMesh; readonly far: THREE.InstancedMesh | null; private caster: THREE.InstancedMesh | null = null;
   private lastX = 1e9; private lastZ = 1e9; private lastA = 9;
   private grid = new Map<string, Spot[]>();
-  constructor(readonly spots: Spot[], near: THREE.BufferGeometry, far: THREE.BufferGeometry | null, mat: THREE.Material, readonly dNear: number, readonly dFar: number, opts: { shadow?: boolean; maxNear: number; maxFar: number }) {
+  constructor(readonly spots: Spot[], near: THREE.BufferGeometry, far: THREE.BufferGeometry | null, mat: THREE.Material, readonly dNear: number, readonly dFar: number, opts: { shadow?: boolean; /** Simpler shape that casts the shadow. */ caster?: THREE.BufferGeometry; maxNear: number; maxFar: number }) {
     const make = (g: THREE.BufferGeometry, n: number) => {
       const m = new THREE.InstancedMesh(g.clone(), mat, n); m.frustumCulled = false; m.count = 0; m.receiveShadow = true;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -18,11 +19,12 @@ export class Scatter {
       m.geometry.setAttribute("aInst", new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2));
       return m;
     };
-    this.near = make(near, Math.min(spots.length, opts.maxNear) || 1); this.near.castShadow = !!opts.shadow;
+    this.near = make(near, Math.min(spots.length, opts.maxNear) || 1); this.near.castShadow = !!opts.shadow && !opts.caster; if (!mat.alphaTest) this.near.customDepthMaterial = COPY_SHADOW;
+    if (opts.caster) { const c = (this.caster = new THREE.InstancedMesh(opts.caster, mat, 1)); c.instanceMatrix = this.near.instanceMatrix; c.frustumCulled = false; c.castShadow = true; c.customDepthMaterial = COPY_SHADOW; c.layers.set(SHADOW_LAYER); }
     this.far = far ? make(far, Math.min(spots.length, opts.maxFar) || 1) : null;
     for (const s of spots) { const k = `${Math.floor(s.x / 100)},${Math.floor(s.z / 100)}`; (this.grid.get(k) ?? this.grid.set(k, []).get(k)!).push(s); }
   }
-  addTo(g: THREE.Object3D) { g.add(this.near); if (this.far) g.add(this.far); }
+  addTo(g: THREE.Object3D) { g.add(this.near); if (this.caster) g.add(this.caster); if (this.far) g.add(this.far); }
   update(cam: THREE.Vector3, dirX: number, dirZ: number, scale = 1) {
     const ang = Math.atan2(dirZ, dirX);
     if (Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) < 6 && Math.abs(ang - this.lastA) < 0.08) return;
@@ -40,7 +42,7 @@ export class Scatter {
     }
     [this.near, this.far].forEach((mesh, k) => {
       if (!mesh) return;
-      mesh.count = count[k];
+      mesh.count = count[k]; if (!k && this.caster) this.caster.count = count[0];
       for (const a of [mesh.instanceMatrix, mesh.instanceColor!, mesh.geometry.getAttribute("aInst") as THREE.InstancedBufferAttribute]) { a.clearUpdateRanges(); a.addUpdateRange(0, count[k] * a.itemSize); a.needsUpdate = true; }
     });
   }

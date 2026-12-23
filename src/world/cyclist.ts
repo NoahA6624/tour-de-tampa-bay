@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { RiderState } from "../sim/ride";
 import { BB, crankGeometry, CRANK, decal, frameGeometry, FRONT, partsGeometry, pedalGeometry, R, REAR, wheelGeometry } from "./bikes3d";
+import { join, SHADOW_LAYER, simplify, SKIN_SHADOW } from "./detail";
 import { roadHelmet, shoeGeometry, ttHelmet, V } from "./human";
 import type { Kit } from "./kits";
 import { bodyMaterial, eyeTexture, RIDER_BONES, riderModel, type RiderBone, type RiderModel } from "./rider";
@@ -31,11 +32,20 @@ const parts = () => once("parts", () => new THREE.MeshStandardMaterial({ vertexC
 function frame(dir: THREE.Vector3, side: THREE.Vector3) { const y = dir.clone().normalize(), x = side.clone().addScaledVector(y, -side.dot(y)).normalize(); return new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)); }
 interface Limb { la: number; lb: number; pole: THREE.Vector3; a: THREE.Matrix4; b: THREE.Matrix4 }
 const X = V(1, 0, 0), rad = THREE.MathUtils.degToRad;
-/** Beyond this many metres a rider is drawn with the lighter mesh and no accessories. */
-const DETAIL = 16;
+/**
+ * How far away each level of detail starts, and the size of the smallest detail it keeps. At these distances that is
+ * less than one pixel in Full HD, so the change cannot be seen.
+ */
+const MID = 7, FAR = 18, MID_CELL = 0.005, FAR_CELL = 0.013, SHADOW_CELL = 0.03;
+/** Riders this far away no longer throw a shadow that lands inside the shadow map. */
+const SHADOW_RANGE = 130;
+/** One moving part of the bike or kit in three levels of detail, with a rough copy that casts its shadow. */
+interface Part { mesh: THREE.Mesh; levels: (THREE.BufferGeometry | null)[]; caster: THREE.Mesh | null }
+const detailLevels = (key: string, make: () => THREE.BufferGeometry) => { const full = once(key, make); return [full, once(`${key}/mid`, () => simplify(full, MID_CELL)), once(`${key}/far`, () => simplify(full, FAR_CELL))]; };
 
 export class Cyclist {
   readonly group = new THREE.Group();
+  private bits: Part[] = []; private casters: THREE.Mesh[] = []; private level = -1; private bodyShadow!: THREE.SkinnedMesh;
   private front: THREE.Mesh; private rear: THREE.Mesh; private crank: THREE.Mesh; private pedals: THREE.Mesh[] = []; private shoes: THREE.Mesh[] = [];
   private bones = {} as Record<RiderBone, THREE.Bone>; private body: THREE.SkinnedMesh; private mat: ReturnType<typeof bodyMaterial>; private model: RiderModel; private face: number; private extras: THREE.Object3D[] = []; private headGear = new THREE.Group();
   private limbs = {} as Record<"legL" | "legR" | "armL" | "armR", Limb>; private hip = V(0, 0, 0);
@@ -44,10 +54,20 @@ export class Cyclist {
 
   constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture) {
     this.group.rotation.order = "YXZ"; const b = r.bike; this.tt = b.kind === "tt"; this.suit = this.tt || !!r.ttKit;
-    const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; p.add(o); return o; };
-    add(once("frame" + b.id, () => frameGeometry(b)), paint()); add(once("parts" + b.id, () => partsGeometry(b)), parts());
-    this.front = add(once("w" + b.id, () => wheelGeometry(b, false)), parts()); this.front.position.set(0, R, FRONT); this.rear = add(once("r" + b.id, () => wheelGeometry(b, true)), parts()); this.rear.position.set(0, R, REAR);
-    this.crank = add(once("crank", crankGeometry), parts()); this.crank.position.set(0, BB, 0);
+    const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; p.add(o); return o; };
+    /** Adds a part with its levels of detail. `shade` is the shape that casts the shadow; null for parts too small to matter. */
+    const part = (l: (THREE.BufferGeometry | null)[], m: THREE.Material, shade: THREE.BufferGeometry | null, p: THREE.Object3D = this.group) => {
+      const mesh = add(l[0]!, m, p); let caster: THREE.Mesh | null = null;
+      if (shade) { caster = new THREE.Mesh(shade, m); caster.layers.set(SHADOW_LAYER); caster.castShadow = true; mesh.add(caster); this.casters.push(caster); }
+      this.bits.push({ mesh, levels: l, caster }); return mesh;
+    };
+    const rough = (key: string, g: THREE.BufferGeometry) => once(`${key}/shadow`, () => simplify(g, SHADOW_CELL));
+    // Far away the frame and everything bolted to it is one piece.
+    const shell = detailLevels("frame" + b.id, () => frameGeometry(b)), bolted = detailLevels("parts" + b.id, () => partsGeometry(b)), whole = once("bike" + b.id, () => join([shell[2], bolted[2]]));
+    part([shell[0], shell[1], whole], paint(), rough("bike" + b.id, whole)); part([bolted[0], bolted[1], null], parts(), null);
+    const wheel = (rear: boolean) => { const k = `wheel${rear}${b.id}`, mid = once(`${k}/mid`, () => wheelGeometry(b, rear, 48)), far = once(`${k}/far`, () => wheelGeometry(b, rear, 28)); return part([once(k, () => wheelGeometry(b, rear)), mid, far], parts(), rough(k, far)); };
+    this.front = wheel(false); this.front.position.set(0, R, FRONT); this.rear = wheel(true); this.rear.position.set(0, R, REAR);
+    this.crank = part(detailLevels("crank", crankGeometry), parts(), null); this.crank.position.set(0, BB, 0);
     const word = once("decal" + b.id, () => new THREE.MeshStandardMaterial({ map: decal(b), transparent: true, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -2 })), a = Math.atan2(0.42, 0.413), off = b.kind === "tt" ? 0.0225 : b.kind === "aero" ? 0.0245 : b.kind === "climbing" ? 0.032 : 0.0268;
     for (const s of [1, -1]) { const p = new THREE.Mesh(once("plate", () => new THREE.PlaneGeometry(0.36, 0.045)), word); p.position.set(s * off, 0.505, 0.235); p.rotation.set(0, s * Math.PI / 2, 0); p.rotateZ(s > 0 ? -a : a); this.group.add(p); this.extras.push(p); }
 
@@ -55,23 +75,27 @@ export class Cyclist {
     this.group.scale.setScalar(Math.min(1.06, Math.max(0.94, r.heightM / 1.8)));
     const [skin, hair, face] = PEOPLE[(index * 5) % PEOPLE.length], m = (this.model = riderModel(this.tt ? "tt" : "road")), J = m.joints; this.face = face;
     this.mat = bodyMaterial(kit, { skin, hair, long: this.suit, gloves: !this.suit && index % 4 !== 3, number: Math.floor(index / 5) * 10 + (index % 5) + 1, build: Math.min(0.009, Math.max(-0.002, (r.massKg / r.heightM ** 2 - 21.8) * 0.0016)), stubble: [0.35, 0.7, 0.15, 0.5][index % 4] }, noise);
-    this.body = new THREE.SkinnedMesh(m.bodies[face], this.mat); this.body.castShadow = this.body.receiveShadow = true; this.body.frustumCulled = false;
+    this.body = new THREE.SkinnedMesh(m.bodies[face], this.mat); this.body.receiveShadow = true;
     const bones = RIDER_BONES.map((n) => { const q = (this.bones[n] = new THREE.Bone()); q.position.copy(J[n]); this.group.add(q); return q; });
     this.group.add(this.body); this.group.updateMatrixWorld(true); this.body.bind(new THREE.Skeleton(bones), this.body.matrixWorld);
+    // A fixed sphere around bike and rider: working it out from the moving skin every frame would cost more than it saves.
+    const reach = new THREE.Sphere(V(0, 0.95, 0.05), 1.25), ghost = (this.bodyShadow = new THREE.SkinnedMesh(m.far[face], this.mat)); this.body.boundingSphere = ghost.boundingSphere = reach;
+    ghost.layers.set(SHADOW_LAYER); ghost.castShadow = true; ghost.customDepthMaterial = SKIN_SHADOW; this.group.add(ghost); ghost.bind(this.body.skeleton, this.body.bindMatrix); this.casters.push(ghost);
     this.hip.copy(J.thighL).add(J.thighR).multiplyScalar(0.5);
     for (const s of ["L", "R"] as const) for (const [k, p] of [["leg", ["thigh", "shin", "foot"]], ["arm", ["upper", "fore", "hand"]]] as const) {
       const [A, B, C] = p.map((n) => J[`${n}${s}` as RiderBone]), d = C.clone().sub(A).normalize(), pole = B.clone().sub(A); pole.addScaledVector(d, -pole.dot(d)).normalize(); const side = d.clone().cross(pole);
       this.limbs[`${k}${s}`] = { la: A.distanceTo(B), lb: B.distanceTo(C), pole, a: frame(B.clone().sub(A), side).invert(), b: frame(C.clone().sub(B), side).invert() };
     }
     const shoe = once("shoeM" + (index % 3), () => new THREE.MeshPhysicalMaterial({ color: ["#f3f4f4", "#17181b", "#e9ecec"][index % 3], roughness: 0.28, clearcoat: 0.8, side: THREE.DoubleSide }));
-    for (const x of [1, -1]) { const q = add(once("shoe", shoeGeometry), shoe); q.scale.x = x; this.shoes.push(q); this.pedals.push(add(once("pedal", pedalGeometry), parts())); }
+    for (const x of [1, -1]) { const q = part(detailLevels("shoe", shoeGeometry), shoe, null); q.scale.x = x; this.shoes.push(q); this.pedals.push(part([once("pedal", pedalGeometry), once("pedal", pedalGeometry), null], parts(), null)); }
 
     // Everything on the head moves with the head bone. Helmets and glasses are modelled with the eyes at height zero.
-    const head = this.bones.head, eyes = add(m.eyes[face], once("eyes", () => new THREE.MeshPhysicalMaterial({ map: eyeTexture(), roughness: 0.08, clearcoat: 1 })), head); eyes.castShadow = false; this.extras.push(eyes);
+    const head = this.bones.head, eyes = add(m.eyes[face], once("eyes", () => new THREE.MeshPhysicalMaterial({ map: eyeTexture(), roughness: 0.08, clearcoat: 1 })), head); this.extras.push(eyes);
     const gear = this.headGear; gear.position.copy(J.crown).sub(J.head); gear.rotation.x = m.headPitch; head.add(gear); const kitOn = new THREE.Group(); kitOn.position.y = -0.030; gear.add(kitOn);
-    if (this.suit) add(once("tth", ttHelmet), ttShell(kit), kitOn).scale.setScalar(1.04);
+    const helmet = this.suit ? detailLevels("tth", ttHelmet) : detailLevels("roadh", roadHelmet), helmetShadow = rough(this.suit ? "tth" : "roadh", helmet[2]!);
+    if (this.suit) part(helmet, ttShell(kit), helmetShadow, kitOn).scale.setScalar(1.04);
     else {
-      add(once("roadh", roadHelmet), new THREE.MeshPhysicalMaterial({ color: kit.dots || kit.id === "leader" || index % 2 ? kit.base : "#f4f5f4", roughness: 0.32, clearcoat: 0.8, side: THREE.DoubleSide }), kitOn).scale.set(1.03, 0.95, 1.04);
+      part(helmet, new THREE.MeshPhysicalMaterial({ color: kit.dots || kit.id === "leader" || index % 2 ? kit.base : "#f4f5f4", roughness: 0.32, clearcoat: 0.8, side: THREE.DoubleSide }), helmetShadow, kitOn).scale.set(1.03, 0.95, 1.04);
       this.extras.push(add(once("liner", () => new THREE.SphereGeometry(1, 20, 10, 0, 7, 0, 1.45).scale(0.084, 0.087, 0.120).translate(0, 0.045, -0.016)), once("eps", () => new THREE.MeshStandardMaterial({ color: "#121316", roughness: 0.95 })), kitOn));
       const strap = once("strap", () => new THREE.MeshStandardMaterial({ color: "#16181b", roughness: 0.9 })); for (const x of [1, -1]) for (const z of [0.040, -0.050]) this.extras.push(add(once(`strap${x}${z}`, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(x * 0.082, 0.032, z), V(x * 0.081, -0.052, 0.004 + z * 0.12), V(x * 0.056, -0.104, 0.022), V(x * 0.024, -0.128, 0.040), V(0, -0.133, 0.044)]), 18, 0.0034, 5)), strap, kitOn));
       if (index % 3 !== 1) {
@@ -91,8 +115,15 @@ export class Cyclist {
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);
     this.t += dt; this.lean = ease(this.lean, Math.atan((r.v * r.v * r.pose.curv) / 9.81), 5); this.low = ease(this.low, r.tuck, 3); this.tired = ease(this.tired, r.fatigue ?? 0, 0.5);
     const hard = r.power / r.ftp, up = !this.suit && r.cadence > 0 && (hard > 1.9 || (r.grade > 0.05 && hard > 1.15)) ? 1 : 0; this.stand = ease(this.stand, up, 2.5); this.drops = ease(this.drops, !this.tt && r.v > 9 && (hard > 1.9 || r.v > 16) ? 1 : 0, 3);
-    this.roll += (r.v * dt) / R; this.angle += (r.cadence / 60) * Math.PI * 2 * dt; const g = this.group, near = distance < DETAIL;
-    if (this.body.geometry !== (near ? this.model.bodies : this.model.far)[this.face]) { this.body.geometry = (near ? this.model.bodies : this.model.far)[this.face]; for (const e of this.extras) e.visible = near && (e.parent !== this.bones.head || !this.mat.look.hideHead.value); }
+    this.roll += (r.v * dt) / R; this.angle += (r.cadence / 60) * Math.PI * 2 * dt; const g = this.group;
+    // A little slack at each border, so nobody flickers between two levels.
+    const slack = 0.6, was = this.level, level = distance < MID - (was > 0 ? slack : 0) ? 0 : distance < FAR - (was > 1 ? slack : 0) ? 1 : 2;
+    if (level !== was) {
+      this.level = level; this.body.geometry = (level ? this.model.far : this.model.bodies)[this.face];
+      for (const b of this.bits) { const q = b.levels[level]; b.mesh.visible = !!q; if (q) b.mesh.geometry = q; }
+      for (const e of this.extras) e.visible = level < 2 && (e.parent !== this.bones.head || !this.mat.look.hideHead.value);
+    }
+    const shade = distance < SHADOW_RANGE; if (this.bodyShadow.visible !== shade) for (const c of this.casters) c.visible = shade;
     g.position.set(r.x, r.pose.y + 0.03, r.z); g.rotation.set(-Math.atan(r.grade), Math.atan2(r.pose.tx, r.pose.tz) - ((r.lateralGoal - r.lateral) * 0.03) / (1 + r.v * 0.05), this.lean + Math.sin(this.angle) * 0.1 * this.stand); this.pose(this.angle, dt);
   }
 

@@ -22,6 +22,8 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 | 1-5 | Team orders in a road race |
 | S, R | Screenshot; start or stop a screen recording (the browser asks which tab to share) |
 
+**If it is very slow** (a few frames a second), the browser is not using your graphics card. Open `chrome://settings/system`, turn on *Use graphics acceleration when available* and relaunch Chrome.
+
 **Three ways to ride:** a 40-rider road race with teams, a time trial against 39 posted times, or a free ride with a small group. In a road race you choose the field's ability, its strategy, your role and how your team should try to win. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
 **After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the setup page offers *Save unfinished ride* next time.

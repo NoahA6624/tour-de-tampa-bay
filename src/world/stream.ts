@@ -32,7 +32,7 @@ export class Stream {
     const end = performance.now() + budgetMs, wait: Piece[] = [];
     while (this.queue.length && performance.now() < end) {
       const p = this.queue.pop()!; if (p.ready && !p.ready()) { wait.push(p); continue; }
-      const o = p.make(); this.live.set(p, o); if (o) { if (p.mirror) o.traverse((q) => q.layers.enable(1)); this.group.add(o); } p.shown?.(true);
+      const o = p.make(); this.live.set(p, o); if (o) { o.traverse((q) => { q.updateMatrix(); q.matrixAutoUpdate = false; }); if (p.mirror) o.traverse((q) => q.layers.enable(1)); this.group.add(o); } p.shown?.(true);
     }
     this.queue.push(...wait.reverse()); this.left = this.queue.length;
   }

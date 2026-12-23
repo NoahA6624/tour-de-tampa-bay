@@ -86,15 +86,17 @@ export function partsGeometry(b: Bike): THREE.BufferGeometry {
   return s.build();
 }
 
-export function wheelGeometry(b: Bike, rear: boolean): THREE.BufferGeometry {
+/** `seg` is the number of steps around the rim. */
+export function wheelGeometry(b: Bike, rear: boolean, seg = 72): THREE.BufferGeometry {
   const s = new Shape(), turn = new THREE.Matrix4().makeRotationZ(Math.PI / 2), v2 = (x: number, y: number) => new THREE.Vector2(x, y);
   // Tyre with a proper round tread, tan-free black casing, slight shoulder where it meets the rim.
   const ty = Array.from({ length: 11 }, (_, i) => { const a = (i / 10) * Math.PI * 1.36 - Math.PI * 0.68; return v2(R - 0.0145 + Math.cos(a) * 0.0145, Math.sin(a) * 0.0145); });
-  s.add(new THREE.LatheGeometry(ty, 72), "#1a1a1b", turn);
+  s.add(new THREE.LatheGeometry(seg < 72 ? ty.filter((_, i) => i % 5 === 0) : ty, seg), "#1a1a1b", turn);
   const deep = b.rimDepthMm / 1000, disc = b.kind === "tt" && rear, out = R - 0.0225, inn = disc ? 0.034 : out - deep;
   const prof = (t: number) => disc ? 0.010 + 0.004 * Math.sin(Math.PI * t) : 0.0035 + 0.0118 * Math.sqrt(Math.sin(Math.PI * (0.06 + t * 0.62)));
   const half = Array.from({ length: 9 }, (_, i) => v2(inn + (out - inn) * (i / 8), prof(i / 8)));
-  s.add(new THREE.LatheGeometry([...half, ...half.slice().reverse().map((p) => v2(p.x, -p.y))], 72), "#1f2124", turn);
+  const side = seg < 72 ? half.filter((_, i) => i % 4 === 0) : half;
+  s.add(new THREE.LatheGeometry([...side, ...side.slice().reverse().map((p) => v2(p.x, -p.y))], seg), "#1f2124", turn);
   if (!disc) for (let i = 0; i < 21; i++) { const a = (i / 21) * Math.PI * 2, x = i % 3 ? (rear ? -0.022 : 0.024) : (rear ? 0.028 : -0.028), t = a + (i % 3 === 1 ? 0.55 : i % 3 === 2 ? -0.55 : 0); tube(s, [x, Math.cos(t) * 0.019, Math.sin(t) * 0.019], [0, Math.cos(a) * (inn + 0.003), Math.sin(a) * (inn + 0.003)], 0.0011, 0.0011, "#4b4f54", 1, 3); }
   tube(s, [-0.044, 0, 0], [-0.018, 0, 0], 0.012, 0.016, k0, 1, 16); tube(s, [-0.018, 0, 0], [0.026, 0, 0], 0.016, 0.019, k0, 1, 16); tube(s, [0.026, 0, 0], [0.044, 0, 0], 0.019, 0.011, k0, 1, 16);
   return s.build();

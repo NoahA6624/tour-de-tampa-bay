@@ -6,6 +6,7 @@ import type { RiderState } from "../sim/ride";
 import { Aerial } from "./aerial";
 import { buildBuildings, type Building } from "./buildings";
 import { Cyclist } from "./cyclist";
+import { SHADOW_LAYER } from "./detail";
 import { buildFurniture } from "./furniture";
 import { Grass } from "./grass";
 import { buildTerrain, buildWater, Heights, type SideRoad } from "./ground";
@@ -68,10 +69,10 @@ export class World {
     for (const g of [houses.skyline, trees.group, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
     if (quality !== "low") this.mirror = () => water.reflect(r, s, this.camera);
     this.ticks.push((t) => water.tick(t), (t, dx, dz) => trees.tick(t, this.camera.position, dx, dz, k), (t, dx, dz) => fur.tick(t, this.camera.position, dx, dz, k));
-    const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target);
+    const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target); l.shadow.camera.layers.enable(SHADOW_LAYER);
     if (this.q.post) {
       const p = (this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 })); p.addPass(new RenderPass(s, this.camera));
-      if (this.q.ao) { const ao = new N8AOPostPass(s, this.camera, 1, 1); Object.assign(ao.configuration, { aoRadius: 1.6, distanceFalloff: 1, intensity: 2.2, halfRes: true, gammaCorrection: false }); ao.setQualityMode("Performance"); p.addPass(ao); }
+      if (this.q.ao) { const ao = new N8AOPostPass(s, this.camera, 1, 1); Object.assign(ao.configuration, { aoRadius: 1.6, distanceFalloff: 1, intensity: 2.2, halfRes: true, gammaCorrection: false, transparencyAware: true }); ao.setQualityMode("Performance"); p.addPass(ao); }
       p.addPass(new EffectPass(this.camera, new BloomEffect({ intensity: 0.35, luminanceThreshold: 1.1, mipmapBlur: true, radius: 0.6 }), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new SMAAEffect(), new VignetteEffect({ darkness: 0.35, offset: 0.3 })));
     }
     this.resize(); addEventListener("resize", this.resize);

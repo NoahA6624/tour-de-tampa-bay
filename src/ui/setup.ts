@@ -4,12 +4,14 @@ import { PLAN_NAME, ROLE_NAME, type Plan, type Role as RaceRole } from "../sim/f
 import { LEVEL_NAME, LEVELS } from "../sim/levels";
 import { KITS } from "../world/kits";
 import { el } from "./dom";
+import { softwareRendering } from "./graphics";
 import { saveSettings, type Settings } from "./settings";
 
 const LB = 2.20462;
 
 export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, courses: { id: string; name: string }[], recover: (() => void) | null): Promise<Settings> {
   return new Promise((go) => {
+    const slow = softwareRendering() ? el("p", { className: "warn", textContent: "This browser is not using your graphics card, so the ride will be very slow. In Chrome, open chrome://settings/system (in Edge, edge://settings/system), turn on graphics acceleration and relaunch the browser." }) : null;
     const page = el("div", { className: "setup" }), draw = () => {
       page.replaceChildren();
       const row = (label: string, input: HTMLElement, wide = false) => el("label", { className: wide ? "row wide" : "row" }, label, input);
@@ -51,7 +53,7 @@ export function showSetup(root: HTMLElement, s: Settings, hub: DeviceHub, course
       dev.append(row("Trainer difficulty", pick("difficulty", pct)), row("Feel the draft", tick("feelDraft")));
       const start = el("button", { className: "go", textContent: "Ride" }); start.onclick = () => { save(); clearInterval(timer); hub.onChange = () => {}; page.remove(); go(s); };
       const bar = el("div", { className: "start" }, el("span", { textContent: hub.slots.trainer ? "Your trainer sets the power." : "No trainer paired: use the up and down arrows for power." })); if (recover) { const b = el("button", { textContent: "Save unfinished ride" }); b.onclick = recover; bar.append(b); } bar.append(start);
-      page.append(el("header", {}, el("h1", { innerHTML: "Tour of<br>Tampa Bay" }), el("p", { textContent: "Race the real streets of St. Petersburg." })), el("div", { className: "cols" }, ride, you, bike, dev), bar);
+      page.append(el("header", {}, el("h1", { innerHTML: "Tour of<br>Tampa Bay" }), el("p", { textContent: "Race the real streets of St. Petersburg." })), ...(slow ? [slow] : []), el("div", { className: "cols" }, ride, you, bike, dev), bar);
     };
     hub.onChange = draw; draw(); root.append(page);
     // Live values refresh without rebuilding a form somebody is typing in.
