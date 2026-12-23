@@ -4,9 +4,9 @@ import { R, REAR, tube, wheelGeometry } from "./bikes3d";
 import { BUS_AXLES, bodyPaint, busBody, busParts, livery, titles, TRUCK_AXLES, TRUCK_TYRE, truckBody, truckParts, TYRE } from "./bus3d";
 import { buildPeople, type Person, type Stance } from "./crew";
 import { bikePaint, bikeParts, stillBike } from "./cyclist";
-import { simplify } from "./detail";
+import { SHADOW_LAYER, simplify } from "./detail";
 import { HEAD } from "./furniture";
-import { Heights } from "./ground";
+import { Heights, type SideRoad } from "./ground";
 import { at, Shape } from "./instances";
 import { kitById, type Kit } from "./kits";
 import { fitLogo, logo } from "./logos";
@@ -28,6 +28,13 @@ function gather(list: [THREE.BufferGeometry, THREE.Matrix4][]) {
   const o = new THREE.BufferGeometry(); o.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); o.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); o.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); o.setIndex(idx); return o;
 }
 
+/** One plain shape that casts the shadows of everything in a group, so the detailed ones do not have to be drawn twice. */
+function caster(list: THREE.Object3D[], cell: number) {
+  const pos: number[] = [], idx: number[] = [], v = new THREE.Vector3(); for (const o of list) o.traverse((q) => { const m = q as THREE.Mesh; if (!m.isMesh) return; m.updateMatrix(); const P = m.geometry.attributes.position, I = m.geometry.index, n = pos.length / 3; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrix); pos.push(v.x, v.y, v.z); } for (let i = 0; i < (I ? I.count : P.count); i++) idx.push(n + (I ? I.getX(i) : i)); });
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const c = new THREE.Mesh(simplify(g, cell), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); c.layers.set(SHADOW_LAYER); c.castShadow = true;
+  // The sun looks up shadows 5 cm off the surface, which would hide the shadow of a shoe. Lowering the shape by as much brings it back.
+  c.position.y = -0.05; return c;
+}
 /** A stationary trainer: a folding stand that holds the rear axle, a roller with a flywheel under the tire, and a block for the front wheel. */
 function trainer() {
   const s = new Shape(), dark = "#1c1f22", grey = "#6f767b", z = REAR; for (const x of [-1, 1]) {
@@ -86,26 +93,31 @@ function flag(k: Kit) {
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.8 }));
 }
 
+/** Height of what people stand on: side streets are drawn a little above the ground. */
+function floor(roads: SideRoad[], hts: Heights, x: number, z: number) {
+  let up = 0.012; for (const { p, w } of roads) for (let i = 3; i < p.length; i += 3) { const a = p[i] - p[i - 3], b = p[i + 1] - p[i - 2], l = a * a + b * b || 1, t = Math.min(1, Math.max(0, ((x - p[i - 3]) * a + (z - p[i - 2]) * b) / l)); if (Math.hypot(p[i - 3] + a * t - x, p[i - 2] + b * t - z) < w / 2) up = Math.max(up, 0.055 + (w > 9 ? 0.012 : 0)); }
+  return hts.at(x, z) + up;
+}
 const PLAIN = ["#e9ecec", "#3f6f8f", "#c8553d", "#6f8f5a", "#e2c36b", "#39424a", "#8a5f86", "#4aa3a0"], SHORTS = ["#33475c", "#6f7b84", "#8b7a5e", "#2a2d31", "#4d6076"];
 const site = (f: CourseFiles, hts: Heights): Site => ({ course: f.course, buildings: f.buildings, roads: cutRoads(f.roads, f.scenery.cuts), trees: f.trees, scenery: f.scenery, height: (x, z) => hts.at(x, z) });
 
 /** Buses, trucks, staff and people watching, for the teams of a race. The first team is the player's and stands nearest the start. `size` is the number of riders in each team. */
 export class TeamArea {
-  readonly group = new THREE.Group(); readonly places: Place[] = []; private parts: { o: THREE.Object3D; x: number; z: number; far: number }[] = []; private time = { value: 0 };
+  readonly group = new THREE.Group(); readonly places: Place[] = []; private parts: { o: THREE.Object3D; x: number; z: number; from: number; far: number }[] = []; private time = { value: 0 };
   constructor(files: CourseFiles, kits: string[], size: number, noise: THREE.Texture) {
     const hts = new Heights(files.terrain, files.course), where = site(files, hts), free = clearance(where), bays = park(where, kits.length), r = rng(77), pick = <T,>(l: readonly T[]) => l[Math.floor(r() * l.length)], gap = Math.min(1.36, 7.6 / size), mid = -0.95;
     const vehicles = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 }), stuff = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.5 });
     const bodyB = busBody(), bodyT = truckBody(), hardB = simplify(busParts(), 0.0015), hardT = simplify(truckParts(), 0.0015), fence = simplify(barrier(), 0.002), stand = simplify(trainer(), 0.002), taken: [number, number][] = [];
-    const cast = (o: THREE.Mesh, shade = true) => { o.castShadow = shade; o.receiveShadow = true; return o; };
+    const cast = (o: THREE.Mesh) => { o.receiveShadow = true; return o; };
     bays.forEach((bay, i) => {
-      const k = kitById(kits[i]), g = new THREE.Group(), near = new THREE.Group(), w = BUS.wide / 2, tail = bay.truck ? ((bay.truck[0] - bay.x) * bay.ux + (bay.truck[1] - bay.z) * bay.uz) - TRUCK.long / 2 : -BUS.long / 2, P = (a: number, b: number) => [bay.x + bay.ux * a + bay.nx * b, bay.z + bay.uz * a + bay.nz * b] as const, H = (a: number, b: number) => hts.at(...P(a, b));
+      const k = kitById(kits[i]), g = new THREE.Group(), near = new THREE.Group(), w = BUS.wide / 2, tail = bay.truck ? ((bay.truck[0] - bay.x) * bay.ux + (bay.truck[1] - bay.z) * bay.uz) - TRUCK.long / 2 : -BUS.long / 2, P = (a: number, b: number) => [bay.x + bay.ux * a + bay.nx * b, bay.z + bay.uz * a + bay.nz * b] as const, H = (a: number, b: number) => floor(where.roads, hts, ...P(a, b));
       // One flat plane under everything the team has here, tilted with the ground.
       const nose = BUS.long / 2, rise = (H(nose, 0) - H(tail, 0)) / (nose - tail), side = (H(0, 4) - H(0, -2.4)) / 6.4, Zl = new THREE.Vector3(bay.ux, rise, bay.uz).normalize(), Xl = new THREE.Vector3(-bay.nx, -side, -bay.nz), Yl = Zl.clone().cross(Xl).normalize(); Xl.copy(Yl).cross(Zl).normalize();
-      const y = Math.max((H(nose, 0) + H(tail, 0)) / 2 - rise * ((nose + tail) / 2), H(0, 2), H(0, -1)) + 0.065; g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(Xl, Yl, Zl)); g.position.set(bay.x, y, bay.z); g.updateMatrixWorld(true);
+      const y = Math.max((H(nose, 0) + H(tail, 0)) / 2 - rise * ((nose + tail) / 2), H(0, 2), H(0, -1)) + 0.004; g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(Xl, Yl, Zl)); g.position.set(bay.x, y, bay.z); g.updateMatrixWorld(true);
       const place: Place = { bay, kit: k.id, stands: [], at: (a, b, up, to = new THREE.Vector3()) => to.set(-b, up, a).applyMatrix4(g.matrixWorld) }; this.places.push(place);
-      const map = livery(k, i ? 1536 : 4096), put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, z: number, to: THREE.Group = g) => { const o = cast(new THREE.Mesh(geo, mat)); o.position.set(x, 0, z); to.add(o); return o; };
-      put(bodyB, bodyPaint(map, BUS_AXLES, TYRE, w), w, 0); put(hardB, vehicles, w, 0);
-      if (bay.truck) { const z = tail + TRUCK.long / 2, x = TRUCK.wide / 2; put(bodyT, bodyPaint(map, TRUCK_AXLES, TRUCK_TYRE, 1.12), x, z); put(hardT, vehicles, x, z); }
+      const map = livery(k, i ? 1536 : 4096), put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, z: number, to: THREE.Group = g) => { const o = cast(new THREE.Mesh(geo, mat)); o.castShadow = to === g; o.position.set(x, 0, z); to.add(o); return o; };
+      put(bodyB, bodyPaint(map, BUS_AXLES, TYRE, w), w, 0); put(hardB, vehicles, w, 0).castShadow = false;
+      if (bay.truck) { const z = tail + TRUCK.long / 2, x = TRUCK.wide / 2; put(bodyT, bodyPaint(map, TRUCK_AXLES, TRUCK_TYRE, 1.12), x, z); put(hardT, vehicles, x, z).castShadow = false; }
       put(simplify(clutter(k, size, gap, mid), 0.001), stuff, 0, 0, near); const f = cast(flag(k)); f.position.set(-4.1, 0, 5.9); near.add(f);
       // Riders face away from the bus. The team's best places are in the middle.
       const stands = Array.from({ length: size }, (_, n) => mid + (n - (size - 1) / 2) * gap); near.add(cast(new THREE.Mesh(gather(stands.map((z) => [stand, at(-1.75, 0.014, z, 0, -Math.PI / 2)])), stuff)));
@@ -115,16 +127,17 @@ export class TeamArea {
       const rest: [THREE.BufferGeometry, THREE.Matrix4][] = spots.map(([q, m]) => [q.rest, m]), wheel = (rear: boolean, x: number, z: number, lean: number) => rest.push([wheelGeometry(rear ? b : a, rear, 40), at(x, 0, z, 0, 0, lean).multiply(at(0, R, 0))]); wheel(false, -0.17, 5.0, -0.2); wheel(true, -0.3, 4.72, -0.24); wheel(false, -0.17, -3.72 - 2.1, -0.2); if (bay.truck) { wheel(true, -0.2, tail + 5.1, -0.23); wheel(false, -0.32, tail + 5.4, -0.25); wheel(true, -0.45, tail + 5.2, -0.27); }
       near.add(cast(new THREE.Mesh(gather(spots.map(([q, m]) => [q.frame, m])), bikePaint())), cast(new THREE.Mesh(gather(rest), bikeParts())));
       // Barriers in front, then whoever stopped to look.
-      const people: Person[] = [], bars: [THREE.BufferGeometry, THREE.Matrix4][] = [], world = new THREE.Vector3(), add = (along: number, out: number, turn: number, stance: Stance, team: boolean) => { place.at(along, out, 0, world); people.push({ x: world.x, y: world.y, z: world.z, rot: Math.atan2(-bay.nx, -bay.nz) + turn, stance, shirt: team ? k.id : pick(PLAIN), shorts: team ? pick(["#5c7894", "#2c2f33", k.shorts]) : pick(SHORTS), look: Math.floor(r() * 6), cap: team ? (r() < 0.7 ? k.base : null) : r() < 0.4 ? pick(PLAIN) : null, tall: 0.93 + r() * 0.12, near: i === 0, seed: r() }); };
+      const people: Person[] = [], bars: [THREE.BufferGeometry, THREE.Matrix4][] = [], world = new THREE.Vector3(), add = (along: number, out: number, turn: number, stance: Stance, team: boolean) => { place.at(along, out, 0, world); people.push({ x: world.x, y: Math.abs(along - mid) < (size * gap + 0.5) / 2 && out < 3.15 ? world.y + 0.014 : floor(where.roads, hts, world.x, world.z), z: world.z, rot: Math.atan2(-bay.nx, -bay.nz) + turn, stance, shirt: team ? k.id : pick(PLAIN), shorts: team ? pick(["#5c7894", "#2c2f33", k.shorts]) : pick(SHORTS), look: Math.floor(r() * 6), cap: team ? (r() < 0.7 ? k.base : null) : r() < 0.4 ? pick(PLAIN) : null, tall: 0.93 + r() * 0.12, seed: r() }); };
       for (let q = -5.2; q < 4.4; q += 2.26) { const [x, z] = P(q, 4.35); if (free(x, z, bay.ux, bay.uz, bay.nx, bay.nz, 2.2, 0.3)) bars.push([fence, at(-4.35, 0.0, q, 0, Math.PI / 2)]); } if (bars.length) near.add(cast(new THREE.Mesh(gather(bars), steel)));
       add(-4.35, 3.0, Math.PI / 2 + 0.3, "easy", true); add(4.9, 1.75, Math.PI - 0.5, "hips", true); add(3.35, 2.6, Math.PI / 2 + 0.9, "folded", true); if (bay.truck) add(tail + 2.1, 1.2, -1.1, "carry", true); if (size < 7) add(mid + (size * gap) / 2 + 0.62, 0.62, Math.PI, "folded", true);
       for (let q = 0, n = i ? 6 : 11; q < n; q++) { const along = -5.4 + (q + r() * 0.7) * (10.4 / n), out = 4.85 + r() * 0.55 + (r() < 0.3 ? 0.55 : 0), [x, z] = P(along, out); if (!free(x, z, bay.ux, bay.uz, bay.nx, bay.nz, 0.6, 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 0.52) || bays.some((o) => o !== bay && inBay(o, x, z))) continue; taken.push([x, z]); add(along, out, (r() - 0.5) * 0.7, pick(["phone", "phone", "easy", "folded", "hips", "easy"]), false); }
-      const crowd = buildPeople(people, noise, this.time, shirt); this.group.add(g, near, crowd); near.position.copy(g.position); near.quaternion.copy(g.quaternion);
-      this.parts.push({ o: g, x: bay.x, z: bay.z, far: 900 }, { o: near, x: bay.x, z: bay.z, far: 160 }, { o: crowd, x: bay.x, z: bay.z, far: 170 });
+      const { full, light } = buildPeople(people, noise, this.time, shirt), rough = new THREE.Group(), plain: [THREE.BufferGeometry, THREE.Matrix4][] = []; for (const o of near.children as THREE.Mesh[]) { o.updateMatrix(); if (o === f) rough.add(f.clone()); else plain.push([simplify(o.geometry, 0.03), o.matrix]); } rough.add(cast(new THREE.Mesh(gather(plain), stuff)));
+      const shadeA = caster(near.children, 0.035), shadeB = caster(full.children, 0.028); for (const o of [near, rough, shadeA]) { o.position.copy(g.position); o.quaternion.copy(g.quaternion); }
+      this.group.add(g, near, rough, full, light, shadeA, shadeB); const show = (o: THREE.Object3D, from: number, far: number) => this.parts.push({ o, x: bay.x + bay.nx * 2, z: bay.z + bay.nz * 2, from, far }); show(g, 0, 900); show(near, 0, 26); show(rough, 26, 170); show(full, 0, 24); show(light, 24, 190); show(shadeA, 0, 80); show(shadeB, 0, 80);
     });
     this.group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; }); this.group.updateMatrixWorld(true);
   }
-  tick(t: number, cam: THREE.Vector3, k: number) { this.time.value = t; for (const p of this.parts) p.o.visible = Math.hypot(p.x - cam.x, p.z - cam.z) < p.far * k; }
+  tick(t: number, cam: THREE.Vector3, k: number) { this.time.value = t; for (const p of this.parts) { const d = Math.hypot(p.x - cam.x, p.z - cam.z) / k; p.o.visible = d >= p.from && d < p.far; } }
 }
 /** Whether a point is in another team's place. */
 const inBay = (b: Bay, x: number, z: number) => { const a = (x - b.x) * b.ux + (z - b.z) * b.uz, o = (x - b.x) * b.nx + (z - b.z) * b.nz; return Math.abs(a) < BUS.long / 2 + 0.6 && o > -3 && o < 4.9; };
