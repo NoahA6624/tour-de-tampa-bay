@@ -6,7 +6,7 @@ export interface Message { text: string; from: string; team: string; kit: string
 export interface Situation {
   /** Danger of the group up the road, teammates who can still go, and those who are spent. */
   threat: number; able: string[]; spent: string[]; protected: boolean; plan: Plan; /** Your reserve less the bunch's average. */ edge: number; climbing: boolean;
-  time: number; left: number; group: string; gap: number; breakGap: number; breakSize: number; mates: string[]; reserve: number; /** Laps to go in a criterium: 99 until they are counted, null in a road race. */ laps: number | null; /** Past half-way. */ half: boolean; onFront: number; position: number; next: { at: number; segment: Segment | null } | null; s: number; tired: string | null }
+  time: number; left: number; group: string; gap: number; breakGap: number; breakSize: number; mates: string[]; reserve: number; /** Laps to go in a criterium: 99 until they are counted, null in a road race. */ laps: number | null; /** Past half-way. */ half: boolean; onFront: number; position: number; next: { at: number; segment: Segment | null } | null; s: number; tired: string | null; /** Rider who would be in yellow if it stopped now. */ virtual?: { name: string; by: number; you: boolean; mate: boolean; /** We hold yellow. */ defend: boolean } | null }
 
 const first = (name: string) => name.split(" ").at(-1)!;
 const list = (n: string[]) => n.map(first).join(", ").replace(/, ([^,]*)$/, " and $1");
@@ -46,7 +46,8 @@ export class Radio {
 
   tick(q: Situation) {
     this.now = q.time; const { left, laps } = q, once = 1e9, crit = laps !== null;
-    if (q.time > 4 && crit) this.line("start", once, this.by({ attacker: ["Short laps, tight corners. Go when it slows after a sprint and they'll struggle to see you."], any: ["Stay in the front third. At the back you brake for every corner and sprint out of it.", "Position is everything here. Brake less, and you'll have legs when it counts."] }));
+    if (q.time > 4 && this.team.guard) this.line("start", once, [this.team.why]);
+    else if (q.time > 4 && crit) this.line("start", once, this.by({ attacker: ["Short laps, tight corners. Go when it slows after a sprint and they'll struggle to see you."], any: ["Stay in the front third. At the back you brake for every corner and sprint out of it.", "Position is everything here. Brake less, and you'll have legs when it counts."] }));
     else if (q.time > 4) this.line("start", once, this.by({ leader: [`Long way to go. Stay sheltered, stay fed, and stay in the front third.`], sprinter: ["Quiet day until the finish. Every watt you save now you get back in the sprint."], attacker: ["First moves will come early. Don't chase everything, pick one with good legs in it."], any: [q.protected ? "The team rides for you today. Stay sheltered and stay near the front." : `We ride for ${first(this.team.leader.r.name)} today. Keep them out of the wind.`] }));
     if (q.group !== this.was) {
       if (q.group[0] === "E" && this.was === "P" && !crit) this.line("away", 90, ["You've got a gap. Settle in, short turns, everyone works.", "Nice. Don't look back. Find a pace you can hold."]);
@@ -86,6 +87,7 @@ export class Radio {
     if (q.threat > 62 && q.group === "P" && q.breakGap > 5 && q.breakGap < 25 && strong && q.position < 0.6 && (!q.protected || !q.able.length) && left > 3000 && this.now - (this.said.get("bridge") ?? -1e9) > 200) { this.said.set("bridge", this.now); this.shout(q.able.length ? [`That group is dangerous and you're fresh. ${secs(q.breakGap)}. Go across.`] : [`We've nobody else to send. ${secs(q.breakGap)} to the front. Go across now!`]); }
     if (q.group === "P" && q.time > 420 && left > 6000 && (q.able.length || q.spent.length)) this.line("team", 480, [`${q.able.length ? `${list(q.able)} still ${q.able.length > 1 ? "look" : "looks"} good.` : "Nobody has much left."}${q.spent.length ? ` ${list(q.spent)} ${q.spent.length > 1 ? "are" : "is"} struggling.` : ""}${q.able.length < 2 && !q.protected ? " We may need you." : ""}`]);
     if (q.next?.segment && q.next.at - q.s < 1700 && q.next.at - q.s > 500 && q.group[0] !== "A") { const g = q.next.segment; this.line("seg" + q.next.at, once, crit ? [`Bonus sprint next time round. ${g.bonusSeconds?.[0]} seconds for first${this.role === "helper" ? ", so take them off the others if you can." : ". Worth having if you're close."}`] : g.type === "sprint" ? [`${g.name} in a mile. ${g.bonusSeconds ? `${g.bonusSeconds[0]} seconds on the line${this.role === "helper" ? ", so take them off the others if you can." : ". Worth having if you're close."}` : "Points only."}`] : [`${g.name} coming up. Climbers' points at the top.`]); }
+    const v = q.virtual; if (v && v.by > 5 && left > 1500) this.line("virtual", 300, v.you ? [`You're in yellow on the road by ${secs(v.by)}. Keep this going.`] : v.mate ? [`${first(v.name)} is in yellow on the road. Nobody pulls for the others.`] : v.defend ? [`${first(v.name)} is taking yellow from us, by ${secs(v.by)}. We have to ride.`] : [`${first(v.name)} is in yellow on the road by ${secs(v.by)}. Let the leader's team chase first.`]);
     const out = q.breakGap > 10;
     if (out && q.group === "P") {
       const who = q.breakSize === 1 ? "One rider" : `${q.breakSize} riders`;

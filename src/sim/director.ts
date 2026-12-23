@@ -12,6 +12,8 @@ export interface Move {
   gap: number; left: number;
   /** Riders in it that other teams are riding for. */
   leaders: number;
+  /** Stage races only: seconds they would have to gain to pass our best-placed rider. */
+  overall?: number;
 }
 /**
  * How worried we should be, 0 to 100. Strong, fresh riders in a group of a useful size are dangerous, and so is any gap
@@ -19,7 +21,7 @@ export interface Move {
  */
 export function danger(m: Move): number {
   const size = m.size === 1 ? -6 : m.size <= 7 ? 3 * m.size : 14, catchable = Math.max(5, (m.left / 10000) * 60);
-  return clamp(32 + 170 * (m.strength - 1) + 30 * (m.reserve - 0.6) + 10 * Math.min(m.leaders, 2) + size + (m.gap > 1 ? 55 * clamp(m.gap / catchable - 0.35, -0.2, 0.8) : 0) + (m.left < 3500 ? 26 : m.left < 10000 ? 10 : 0), 0, 100);
+  return clamp(32 + 170 * (m.strength - 1) + 30 * (m.reserve - 0.6) + 10 * Math.min(m.leaders, 2) + size + (m.gap > 1 ? 55 * clamp(m.gap / catchable - 0.35, -0.2, 0.8) : 0) + (m.left < 3500 ? 26 : m.left < 10000 ? 10 : 0) + (m.overall === undefined ? 0 : m.overall > 180 ? -12 : 26 * (1 - m.overall / 180)), 0, 100);
 }
 
 export interface Candidate { racer: Racer; /** Metres behind the move. */ behind: number; you: boolean; cracked: boolean; free: boolean; onDuty: boolean }

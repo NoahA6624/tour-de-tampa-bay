@@ -1,0 +1,100 @@
+import type { Course } from "./course";
+import { Energy } from "./energy";
+import { planAll, playerRacer, type Overall, type Role, type Team } from "./field";
+import { ABILITY, type Level } from "./levels";
+import { normal, rng, type Specialty } from "./profiles";
+import type { Race } from "./race";
+import { makeRider, type RiderState } from "./ride";
+import type { Splits } from "./timetrial";
+
+/** One day of a stage race. `laps` counts for road stages and time trials, `minutes` for criteriums. */
+export interface Stage { course: string; mode: "race" | "road"; laps: number; minutes: number }
+interface SavedRider { id: number; name: string; specialty: Specialty; massKg: number; heightM: number; aero: number; bike: string; cp: number; wPrime: number; peak: number }
+/** A gap in `riders` is the player's place, whose own numbers come from the setup page every day. */
+interface SavedTeam { name: string; kit: string; riders: (SavedRider | null)[] }
+export interface Row { id: number; place: number; time: number; bonus: number; points: number; climb: number; down: number }
+export interface Result { mode: Stage["mode"]; at: number; rows: Row[] }
+/** A stage race as it is saved: the same rivals from the first day to the last. */
+export interface Tour { v: 1; id: string; name: string; seed: number; ability: Level; tactics: Level; stages: Stage[]; teams: SavedTeam[]; results: Result[]; /** Work still in the legs from earlier stages, J/kg, by rider. */ tired: number[]; bikes: { race: string; road: string }; role: Role }
+
+/** Share of a day's work that is still in a rival's legs the next morning. Estimate. */
+const CARRY = 0.15;
+/** How much a rival's threshold varies from day to day. Estimate. */
+const FORM = 0.012;
+/** A time trial gives fewer points than a sprint finish, and no time bonus. */
+const TRIAL_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+
+export function createTour(o: Pick<Tour, "name" | "seed" | "ability" | "tactics" | "stages" | "bikes" | "role">, field: Team[]): Tour {
+  const teams = field.map((t) => ({ name: t.name, kit: t.kit, riders: t.riders.map((q) => (q.r.id === 0 ? null : { id: q.r.id, name: q.r.name, specialty: q.specialty, massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero ?? 1, bike: q.r.bike.id, cp: q.energy.cp0, wPrime: q.energy.wPrime0, peak: q.energy.peak })) }));
+  return { v: 1, id: `${o.seed}`, ...o, teams, results: [], tired: Array(teams.flatMap((t) => t.riders).length).fill(0) };
+}
+export const nextStage = (t: Tour): Stage | undefined => t.stages[t.results.length];
+export const stageSeed = (t: Tour) => t.seed + 7919 * (t.results.length + 1);
+
+/** The field on the morning of the next stage, with plans for the day. */
+export function tourField(t: Tour, player: RiderState, role: Role, course: Course): Team[] {
+  const R = rng(stageSeed(t) + 5), fit = t.ability === "pro" || t.ability === "cat1" ? "pro" : "amateur";
+  const teams = t.teams.map((s, team) => {
+    const riders = s.riders.map((q) => {
+      if (!q) return playerRacer(player, role, t.ability);
+      const day = 1 + FORM * Math.max(-2, Math.min(2, normal(R))), r = makeRider(q.id, q.name, { massKg: q.massKg, heightM: q.heightM, aero: q.aero }, q.bike, fit, q.cp), energy = new Energy(q.cp * day, q.wPrime, q.peak, q.massKg, ABILITY[t.ability]);
+      energy.load = t.tired[q.id] ?? 0; return { r, team, specialty: q.specialty, energy };
+    });
+    return { name: s.name, kit: s.kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0] } as Team;
+  });
+  planAll(teams, course, role, overallNow(t)); return teams;
+}
+
+/** Everybody gets a time, including riders still out on the road when the race was called. */
+export function roadRows(race: Race): Row[] {
+  const rows: Row[] = race.standings().map((q) => ({ id: q.unit.r.id, place: q.place, time: q.time, bonus: q.bonus, points: q.points, climb: q.climb, down: q.down })), first = rows[0]?.time ?? race.time, last = rows.at(-1)?.time ?? race.time;
+  for (const u of race.units.filter((q) => q.finish === null).sort((a, b) => b.r.s - a.r.s)) rows.push({ id: u.r.id, place: rows.length + 1, time: Math.max(last, (first * race.total) / Math.max(u.r.s, race.total / 4)), bonus: 0, points: 0, climb: 0, down: 0 });
+  return rows;
+}
+export function trialRows(field: Splits[], mine: number): Row[] {
+  return [...field.map((f) => ({ id: f.id, time: f.times.at(-1)! })), { id: 0, time: mine }].sort((a, b) => a.time - b.time).map((q, i) => ({ ...q, place: i + 1, bonus: 0, points: TRIAL_POINTS[i] ?? 0, climb: 0, down: 0 }));
+}
+/** Adds the stage just ridden. `field` is who rode it, for how tired they are now. */
+export function record(t: Tour, rows: Row[], field: Team[], at = Date.now()) {
+  const stage = nextStage(t); if (!stage) return;
+  for (const q of field.flatMap((s) => s.riders)) { const time = rows.find((r) => r.id === q.r.id)?.time ?? 0; t.tired[q.r.id] = q.r.id ? CARRY * (stage.mode === "race" ? (t.tired[q.r.id] ?? 0) + 1.1 * (q.energy.cp0 / q.r.massKg) * time : q.energy.load) : 0; }
+  t.results.push({ mode: stage.mode, at, rows });
+}
+
+export const riderOf = (t: Tour, id: number) => { for (const s of t.teams) for (const q of s.riders) if ((q?.id ?? 0) === id) return { name: q?.name ?? "You", team: s.name, kit: s.kit }; return { name: "", team: "", kit: "" }; };
+
+export interface Place { id: number; time: number; gap: number; points: number; climb: number }
+/**
+ * Overall standings. Stage times count in whole seconds, less bonuses. Ties are split by the fractions of a second in
+ * the time trials, then by the sum of stage places, then by the last stage, as in the UCI rules.
+ */
+export function overall(t: Tour): Place[] {
+  const all = new Map<number, Place & { part: number; places: number; last: number }>();
+  for (const s of t.results) for (const r of s.rows) {
+    const q = all.get(r.id) ?? { id: r.id, time: 0, gap: 0, points: 0, climb: 0, part: 0, places: 0, last: 0 }; all.set(r.id, q);
+    q.time += Math.floor(r.time) - r.bonus; q.points += r.points; q.climb += r.climb; q.places += r.place; q.last = r.place; if (s.mode === "race") q.part += r.time % 1;
+  }
+  const list = [...all.values()].sort((a, b) => a.time - b.time || a.part - b.part || a.places - b.places || a.last - b.last);
+  return list.map(({ id, time, points, climb }) => ({ id, time, gap: time - list[0].time, points, climb }));
+}
+/** Points or mountains classification: riders who have scored, best first. Overall place splits a tie. */
+export const ranking = (t: Tour, k: "points" | "climb") => { const all = overall(t); return all.filter((q) => q[k] > 0).sort((a, b) => b[k] - a[k] || all.indexOf(a) - all.indexOf(b)); };
+/** Teams by the times of their first three riders each day. */
+export function teamRanking(t: Tour): { name: string; time: number; gap: number }[] {
+  const list = t.teams.map((s) => ({ name: s.name, time: t.results.reduce((a, r) => a + r.rows.filter((q) => s.riders.some((p) => (p?.id ?? 0) === q.id)).map((q) => Math.floor(q.time)).sort((x, y) => x - y).slice(0, 3).reduce((x, y) => x + y, 0), 0) })).sort((a, b) => a.time - b.time);
+  return list.map((q) => ({ ...q, gap: q.time - list[0].time }));
+}
+/** Who wears what tomorrow. A rider in two jerseys wears the higher one, and the next in line wears the other. */
+export function jerseys(t: Tour): Map<number, "leader" | "points" | "kom"> {
+  const out = new Map<number, "leader" | "points" | "kom">(), give = (kit: "leader" | "points" | "kom", list: Place[]) => { const q = list.find((p) => !out.has(p.id)); if (q) out.set(q.id, kit); };
+  give("leader", overall(t)); give("points", ranking(t, "points")); give("kom", ranking(t, "climb")); return out;
+}
+export function overallNow(t: Tour): Overall | null { const all = overall(t); return all.length ? { leader: all[0].id, gaps: new Map(all.map((q) => [q.id, q.gap])), left: t.stages.length - t.results.length - 1 } : null; }
+
+const KEY = "totb-stage-races";
+const sound = (t: Tour) => t?.v === 1 && Array.isArray(t.stages) && t.stages.length > 0 && Array.isArray(t.teams) && Array.isArray(t.results) && Array.isArray(t.tired);
+export function loadTours(): Tour[] { try { const all = JSON.parse(localStorage.getItem(KEY) ?? "[]"); return Array.isArray(all) ? all.filter(sound) : []; } catch { return []; } }
+const write = (all: Tour[]) => { try { localStorage.setItem(KEY, JSON.stringify(all)); return true; } catch { return false; } };
+/** Saves one race, newest first. False when the browser has no room, or another tab has already saved a later stage. */
+export function saveTour(t: Tour): boolean { const all = loadTours(), old = all.find((q) => q.id === t.id); if (old && old.results.length > t.results.length) return false; return write([t, ...all.filter((q) => q.id !== t.id)]); }
+export const deleteTour = (id: string) => write(loadTours().filter((q) => q.id !== id));
