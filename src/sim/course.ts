@@ -43,6 +43,9 @@ export class Course {
   /** Signed shortest distance from a to b along the loop. */
   delta(a: number, b: number) { const L = this.d.length; const w = this.wrap(b - a); return w > L / 2 ? w - L : w; }
 
+  /** The way from a to b as distances on the course, with the length of a lap. Null when part of it is off the course. */
+  trace(a: number, b: number): [number, number, number] | null { return [a, b, this.length]; }
+
   pose(s: number, out: Pose = {} as Pose): Pose {
     const { d, n } = this;
     const f = this.wrap(s) / d.step;

@@ -49,6 +49,10 @@ export class Network {
   courseName(s: number) { const i = this.course.wrap(s) / this.course.d.step; let name = this.data.streets.at(-1)?.[1] ?? ""; for (const [from, n] of this.data.streets) if (from <= i) name = n; return name; }
   nameOf(street: Street, metre = 0) { return street.from === null ? street.name : this.courseName(street.from + metre); }
 
+  /** The road to another course that an arm ends up on when there is nowhere else to turn off first. */
+  leads(arm: Arm): Portal | null {
+    for (let k = 0; k < 20; k++) { const s = arm.street; if (s.portal) return s.portal; const on = this.arms[arm.out ? s.b : s.a].filter((q) => q.street !== s || q.out === arm.out); if (on.length !== 1) return null; arm = on[0]; } return null;
+  }
   /** For each junction, the arm that starts the shortest way to a portal, or back to the course. */
   routeTo(goal: Portal | "course"): (Arm | null)[] {
     const far = new Float64Array(this.arms.length).fill(Infinity), best: (Arm | null)[] = this.arms.map(() => null), todo = new Set<number>();
