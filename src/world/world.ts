@@ -77,7 +77,7 @@ export class World {
     s.add(land.far, water.mesh, houses.skyline, this.stream.group, trees.group, fur.group, farm.group);
     if (quality !== "low") { const g = new Grass(course, hts, gaps, files.veg); s.add(g.mesh); this.grass = g; }
     // Layer 1 is what the water mirrors.
-    for (const g of [houses.skyline, trees.group, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
+    for (const g of [houses.skyline, ...trees.mirrored, fur.group, this.sun]) g.traverse((o) => o.layers.enable(1));
     if (quality !== "low") this.mirror = () => water.reflect(r, s, this.camera);
     this.ticks.push((t) => water.tick(t), (t, dx, dz) => trees.tick(t, this.camera.position, dx, dz, k), (t, dx, dz) => fur.tick(t, this.camera.position, dx, dz, k), (_t, dx, dz) => farm.tick(this.camera.position, dx, dz, k));
     const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target); l.shadow.camera.layers.enable(SHADOW_LAYER);

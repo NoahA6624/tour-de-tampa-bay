@@ -210,7 +210,7 @@ export function buildTrees(raw: Int16Array, hts: Heights) {
 #include <opaque_fragment>`);
   };
   const g = new THREE.Group();
-  const set = (k: number, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number, shadow = true) => [k, k + BACK].filter((q) => kinds[q].length).map((q) => { const back = q >= BACK, s = new Scatter(kinds[q], near, far, mat, back ? dNear * 0.65 : dNear, dFar, { shadow: shadow && !back, maxNear, maxFar }); if (s.far) s.far.receiveShadow = false; return s; });   // shadows end before the far ones begin
+  const set = (k: number, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number, shadow = true) => [k, k + BACK].filter((q) => kinds[q].length).map((q) => { const back = q >= BACK, s = new Scatter(kinds[q], near, far, mat, back ? dNear * 0.65 : dNear, back ? dFar * 0.65 : dFar, { shadow: shadow && !back, maxNear, maxFar }); if (s.far) s.far.receiveShadow = false; s.mirrored = !back; return s; });   // shadows end before the far ones begin
   const sets: Scatter[] = [];
   sets.push(
     ...set(0, oak(208, 0.185, true), oak(32, 0.4, false), 85, 900, 420, 2600),
@@ -234,5 +234,5 @@ export function buildTrees(raw: Int16Array, hts: Heights) {
     ...set(11, snag(true), snag(false), 90, 700, 60, 120),
   );
   sets.forEach((s) => s.addTo(g));
-  return { group: g, tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of sets) s.update(cam, dx, dz, k); } };
+  return { group: g, /** What the water reflects: the woods behind are left out, as the ripples hide them. */ mirrored: sets.filter((s) => s.mirrored).flatMap((s) => s.meshes), tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of sets) s.update(cam, dx, dz, k); } };
 }

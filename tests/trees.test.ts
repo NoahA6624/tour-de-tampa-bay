@@ -21,10 +21,11 @@ describe.each(ids)("woods of %s", { timeout: 30000 }, (id) => {
     const end = finder(d.x.map((x, i) => [x, d.z[i]] as [number, number]).filter((_, i) => Math.min(i, d.x.length - i) * d.step < 100), 60);
     for (const t of added) { expect(t.size).toBeGreaterThan(1); expect(t.k % BACK).toBeLessThan(KINDS); expect(road(t.x, t.z)).toBeGreaterThan(hw + 5.4); expect(end(t.x, t.z)).toBeGreaterThan(hw + 10.4); }
   });
-  it("puts clumps only where nobody rides past", () => { for (const t of added) if (t.k >= 16 && t.k < BACK) expect(road(t.x, t.z)).toBeGreaterThan(59.9); });
+  it("puts clumps only where nobody rides past", () => { for (const t of added) if (t.k >= 16 && t.k < BACK) expect(road(t.x, t.z)).toBeGreaterThan(49.9); });
   it("keeps clear of side streets", () => {
-    const near = finder((json("roads.json") as SideRoad[]).flatMap((r) => { const out: [number, number][] = []; for (let i = 3; i < r.p.length; i += 3) { const n = Math.ceil(Math.hypot(r.p[i] - r.p[i - 3], r.p[i + 1] - r.p[i - 2]) / 2); for (let k = 0; k <= n; k++) out.push([r.p[i - 3] + ((r.p[i] - r.p[i - 3]) * k) / n, r.p[i - 2] + ((r.p[i + 1] - r.p[i - 2]) * k) / n]); } return out; }), 8);
-    expect(added.filter((t) => t.k % BACK < 16 && near(t.x, t.z) < 2.2).length).toBe(0);
+    const bad: string[] = [], cells = new Map<string, { x: number; z: number }[]>(); for (const t of added) { const k = `${Math.floor(t.x / 20)},${Math.floor(t.z / 20)}`; (cells.get(k) ?? cells.set(k, []).get(k)!).push(t); }
+    for (const r of json("roads.json") as SideRoad[]) for (let i = 3; i < r.p.length; i += 3) { const n = Math.ceil(Math.hypot(r.p[i] - r.p[i - 3], r.p[i + 1] - r.p[i - 2]) / 2) || 1; for (let k = 0; k <= n; k++) { const x = r.p[i - 3] + ((r.p[i] - r.p[i - 3]) * k) / n, z = r.p[i - 2] + ((r.p[i + 1] - r.p[i - 2]) * k) / n, a = Math.floor(x / 20), b = Math.floor(z / 20); for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (const t of cells.get(`${u},${v}`) ?? []) if (Math.hypot(t.x - x, t.z - z) < r.w / 2 + 1.7) bad.push(`${t.x},${t.z}`); } }
+    expect(bad).toEqual([]);
   });
   it("covers about as much ground as the real trees do", () => {
     // Real cover within 150 m of the road, measured by `python tools/tree_cover.py report <course>`.

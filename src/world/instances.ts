@@ -33,7 +33,9 @@ export class Scatter {
     this.pose = new Float32Array(spots.length * 16); const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), z = new THREE.Vector3();
     spots.forEach((s, i) => { m.compose(p.set(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot), z.set(s.sx, s.sy, s.sx)).toArray(this.pose, i * 16); const k = `${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`; (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(i); });
   }
-  addTo(g: THREE.Object3D) { for (const m of [this.near, this.mid, ...this.casters, this.far]) if (m) g.add(m); }
+  mirrored = true;
+  get meshes() { return [this.near, this.mid, ...this.casters, this.far].filter((m) => m !== null); }
+  addTo(g: THREE.Object3D) { g.add(...this.meshes); }
   update(cam: THREE.Vector3, dirX: number, dirZ: number, scale = 1) {
     const ang = Math.atan2(dirZ, dirX);
     if (Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) < 6 && Math.abs(ang - this.lastA) < 0.08) return;

@@ -42,3 +42,12 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `cut` | `[x, z, r]`: removes trees found from the air in that circle |
 
 Write only what you saw. If something had to be guessed, say so in the pull request, not in the file.
+
+## Woods and tree belts
+
+`dress_course.py` places the trees it can tell apart from above, which in a real wood is only a few of them. `tools/tree_cover.py` fills in the rest:
+
+1. `python tools/tree_cover.py fetch <course>` downloads public USGS infrared photos of the strip along the road, once, for the courses that do not have them yet. The service is slow and sometimes gives up; run it again and it carries on where it stopped.
+2. `python tools/tree_cover.py plant <course>` compares real canopy with the game's trees for every 200 m and side of the road, lists the largest gaps, and writes the missing trees to `cover.bin` (and the measured shares to `cover.json`). `report` in place of `plant` prints the same without writing.
+
+Run `plant` again after every `dress_course.py`. It never moves or removes a tree from a section file. New trees take after the ones nearby, so to change what a wood is made of, change `plants` for that stretch. Stretches listed under `mangroves` get mangroves and low coastal bush instead of oaks. Parks and gardens on the map get no undergrowth, unless they are solid forest.
