@@ -1,6 +1,6 @@
 {"about": "62nd Avenue NE past Northeast Park, the Mangrove Bay golf entrance and the Sportsplex, 1st Street N with its condominiums and mobile homes, and 72nd Avenue N to 4th Street",
  "km": [10.5, 14.0],
- "rename": [["Mangrove Bay Golf Course", "", 10.45]],
+ "rename": [["Mangrove Bay Golf Course", ""]],
   "build": [
   {"at": [-760, -883], "size": [34, 22], "axis": 90, "wall": "f3f4f2", "roof": "dfe1df", "floors": 2.1, "roofShape": "flat", "style": "mid"}],
  "homes": [
