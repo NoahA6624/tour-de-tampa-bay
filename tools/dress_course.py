@@ -384,6 +384,8 @@ if fences:
     trees = trees[cKDTree(np.vstack([np.array(f["p"]).reshape(-1, 3)[:, :2] for f in fences])).query(trees[:, :2])[0] > 1.7]
 for x, z, r_ in felled:
     trees = trees[np.hypot(trees[:, 0] - x, trees[:, 1] - z) > r_]
+if placer.new:
+    trees = trees[~placer.inside_new(trees[:, :2], 3)]
 if placer.trees:                                           # trees noted one by one replace whatever the photo suggested there
     own = np.array(placer.trees, float)
     trees = np.vstack([trees[cKDTree(own[:, :2]).query(trees[:, :2])[0] > 4], own])

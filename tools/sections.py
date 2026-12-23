@@ -25,13 +25,37 @@ class Placer:
 
     def __init__(self, sections, buildings, polys, roads, C, hw, height):
         self.sections, self.b, self.polys, self.hw, self.height = sections, buildings, polys, hw, height
+        self.course, self.new, self.warn = cKDTree(C), [], []
+        for s in sections:
+            for q in s.get("build", []):
+                self.add(q, s["_name"])
         self.mid = np.array([p.mean(0) for p in polys])
         self.near = cKDTree(self.mid)
         lines = [(np.array(r["p"]).reshape(-1, 3)[:, :2], r["w"] / 2) for r in roads] + [(C, hw)]
         self.road = np.vstack([q for q, _ in lines])
         self.half = np.concatenate([np.full(len(q), w) for q, w in lines])
-        self.road_tree, self.course = cKDTree(self.road), cKDTree(C)
-        self.trees, self.warn = [], []
+        self.road_tree, self.trees = cKDTree(self.road), []
+
+    def add(self, q, name):
+        """A building the map does not have: a rectangle, `axis` being the compass direction of its long side."""
+        a, (L, W) = math.radians(q["axis"]), q["size"]
+        u, m = np.array([math.sin(a), -math.cos(a)]), np.array(q["at"], float)
+        v = np.array([-u[1], u[0]])
+        p = np.array([m + u * L / 2 * i + v * W / 2 * j for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        edge = np.vstack([p[i] + (p[(i + 1) % 4] - p[i]) * f for i in range(4) for f in np.linspace(0, 1, 20)])
+        if self.course.query(edge)[0].min() < self.hw + 4:
+            self.warn.append(f"{name}: new building at {q['at']} is too close to the course, left out")
+            return
+        self.b.append(dict(h=q.get("floors", 1) * 3.35 + .3, y=round(min(float(self.height(*c)) for c in p), 2), s=q.get("style", "mid"), p=np.round(p, 1).ravel().tolist(), c=q["wall"], k=q["roof"], r=dict(hip="h", gable="g", flat="f")[q.get("roofShape", "flat")]))
+        self.polys.append(p)
+        self.new.append((m, u, v, L / 2, W / 2))
+
+    def inside_new(self, t, margin):
+        """Which of these points stand in, or within `margin` of, a building added by a section."""
+        hit = np.zeros(len(t), bool)
+        for m, u, v, a, b in self.new:
+            hit |= (np.abs((t - m) @ u) < a + margin) & (np.abs((t - m) @ v) < b + margin)
+        return hit
 
     def find(self, at, name):
         d, k = self.near.query(at)
@@ -229,6 +253,8 @@ class Placer:
         kept, self.on_median = [], []
         for t in self.trees:
             d, i = self.road_tree.query(t[:2])
+            if self.new and self.inside_new(np.array([t[:2]]), 1)[0]:
+                continue
             if self.course.query(t[:2])[0] < self.hw + 2.5:
                 m = self.median(t[:2])
                 if m is not None:
