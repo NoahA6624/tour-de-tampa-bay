@@ -66,7 +66,7 @@ def borrow(root, cid, source):
         for name, kind, at_km, off in s.get("places", []):
             if q := spot(at_km):
                 n.setdefault("places", []).append([name, kind, q[0], off * q[1]])
-        for key in ("lights", "plants"):
+        for key in ("lights", "plants", "surfaces"):
             for a, b, *rest in s.get(key, []):
                 n.setdefault(key, []).extend([*r, *rest] for r in span(a, b))
         for q in s.get("rename", []):

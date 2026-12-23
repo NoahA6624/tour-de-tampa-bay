@@ -34,7 +34,7 @@ export function mouths(course: Course, roads: SideRoad[]): [Uint8Array, Uint8Arr
 }
 
 const asphalt = /* glsl */ `
-  bool brick = vRoad.y > brickAt.x && vRoad.y < brickAt.y, trail = vRoad.y > trailAt.x && vRoad.y < trailAt.y;
+  bool brick = false, trail = false; for (int i = 0; i < SURFACES; i++) { brick = brick || vRoad.y > brickAt[i].x && vRoad.y < brickAt[i].y; trail = trail || vRoad.y > trailAt[i].x && vRoad.y < trailAt[i].y; }
   float far = length(vViewPosition), close = 1.-smoothstep(12.,55.,far);
   vec4 a1 = texture2D(noiseMap, vWorld.xz*1.7), a2 = texture2D(noiseMap, vWorld.xz*.19), a3 = texture2D(noiseMap, vWorld.xz*.021), a4 = texture2D(noiseMap, vWorld.xz*5.3);
   // Exposed stone: pale chips in darker binder, fading into an even grey further away.
@@ -82,12 +82,16 @@ const lines = /* glsl */ `
   if (fs < 2.2) { vec2 sq = floor(vec2(u, vRoad.y < 50. ? vRoad.y : vRoad.y-len)/.55); diffuseColor.rgb = mix(vec3(.02), vec3(.82), mod(sq.x+sq.y,2.)); }
 `;
 
-export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: number; len: number; brick: THREE.Vector2; trail: THREE.Vector2 } | null): THREE.MeshStandardMaterial {
+/** How many brick, or worn, stretches a course can have. The shader wants a fixed number; unused ones are empty. */
+const SURFACES = 6;
+const stretches = (list: [number, number][]) => { if (list.length > SURFACES) throw new Error(`more than ${SURFACES} stretches of one surface`); return Array.from({ length: SURFACES }, (_, i) => (list[i] ? new THREE.Vector2(list[i][0] * 1000, list[i][1] * 1000) : new THREE.Vector2(1, 0))); };
+
+export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: number; len: number; brick: THREE.Vector2[]; trail: THREE.Vector2[] } | null): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: marked ? -4 : -2, polygonOffsetUnits: marked ? -4 : -2 });
   m.onBeforeCompile = (s) => {
-    useSurfaces(s); const none = new THREE.Vector2(1, 0); s.uniforms.noiseMap = { value: noise }; s.uniforms.brickAt = { value: marked?.brick ?? none }; s.uniforms.trailAt = { value: marked?.trail ?? none }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
+    useSurfaces(s); const none = stretches([]); s.uniforms.noiseMap = { value: noise }; s.uniforms.brickAt = { value: marked?.brick ?? none }; s.uniforms.trailAt = { value: marked?.trail ?? none }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 road; varying vec3 vRoad, vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = road; vWorld = position;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len; uniform vec2 brickAt, trailAt; float roadBump;" + surfacePars).replace("#include <map_fragment>", asphalt + (marked ? lines : ""))
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\n#define SURFACES ${SURFACES}\n` + "varying vec3 vRoad, vWorld; uniform sampler2D noiseMap; uniform float hw, len; uniform vec2 brickAt[SURFACES], trailAt[SURFACES]; float roadBump;" + surfacePars).replace("#include <map_fragment>", asphalt + (marked ? lines : ""))
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(roughness, .34, damp), .045, pool);")
       .replace("#include <normal_fragment_maps>", `if (rain > 0. && far < 26.) {
   vec2 rings = vec2(0.); for (int k = 0; k < 2; k++) { vec2 q = vWorld.xz*(k == 0 ? 3.1 : 4.7)+float(k)*7.3, id = floor(q), f = fract(q)-.5; float h = fract(sin(dot(id,vec2(127.1,311.7)))*43758.5), age = fract(clock*(1.1+.5*h)+h), d = length(f); rings += step(h,.25+.75*rain)*normalize(f+1e-4)*sin((d-age*.46)*46.)*exp(-abs(d-age*.46)*20.)*(1.-age)*step(d,.48); }
@@ -127,7 +131,7 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
   const flow = (m: number) => { const q = oneWay.find(([a, b]) => m >= a * 1000 && m <= b * 1000); return q ? 2 * q[2] : 1; };
   const pieces: Piece[] = [], { d, n } = course, hw = d.roadHalfWidth;
   const CH = 100;                                         // stations per chunk (200 m)
-  const part = (kind: string) => { const s = surfaces.find((q) => q[2] === kind); return s ? new THREE.Vector2(s[0] * 1000, s[1] * 1000) : new THREE.Vector2(1, 0); }, trail = part("trail");
+  const part = (kind: string) => stretches(surfaces.filter((q) => q[2] === kind).map((q) => [q[0], q[1]])), trail = part("trail");
   const top = roadMaterial(noise, 0xa3a19c, { hw, len: d.length, brick: part("brick"), trail });
   const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   kerb.onBeforeCompile = (s) => {
@@ -161,7 +165,7 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
       for (let i = c; i < e; i++) {
         if (gaps[s][i % n] || gaps[s][(i + 1) % n]) continue;
         const base = kp.length / 3;
-        const rough = i * d.step > trail.x && i * d.step < trail.y;
+        const rough = trail.some((q) => i * d.step > q.x && i * d.step < q.y);
         for (const p of [poses[i], poses[i + 1]]) for (const [o, y, grey] of rough ? wild : d.rural ? grass : prof) {
           const u = side * (hw + o); kp.push(p.x - p.tz * u, p.y + y, p.z + p.tx * u); kr.push(u, 0, 0);
           const t = 0.92 + 0.16 * ((i * 7919) % 13) / 13; if (grey === -1) kc.push(0.44 * t, 0.38 * t, 0.27 * t); else if (grey === -3) kc.push(0.17 * t, 0.2 * t, 0.075 * t); else if (grey === -2) kc.push(0.33 * t, 0.30 * t, 0.15 * t); else if (grey) kc.push(grey * t, grey * 0.985 * t, grey * 0.94 * t); else kc.push(0.13 * t, 0.17 * t, 0.06 * t);
