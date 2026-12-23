@@ -8,6 +8,7 @@ import { suits, TRIAL_POINTS, type Prize } from "./prizes";
 import { normal, rng, type Specialty } from "./profiles";
 import type { Race } from "./race";
 import { makeRider, type RiderState } from "./ride";
+import { scoutFor } from "./scouting";
 import type { Splits } from "./timetrial";
 
 /** One day of a stage race. `laps` counts for road stages and time trials, `minutes` for criteriums. */
@@ -45,13 +46,14 @@ export const stageSeed = (t: Tour) => t.seed + 7919 * (t.results.length + 1);
 /** Everybody on the start line, with the legs they have today. */
 function lineUp(t: Tour, player: RiderState, role: Role): Team[] {
   const R = rng(stageSeed(t) + 5), fit = t.ability === "pro" || t.ability === "cat1" ? "pro" : "amateur";
+  const book = raceBook(t.stages), watched = t.results.map((q, i) => ({ day: book[i], rows: q.rows }));
   return t.teams.map((s, team) => {
     const riders = s.riders.map((q) => {
       if (!q) return playerRacer(player, role, t.ability);
       const day = 1 + FORM * Math.max(-2, Math.min(2, normal(R))), r = makeRider(q.id, q.name, { massKg: q.massKg, heightM: q.heightM, aero: q.aero }, q.bike, fit, q.cp), energy = new Energy(q.cp * day, q.wPrime, q.peak, q.massKg, ABILITY[t.ability]);
       energy.load = t.tired[q.id] ?? 0; return { r, team, specialty: q.specialty, energy };
     });
-    return { name: s.name, kit: s.kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0] } as Team;
+    return { name: s.name, kit: s.kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0], scout: scoutFor(t.ability, t.seed, team, watched) } as Team;
   });
 }
 /** Gives every team a goal in a race saved before teams had them. */

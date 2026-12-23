@@ -1,3 +1,4 @@
+import { look } from "./scouting";
 import { choosePrizes, prizeOdds, type Prize } from "./prizes";
 import { climbing, engine, mates, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
 
@@ -14,7 +15,7 @@ export interface Day { title: string; kind: "trial" | "hills" | "flat"; km: numb
 export const HILLY = 9;
 
 /** Seconds a rider gains per kilometre in the hills for each 1% more threshold per kilo than the average. Simulated Brooksville races gave 0.04 at pro level to 0.13 in Cat 4. */
-const HILL_GAIN = 0.1;
+export const HILL_GAIN = 0.1;
 const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
 /** Seconds each rider can expect to take from an average rival over these stages. Flat stages mostly finish together. */
 export function outlook(field: Racer[], days: Day[]): Map<number, number> {
@@ -49,19 +50,19 @@ export function values(teams: Team[], days: Day[], o: Overall | null, role: Role
 
 /** Every team's goal for the race: whatever its riders can expect most from in the stages to come, and a second goal if that is worth it too. The riders named are the best for the job, whatever role the player has that day. */
 export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
-  const field = teams.flatMap((t) => t.riders), worth = outlook(field, days), chance = (q: Racer) => worth.get(q.r.id)!, decisive = days.some((d) => d.kind !== "flat"), sprints = days.some((d) => d.kind === "flat");
-  const picks = teams.map((t) => {
-    const crew = t.riders.filter((q) => q.r.id !== 0), top = (f: (q: Racer) => number) => [...(crew.length ? crew : t.riders)].sort((a, b) => f(b) - f(a))[0], you = t.riders.find((q) => q.r.id === 0), quick = top(sprintScore), fast = you && role === "sprinter" ? you : quick, able = decisive ? top(chance) : quick;
+  const sees = teams.map((_, i) => look(teams, i)), decisive = days.some((d) => d.kind !== "flat"), sprints = days.some((d) => d.kind === "flat");
+  const picks = teams.map((t, i) => {
+    const worth = outlook(sees[i].flatMap((q) => q.riders), days), chance = (q: Racer) => worth.get(q.r.id)!, crew = t.riders.filter((q) => q.r.id !== 0), top = (f: (q: Racer) => number) => [...(crew.length ? crew : t.riders)].sort((a, b) => f(b) - f(a))[0], you = t.riders.find((q) => q.r.id === 0), quick = top(sprintScore), fast = you && role === "sprinter" ? you : quick, able = decisive ? top(chance) : quick;
     // With no hills or time trials, the overall comes down to bonus seconds in the sprints.
-    return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams, crew.length && fast !== you ? crew : t.riders) };
+    return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, sees[i], crew.length && fast !== you ? crew : t.riders) };
   });
-  const value = values(teams, days, null, role), goals = picks.map((p, i): Goal & { hunt: boolean } => {
-    const v = value[i], jersey = Math.max(v.points, v.climb), sprint = sprints && p.odds > 0.12, many = days.length > 1;
+  const goals = picks.map((p, i): Goal & { hunt: boolean } => {
+    const v = values(sees[i], days, null, role)[i], jersey = Math.max(v.points, v.climb), sprint = sprints && p.odds > 0.12, many = days.length > 1;
     // The best of the three, and the next one if it is worth the trouble.
     const [a, b] = ([["gc", v.gc], ["stages", v.stages], ["jersey", jersey]] as const).slice().sort((x, y) => y[1] - x[1]), two = b[1] > a[1] * SECOND ? b[0] : null;
     const aim: Aim = !many ? "stages" : a[0] === "gc" ? (two === "stages" && sprint ? "both" : "gc") : a[0] === "stages" && two === "gc" ? "free" : two === "gc" ? "gc" : "stages";
     return { aim, suggested: aim, gc: p.able.r.id, fast: p.quick.r.id, hunt: a[0] === "jersey" || two === "jersey" };
-  }), prizes = choosePrizes(teams, goals, days, role);
+  }), prizes = choosePrizes(teams, sees, goals, days, role);
   return goals.map(({ hunt: _, ...g }, i) => settle({ ...g, suggested: prizes[i].prize && g.aim === "free" ? "stages" : g.suggested, prize: prizes[i].prize, suggestedPrize: prizes[i].prize, hunters: prizes[i].hunters }, true));
 }
 

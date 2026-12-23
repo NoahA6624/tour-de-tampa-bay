@@ -4,6 +4,7 @@ import { ABILITY, type Level } from "./levels";
 import { makeRider, type RiderState } from "./ride";
 import { HILLY, projection, type Day, type Goal, values, type Value } from "./goals";
 import { TEAM_KITS } from "../world/kits";
+import { look, scoutFor, type Scout, type Seen } from "./scouting";
 import { planHunts, type Hunt } from "./prizes";
 import { aeroMultiplier, normal, rng, type Specialty } from "./profiles";
 
@@ -15,8 +16,8 @@ export type Role = "leader" | "sprinter" | "attacker" | "helper";
 export const ROLE_NAME: Record<Role, string> = { leader: "Team leader", sprinter: "Sprinter", attacker: "Breakaway rider", helper: "Domestique" };
 export const SPECIALTY_NAME: Record<Specialty, string> = { gc: "All-round leader", sprinter: "Sprinter", climber: "Climber", rouleur: "Rouleur", puncheur: "Puncheur", tt: "Time triallist" };
 
-export interface Racer { r: RiderState; team: number; specialty: Specialty; energy: Energy }
-export interface Team { name: string; kit: string; riders: Racer[]; plan: Plan; suggested: Plan; why: string; /** Who the team rides for today. */ leader: Racer; /** The director's own choice of leader, kept when the player changes the plan. */ first?: Racer; /** Best placed in the overall standings: kept out of the wind and out of early moves. */ guard?: Racer | null; /** Stage races: what the team is here for. */ goal?: Goal; /** The guard wears yellow, and the team defends it. */ yellow?: boolean; /** The guard races for the overall alone: the others have something better to ride for. */ free?: boolean; /** Riding for two people today, so one helper stays with the rider for the overall. */ split?: boolean; /** Stage races: today's rider for the green or polka dot jersey. */ hunt?: Hunt | null }
+export interface Racer { r: RiderState; team: number; specialty: Specialty; energy: Energy; /** Another team's judgement of this rider. Never the real numbers. */ seen?: Seen }
+export interface Team { /** What the director knows about the others. Without it they know everything. */ scout?: Scout; name: string; kit: string; riders: Racer[]; plan: Plan; suggested: Plan; why: string; /** Who the team rides for today. */ leader: Racer; /** The director's own choice of leader, kept when the player changes the plan. */ first?: Racer; /** Best placed in the overall standings: kept out of the wind and out of early moves. */ guard?: Racer | null; /** Stage races: what the team is here for. */ goal?: Goal; /** The guard wears yellow, and the team defends it. */ yellow?: boolean; /** The guard races for the overall alone: the others have something better to ride for. */ free?: boolean; /** Riding for two people today, so one helper stays with the rider for the overall. */ split?: boolean; /** Stage races: today's rider for the green or polka dot jersey. */ hunt?: Hunt | null }
 
 export const TEAMS: [string, string][] = TEAM_KITS.map((k) => [k.name, k.id]);
 /** Give every team its colors: the player's own first, Lakewood always, then a draw from the rest. */
@@ -44,7 +45,7 @@ export function playerRacer(player: RiderState, role: Role, level: Level): Racer
 
 /** Forty riders, five to a team, spread around the level's averages. The player takes a place in the first team. */
 export function buildField(player: RiderState, playerRole: Role, level: Level, course: Course, seed: number, teamCount = 8, perTeam = 5): Team[] {
-  const R = rng(seed), A = ABILITY[level], names = [...NAMES]; for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [names[i], names[j]] = [names[j], names[i]]; }
+  const R = rng(seed), names = [...NAMES]; for (let i = names.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [names[i], names[j]] = [names[j], names[i]]; }
   let id = 1;
   const teams = TEAMS.slice(0, teamCount).map(([name, kit], t) => {
     const strength = normal(R) * 0.35, squad = SQUADS[Math.floor(R() * SQUADS.length)];
@@ -52,23 +53,27 @@ export function buildField(player: RiderState, playerRole: Role, level: Level, c
       if (t === 0 && i === (playerRole === "helper" ? 1 : 0)) {
         return playerRacer(player, playerRole, level);
       }
-      const S = SHAPE[specialty], form = normal(R) * 0.55 + strength, mass = Math.max(54, 73 + S[3] + normal(R) * 4.5), cpZ = S[2] + form + normal(R) * 0.6;
-      const cp = A.cp * (1 + 0.052 * cpZ) * mass, p1m = A.p1m * (1 + 0.05 * (S[1] + form + normal(R) * 0.6)) * mass, p5s = A.p5s * (1 + 0.055 * (S[0] + form * 0.7 + normal(R) * 0.6)) * mass, bikes = BIKES[specialty];
-      const r = makeRider(id, names[id - 1] ?? `Rider ${id}`, { massKg: mass, heightM: 1.79 + (mass - 73) * 0.006 + normal(R) * 0.035, aero: aeroMultiplier(specialty, cpZ, R) }, bikes[Math.floor(R() * bikes.length)], level === "pro" || level === "cat1" ? "pro" : "amateur", cp); id++;
-      return racerFrom(r, t, specialty, level, p5s, Math.max(p1m, cp * 1.35), cp);
+      const q = createRacer(R, level, specialty, strength, id, names[id - 1] ?? `Rider ${id}`, t); id++; return q;
     });
-    return { name, kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0] } as Team;
+    return { name, kit, riders, plan: "sprint", suggested: "sprint", why: "", leader: riders[0], scout: scoutFor(level, seed, t) } as Team;
   });
   planAll(teams, course, playerRole);
   return teams;
 }
+/** One rider of this type, drawn from the level's spread. */
+export function createRacer(R: () => number, level: Level, specialty: Specialty, strength: number, id: number, name: string, team: number): Racer {
+      const A = ABILITY[level], S = SHAPE[specialty], form = normal(R) * 0.55 + strength, mass = Math.max(54, 73 + S[3] + normal(R) * 4.5), cpZ = S[2] + form + normal(R) * 0.6;
+      const cp = A.cp * (1 + 0.052 * cpZ) * mass, p1m = A.p1m * (1 + 0.05 * (S[1] + form + normal(R) * 0.6)) * mass, p5s = A.p5s * (1 + 0.055 * (S[0] + form * 0.7 + normal(R) * 0.6)) * mass, bikes = BIKES[specialty];
+      const r = makeRider(id, name, { massKg: mass, heightM: 1.79 + (mass - 73) * 0.006 + normal(R) * 0.035, aero: aeroMultiplier(specialty, cpZ, R) }, bikes[Math.floor(R() * bikes.length)], level === "pro" || level === "cat1" ? "pro" : "amateur", cp);
+      return racerFrom(r, team, specialty, level, p5s, Math.max(p1m, cp * 1.35), cp);
+}
 
-export const sprintScore = (q: Racer) => q.energy.peak / Math.sqrt(q.r.baseCda * 1000);
-export const engine = (q: Racer) => q.energy.cp0 / Math.sqrt(q.r.baseCda * 1000);
+export const sprintScore = (q: Racer) => q.seen?.sprint ?? q.energy.peak / Math.sqrt(q.r.baseCda * 1000);
+export const engine = (q: Racer) => q.seen?.engine ?? q.energy.cp0 / Math.sqrt(q.r.baseCda * 1000);
 /** Chance of winning a bunch sprint, as a softmax over every team's fastest rider. */
 export function sprintOdds(team: Team, teams: Team[], /** Who could sprint for the team. */ ours = team.riders) { const best = teams.map((t) => Math.max(...(t === team ? ours : t.riders).map(sprintScore))), top = Math.max(...best), w = best.map((b) => Math.exp(((b - top) / top) * 14)); return w[teams.indexOf(team)] / w.reduce((a, b) => a + b, 0); }
 
-export const climbing = (q: Racer) => q.energy.cp0 / q.r.massKg;
+export const climbing = (q: Racer) => q.seen?.climb ?? q.energy.cp0 / q.r.massKg;
 /** Metres climbed per kilometre. */
 function hilliness(course: Course) { let up = 0; for (let i = 1; i < course.n; i++) up += Math.max(0, course.d.y[i] - course.d.y[i - 1]); return up / (course.length / 1000); }
 
@@ -80,9 +85,9 @@ export function bestPlaced(team: Team, o: Overall) { const racer = [...team.ride
 
 /** Every director's plan for the day. `days` are the stages of a stage race still to ride, today's first. */
 export function planAll(teams: Team[], course: Course, role: Role, overall: Overall | null = null, days: Day[] | null = null) {
-  const worth = days?.length && teams[0].goal ? values(teams, days, overall ?? null, role) : [], plans = teams.map((t, i) => (overall || days ? forTheTour(t, teams, course, role, overall, days ?? [], worth[i]) : { ...forTheDay(t, teams, course, role), guard: null, split: false }));
+  const sees = teams.map((_, i) => look(teams, i)), plans = teams.map((t, i) => (overall || days ? forTheTour(t, sees[i], course, role, overall, days ?? [], days?.length && t.goal ? values(sees[i], days, overall ?? null, role)[i] : undefined) : { ...forTheDay(t, sees[i], course, role), guard: null, split: false }));
   teams.forEach((t, i) => Object.assign(t, { yellow: false, free: false }, plans[i], { plan: plans[i].suggested, first: undefined })); if (!days?.length) return;
-  planHunts(teams, role, overall, days);
+  planHunts(teams, sees, role, overall, days);
   // A team after the polka dots races where the climbs are. The day before, unless it can win a sprint, it saves its legs.
   if (days[1]?.kind === "hills" && days[0].kind === "flat") for (const t of teams) if (t.hunt?.prize === "climb" && t.goal?.aim === "stages" && !t.guard && t.suggested !== "sprint" && !(role !== "helper" && t.riders.some((q) => q.r.id === 0))) Object.assign(t, { suggested: "save", plan: "save", leader: t.hunt.rider, why: `We are here for the polka dots, and they are won at ${days[1].title}. Save your legs today.` });
 }
