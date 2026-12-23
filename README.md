@@ -30,6 +30,8 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **After the ride**, choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the setup page offers *Save unfinished ride* next time.
 
+**See a course without riding it:** choose *Preview course* on the setup page. It flies the route at up to 240 mph, from the road or from above. Jump to a named place or drag the slider to go anywhere, and drag the picture to look around.
+
 **Your own details:** change them on the setup page, or put defaults in `public/rider.local.json` (never committed): `{"weightKg": 75, "heightM": 1.78, "ftp": 240, "imperial": true}`
 
 ## What works, and what is not tested
