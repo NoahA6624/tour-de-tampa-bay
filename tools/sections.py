@@ -216,7 +216,7 @@ class Placer:
         kept = []
         for t in self.trees:
             d, i = self.road_tree.query(t[:2])
-            if self.course.query(t[:2])[0] < self.hw + 2.3:
+            if self.course.query(t[:2])[0] < self.hw + 2.5:
                 self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} is too close to the course, left out")
                 continue
             if d < self.half[i] - 1:

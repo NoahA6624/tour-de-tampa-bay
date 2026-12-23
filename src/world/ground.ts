@@ -131,7 +131,7 @@ export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun
   let px = 1e9, pz = 1e9, near = true;
   const byWater = (x: number, z: number) => { if (!wet.size) return false; if (Math.hypot(x - px, z - pz) < 50) return near; px = x; pz = z; near = false; const a = Math.floor(x / 100), b = Math.floor(z / 100); for (let i = a - 12; i <= a + 12 && !near; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(`${i},${j}`)) { near = true; break; } return near; };
   return {
-    mesh, light(map: THREE.Texture, l: Light) { uniforms.sky.value = map; uniforms.fog.value = l.fog; uniforms.glint.value.copy(l.sun).multiplyScalar(l.power / 4.4); }, tick: (t: number) => { uniforms.t.value = t; },
+    mesh, light(map: THREE.Texture, l: Light) { uniforms.sky.value = map; uniforms.fog.value = l.fog; uniforms.glint.value.copy(l.sun).multiplyScalar((l.power / 4.4) * (1 - l.gloom)); }, tick: (t: number) => { uniforms.t.value = t; },
     /** Draws the upside-down view on every second frame; ripples hide the difference. */
     reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, c: THREE.PerspectiveCamera) {
       if (!byWater(c.position.x, c.position.z)) { uniforms.useMirror.value = 0; return; }
