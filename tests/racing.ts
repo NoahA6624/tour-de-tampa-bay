@@ -23,16 +23,16 @@ export function checkRace(level: Level) {
     const runs = [7, 21, 33].map((seed) => { let pulls = 0, traitors = 0; const seen = new Map<number, number>(), lost = new Map<number, { since: number; low: number }>(), early: number[] = []; const r = run(level, level, seed, 0.1, (race) => {
       const at = race.groups.findIndex((g) => g.label === "P"), labels = race.groups.map((g) => g.label); if (at < 0) return;
       expect(labels).toEqual(race.groups.map((_, i) => (i === at ? "P" : i < at ? `E${i + 1}` : `A${i - at}`)));
-      // Riders who lose the bunch and stay away from it for 90 seconds, outside the finale: the least energy they had in that time.
+      // Riders who lose the bunch outside the finale and are gone for 90 seconds: the least energy they have had by then. A rider who is nearly empty and still chasing gets until three minutes to finish the job.
       race.groups.forEach((g, i) => { for (const u of g.units) { if (u === race.me) continue; const id = u.r.id;
         if (i <= at) { seen.set(id, race.time); lost.delete(id); continue; }
         if (!lost.has(id) && race.time - (seen.get(id) ?? -9) < 2.5 && race.total - u.r.s > 1500) lost.set(id, { since: race.time, low: 1 });
-        const q = lost.get(id); if (!q) continue; q.low = Math.min(q.low, u.energy.left); if (race.time - q.since > 90) { early.push(q.low); lost.delete(id); }
+        const q = lost.get(id); if (!q) continue; const gone = race.time - q.since; q.low = Math.min(q.low, u.energy.left); if (gone > 90 && (q.low < 0.2 || q.low > 0.3 || !u.chasing || gone > 180)) { early.push(q.low); lost.delete(id); }
       } });
       // Hard pulls in the bunch by riders with a teammate in a small group up the road.
       const ahead = new Set(race.groups.slice(0, Math.min(at, 2)).filter((g) => g.units.length < 8).flatMap((g) => g.units.filter((u) => u.away).map((u) => u.team)));
       if (race.groups[at].behind > 12) for (const u of race.groups[at].units) if (u.mode === "bunch" && u.worker && u.effort > 1.05 && !u.ahead && u !== race.me) { pulls++; if (ahead.has(u.team)) traitors++; }
-    }); return { ...r, pulls, traitors, early, s: r.race.standings() }; });
+    }); lost.forEach((q) => { if (r.race.time - q.since > 90) early.push(q.low); }); return { ...r, pulls, traitors, early, s: r.race.standings() }; });
     it("brings everybody home at a speed that fits the category", () => { for (const { s, race, ride } of runs) {
       const kmh = (ride.course.length / s[0].time) * 3.6; expect(s.length).toBe(40); expect(s.every((q) => Number.isFinite(q.time))).toBe(true); expect(kmh).toBeGreaterThan(SPEED[level][0]); expect(kmh).toBeLessThan(SPEED[level][1]);
       expect(race.tally.attacks).toBeGreaterThan(1); for (const u of race.units) expect(Math.abs(u.r.lateral)).toBeLessThan(ride.course.d.roadHalfWidth);
