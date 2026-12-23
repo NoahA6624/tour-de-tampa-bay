@@ -44,8 +44,13 @@ describe.each(ids)("woods of %s", { timeout: 30000 }, (id) => {
     const pairs = (p: number[], n: number) => Array.from({ length: p.length / n }, (_, i) => ({ x: p[i * n], z: p[i * n + 1] })), bad: string[] = [], note = (what: string, t: P) => bad.push(`${what} at ${t.x.toFixed(0)}, ${t.z.toFixed(0)}`), clump = (t: { k: number }) => t.k >= 16 && t.k < BACK;
     for (const b of json("buildings.json") as { p: number[] }[]) near(pairs(b.p, 2), true, 0, (t, m) => { if (m < (clump(t) ? crown(t) - 3 : crown(t) * 0.5 - 0.3)) note("house", t); });
     for (const r of json("roads.json") as SideRoad[]) near(pairs(r.p, 3), false, r.w / 2, (t, m) => { if (clump(t) && m < crown(t) - 3) note("street", t); });
-    for (const g of json("scenery.json").grounds as { t: string; p: number[]; c?: string }[]) { const [r, v, b] = [0, 2, 4].map((i) => parseInt((g.c ?? "").slice(i, i + 2), 16)); if (g.t === "plain" && v > r && v > b) continue; near(pairs(g.p, 2), true, 0, (t, m) => { if (m === 0) note(g.t, t); }); }
+    for (const g of json("scenery.json").grounds as { t: string; p: number[]; c?: string }[]) { const [r, v, b] = [0, 2, 4].map((i) => parseInt((g.c ?? "").slice(i, i + 2), 16)); if (g.t === "plain" && Math.min(v - r, v - b) > 4) continue; near(pairs(g.p, 2), true, 0, (t, m) => { if (m === 0) note(g.t, t); }); }
     expect(bad).toEqual([]);
+  });
+  it("keeps out of open water", () => {
+    const [w, h] = d.terrain, b = readFileSync(dir + "terrain.bin"), g = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), [sx, sz] = d.size;
+    const at = (x: number, z: number) => { const u = Math.max(0, Math.min(w - 1.001, ((x + sx / 2) / sx) * (w - 1))), v = Math.max(0, Math.min(h - 1.001, ((z + sz / 2) / sz) * (h - 1))), i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j; return ((g[j * w + i] * (1 - s) + g[j * w + i + 1] * s) * (1 - t) + (g[j * w + w + i] * (1 - s) + g[j * w + w + i + 1] * s) * t) / 100; };
+    expect(added.filter((t) => at(t.x, t.z) < 0.05)).toEqual([]);
   });
   it("covers about as much ground as the real trees do", () => {
     // Real cover within 150 m of the road, measured by `python tools/tree_cover.py report <course>`.

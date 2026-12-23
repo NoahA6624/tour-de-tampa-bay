@@ -14,7 +14,7 @@ def grassy(ground):
     if ground["t"] != "plain":
         return False
     r, g, b = [int(ground["c"][i:i + 2], 16) for i in (0, 2, 4)]
-    return g > r and g > b
+    return min(g - r, g - b) > 4                            # near-white slabs lean green by a hair
 
 
 def load(root, cid):
