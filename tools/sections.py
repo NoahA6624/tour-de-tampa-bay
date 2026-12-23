@@ -351,10 +351,20 @@ class Placer:
             self.props += [dict(k=q["kind"], x=q["at"][0], z=q["at"][1], a=round(math.radians(180 - q.get("face", 180)), 3)) | {a: q[b] for a, b in dict(s="size", c="color").items() if b in q} for q in s.get("props", [])]
             self.trees += [(t[1], t[2], t[3] if len(t) > 3 else SIZE[t[0]], KIND[t[0]]) for t in s.get("trees", [])]
             clear += s.get("cut", [])
+        def indoors(t):
+            q = np.array(t[:2], float)
+            for k in self.near.query_ball_point(q, 40):
+                a, b = self.polys[k], np.roll(self.polys[k], -1, 0)
+                up = (a[:, 1] > q[1]) != (b[:, 1] > q[1])
+                if self.b[k]["s"] != "drop" and (q[0] < a[up, 0] + (q[1] - a[up, 1]) * (b[up, 0] - a[up, 0]) / (b[up, 1] - a[up, 1])).sum() % 2:
+                    return True
+            return False
+
         kept, self.on_median = [], []
         for t in self.trees:
             d, i = self.road_tree.query(t[:2])
-            if self.new and self.inside_new(np.array([t[:2]]), 1)[0]:
+            if indoors(t) or self.new and self.inside_new(np.array([t[:2]]), 1)[0]:
+                self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} stands inside a building, left out")
                 continue
             if self.course.query(t[:2])[0] < self.hw + 2.5:
                 m = self.median(t[:2])
@@ -390,7 +400,9 @@ class Placer:
                         fences.append({**f, "p": run}); run = run[-3:]
             fences.append({**f, "p": run})
         for p in self.props:
-            spot = self.off_street((p["x"], p["z"]), .3, 3.05)
+            spot = None if p["k"] == "column" else self.off_street((p["x"], p["z"]), .3, 3.05, 14 if p["k"] == "signal" else 9)   # columns belong to their canopy
+            if spot is None and p["k"] != "column":
+                self.warn.append(f"{p['k']} at {p['x']},{p['z']} stands in a street")
             if spot is not None:
                 p.update(x=float(spot[0]), z=float(spot[1]))
             p.setdefault("a", 0)

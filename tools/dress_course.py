@@ -38,8 +38,9 @@ for x0, z0, x1, z1 in look.get("sink", []):                # the elevation surve
     j0, j1 = [int(np.clip((v / SZ + .5) * (GH - 1), 0, GH - 1)) for v in (z0, z1)]
     ground[j0:j1 + 1, i0:i1 + 1] = np.minimum(ground[j0:j1 + 1, i0:i1 + 1], -2)
     np.round(ground * 100).astype("<i2").tofile(OUT / "terrain.bin")
-side = cKDTree(np.vstack([np.array(r["p"]).reshape(-1, 3)[:, :2] for r in roads]))
-side_w = np.concatenate([np.full(len(r["p"]) // 3, r["w"] / 2) for r in roads])
+side = [detail.Placer.dense(np.array(r["p"]).reshape(-1, 3)[:, :2], 3) for r in roads]
+side_w = np.concatenate([np.full(len(p), r["w"] / 2) for p, r in zip(side, roads)])
+side = cKDTree(np.vstack(side))
 polys = []
 
 
@@ -50,8 +51,7 @@ def height(x, z):
 
 
 def on_street(p, room):
-    d, i = side.query(p)
-    return d < side_w[i] + room
+    return any(np.hypot(*(side.data[i] - p)) < side_w[i] + room for i in side.query_ball_point(p, 9 + room))
 
 
 if look.get("farmhouses"):                                 # few country houses are mapped, but their driveways are
@@ -470,6 +470,7 @@ for i in range(N):
             break
 runs = [[a, b] for a, b in zip(np.flatnonzero(np.diff(flow, prepend=0) != 0), np.append(np.flatnonzero(np.diff(flow, prepend=0) != 0)[1:], N))]
 runs, one_way = [(a, b, int(flow[a])) for a, b in runs if flow[a]], []
+runs = [q for k, q in enumerate(runs) if not (0 < k < len(runs) - 1 and (q[1] - q[0]) * step < 70 and runs[k - 1][2] == runs[k + 1][2] == -q[2])]     # crossing a street
 for a, b, way in runs:
     if one_way and one_way[-1][2] == way and (a - one_way[-1][1]) * step < 90:
         one_way[-1][1] = b

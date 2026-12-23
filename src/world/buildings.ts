@@ -241,7 +241,7 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
   }); return b.mesh(mat); };
   for (const tile of tiles.values()) {
     const tall = tile.filter(([bd]) => bd.h > 12), plain = new Batch(); let stand: THREE.Mesh | null = null;
-    for (const [bd, id] of tall) { const pts = outline(bd), { c, seed } = paint(bd, rng(id * 7 + 3)); walls(plain, pts, bd.y, bd.y + bd.h, c, STYLE[bd.s], seed); flat(plain, pts, bd.y + bd.h, white); }
+    for (const [bd, id] of tall) { const pts = outline(bd), { c, seed } = paint(bd, rng(id * 7 + 3)); walls(plain, pts, bd.y, bd.y + bd.h, c, bd.e?.q === "flats" ? FLATS : STYLE[bd.s], seed); flat(plain, pts, bd.y + bd.h, white); }
     if (tall.length) { stand = plain.mesh(mat); stand.castShadow = false; g.add(stand); }
     pieces.push({ ...bounds(tile.map(([bd]) => bd.p), 2), mirror: true, make: () => detail(tile), shown: (on) => { if (stand) stand.visible = !on; } });
   }
