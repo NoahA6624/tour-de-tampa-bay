@@ -175,6 +175,10 @@ function steeple(b: Batch, q: { x: number; z: number; ux: number; uz: number; l:
 }
 
 /** Detailed buildings in 250 m tiles, plus plain blocks for anything tall, which stand in while a tile is too far away to load. */
+/** Flats have homes on the ground floor too. The shader reads a low seed as "no shop windows, no sign band". */
+function flatsWalls(b: Batch, pts: THREE.Vector2[], y0: number, h: number, base: THREE.Color, c: THREE.Color, st: number, seed: number) {
+  const s = seed * 0.29; if (h < 4) { walls(b, pts, y0, y0 + h, base, st, s); return; } walls(b, pts, y0, y0 + 3.35, base, st, s); walls(b, pts, y0 + 3.35, y0 + h, c, st, s, 0);
+}
 /** Stacked balconies: slab, then a railing. */
 function balconies(b: Batch, pts: THREE.Vector2[], y0: number, h: number, step: number, c: THREE.Color, white: THREE.Color, rail: THREE.Color, skip: (i: number) => boolean, bay = 0) {
   const o = offset(pts, 1.25), floors = Math.floor(h / step + 0.05);
@@ -200,7 +204,7 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     const slope = bd.r === "g" || bd.r === "h" || bd.r === "c";
     if (slope) {
       const e = bd.e, church = bd.r === "c", roof = bd.k ? hex(bd.k) : new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)]), h = e && e.q !== "flats" ? (e.q === "town" || e.floors === 2 ? 5.75 : 2.95) : bd.s === "house" ? Math.max(2.9, Math.min(bd.h * 0.72, 6.5)) : bd.h;
-      if (bd.s === "shop") front(b, bd, pts, c, seed, h); else if (e?.b) { walls(b, pts, y0, y0 + 3.35, hex(e.b), st, seed); walls(b, pts, y0 + 3.35, y0 + h, c, st, seed, 0); } else if (e && e.q !== "flats") pts.forEach((A, i) => { const B = pts[(i + 1) % pts.length], L = A.distanceTo(B) || 1, street = ((B.y - A.y) * e.d[0] - (B.x - A.x) * e.d[1]) / L > 0.75; walls(b, [A, B], y0, y0 + h, c, street ? -1 : STYLE.house, seed, 1.5, h, true); });
+      if (bd.s === "shop") front(b, bd, pts, c, seed, h); else if (e?.q === "flats") flatsWalls(b, pts, y0, h, e.b ? hex(e.b) : c, c, st, seed); else if (e) pts.forEach((A, i) => { const B = pts[(i + 1) % pts.length], L = A.distanceTo(B) || 1, street = ((B.y - A.y) * e.d[0] - (B.x - A.x) * e.d[1]) / L > 0.75; walls(b, [A, B], y0, y0 + h, c, street ? -1 : STYLE.house, seed, 1.5, h, true); });
       else walls(b, pts, y0, y0 + h, c, church ? 0 : st, seed);
       if (e) { dress(b, e, pts, y0, h, c, roof, seed); if (e.rl) balconies(b, pts, y0, h, 3.35, c, white, hex(e.rl), () => false, 11); }
       if (e?.q === "town") { const [ux, uz] = [e.d[1], -e.d[0]], a = pts.map((p) => p.x * ux + p.y * uz), v = pts.map((p) => p.x * e.d[0] + p.y * e.d[1]), am = (Math.min(...a) + Math.max(...a)) / 2, vm = (Math.min(...v) + Math.max(...v)) / 2; pitched(b, { x: am * ux + vm * e.d[0], z: am * uz + vm * e.d[1], ux, uz, l: (Math.max(...a) - Math.min(...a)) / 2, w: (Math.max(...v) - Math.min(...v)) / 2 }, y0 + h, "g", 0.42, roof, c, white, ROOF, seed, 0.02); flat(b, pts, y0 + h - 0.05, white, -1); return; }
@@ -222,7 +226,7 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
     const dist = near(pts[0].x, pts[0].y), roof = bd.k ? hex(bd.k) : new THREE.Color(0xb9b6ae).multiplyScalar(0.8 + r() * 0.3);
     // An arena is a glazed concourse with a plain white bowl above it.
     if (bd.s === "arena") { walls(b, pts, y0, y0 + 13, c, STYLE.glass, 0.2); walls(b, offset(pts, 0.8), y0 + 13, y0 + bd.h, c, -1, seed, 0); flat(b, offset(pts, 0.8), y0 + 13, c, -1); flat(b, offset(pts, 0.8), y0 + bd.h, white); return; }
-    if (bd.e?.b) { walls(b, pts, y0, y0 + 3.35, hex(bd.e.b), st, seed); walls(b, pts, y0 + 3.35, y0 + bd.h, c, st, seed, 0); } else walls(b, pts, y0, y0 + bd.h, c, st, seed);
+    if (bd.e?.q === "flats") flatsWalls(b, pts, y0, bd.h, bd.e.b ? hex(bd.e.b) : c, c, st, seed); else walls(b, pts, y0, y0 + bd.h, c, st, seed);
     if (dist < 500 && pts.length < 40) {                   // parapet with a visible inner edge and rooftop plant
       const inner = offset(pts, -0.35), P = 0.9;
       walls(b, pts, y0 + bd.h, y0 + bd.h + P, c, -1, seed, 0); walls(b, inner.slice().reverse(), y0 + bd.h, y0 + bd.h + P, c, -1, seed, 0);

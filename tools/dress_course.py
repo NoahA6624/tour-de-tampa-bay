@@ -124,6 +124,9 @@ for e in load(RAW / "places.json")["elements"] if (RAW / "places.json").exists()
         continue
     c, o = e.get("center", e), course["origin"]
     places.append(dict(n=t["name"].split(",")[0].strip().replace("Saint Pete", "St. Pete").replace("Saint ", "St. "), t=kind, x=(c["lon"] - o["lon"]) * o["mx"], z=-(c["lat"] - o["lat"]) * o["my"]))
+new_name = dict(look.get("rename", []))
+for p in places:
+    p["n"] = new_name.get(p["n"], p["n"])
 for name, kind, km, off in look.get("places", []):         # seen on the street but missing from the map
     i = int(km * 1000 / step) % N
     x, z = C[i] + R[i] * off

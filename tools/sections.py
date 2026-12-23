@@ -3,7 +3,7 @@ import json, math, pathlib
 import numpy as np
 from scipy.spatial import cKDTree
 
-LOOK = ("plants", "hedges", "paint", "welcome", "gables", "pitched", "strip", "poleSigns", "places", "fences", "surfaces", "lights", "clear", "mangroves")
+LOOK = ("plants", "hedges", "paint", "welcome", "gables", "pitched", "strip", "poleSigns", "places", "fences", "surfaces", "lights", "clear", "mangroves", "rename")
 KIND = dict(oak=0, coco=1, coconut=1, fan=2, washingtonia=2, royal=3, date=4, pine=5, mangrove=6, leafy=7, norfolk=8, sabal=9, palmetto=10, dead=11, mossy=12, thicket=13, queen=14, crape=15)
 SIZE = dict(oak=5, coco=2.6, coconut=2.6, fan=1.7, washingtonia=1.7, royal=2.8, date=3, pine=3.2, mangrove=3, leafy=3.4, norfolk=2.5, sabal=2.1, palmetto=1.4, dead=2.5, mossy=6.5, thicket=1.6, queen=2.7, crape=2.2)
 FENCE_GAP = dict(wall=5, vinyl=2.4, iron=2.4, guard=3.8, hedge=2.1, screen=2.1)
