@@ -18,7 +18,7 @@ CID = sys.argv[1]
 RAW, OUT = ROOT / "data/raw" / CID, ROOT / "public/courses" / CID
 load = lambda p: json.loads(p.read_text(encoding="utf8"))
 cfg, course, built = load(ROOT / f"tools/courses/{CID}.json"), load(OUT / "course.json"), load(RAW / "built.json")
-look, stretches = cfg.get("look", {}), detail.load(ROOT, CID)
+look, stretches = cfg.get("look", {}), [s for c in cfg.get("borrow", []) for s in detail.borrow(ROOT, CID, c)] + detail.load(ROOT, CID)
 detail.merge_look(look, stretches)
 brands = [(re.compile(b[0], re.I), b[1:]) for b in load(ROOT / "tools/brands.json")]
 LANDMARKS = [(re.compile(k), v) for k, v in load(ROOT / "tools/landmarks.json").items()]

@@ -13,6 +13,71 @@ def load(root, cid):
     return [json.loads(f.read_text(encoding="utf8")) | {"_name": f.stem} for f in sorted((root / "tools/sections" / cid).glob("*.json"))]
 
 
+def borrow(root, cid, source):
+    """Sections written for another course, moved here for the streets both use."""
+    here, there = [json.loads((root / f"public/courses/{c}/course.json").read_text(encoding="utf8")) for c in (cid, source)]
+    o, w = here["origin"], there["origin"]
+    move = lambda x, z: ((w["lon"] + x / w["mx"] - o["lon"]) * o["mx"], (o["lat"] - w["lat"] + z / w["my"]) * o["my"])
+    C, S = np.column_stack([here["x"], here["z"]]), np.column_stack(move(np.array(there["x"]), np.array(there["z"])))
+    tree, away = cKDTree(C), cKDTree(S).query(C)[0]
+    shared, km = away < 15, lambda i: round(float(i * here["step"]) / 1000, 3)
+    to_here = tree.query(S)                                 # for each point of the other course, the nearest one of this
+    TC, TS = np.gradient(C, axis=0), np.gradient(S, axis=0)
+
+    def near(p):
+        d, i = tree.query(p)
+        return shared[i] and d < 260
+
+    def spot(at_km):
+        """This course's km and direction (1 or -1) for a km of the other course, or None off the shared streets."""
+        i = min(int(at_km * 1000 / there["step"]), len(S) - 1)
+        d, j = to_here[0][i], to_here[1][i]
+        return (km(j), 1 if TC[j] @ TS[i] > 0 else -1) if d < 15 else None
+
+    def span(a, b):
+        """The stretches of this course that a km range of the other one covers."""
+        js = np.unique([to_here[1][i] for i in range(int(a * 1000 / there["step"]), min(int(b * 1000 / there["step"]), len(S) - 1) + 1) if to_here[0][i] < 15])
+        runs = np.split(js, np.flatnonzero(np.diff(js) > 12) + 1) if len(js) else []
+        return [(km(r[0]), km(r[-1])) for r in runs if len(r) > 3]
+
+    def flat(p):
+        q = np.array(p, float).reshape(-1, 2)
+        return np.round(np.column_stack(move(q[:, 0], q[:, 1])), 1)
+
+    out = []
+    for s in load(root, source):
+        n = {"_name": f"{source}/{s['_name']}"}
+        for key in ("homes", "flats", "build", "signs", "props", "rows", "grounds", "lines", "trees", "cut"):
+            for q in s.get(key, []):
+                if key in ("trees", "cut"):
+                    k = 1 if key == "trees" else 0
+                    p = flat(q[k:k + 2])[0]
+                    new = [*q[:k], *p.tolist(), *q[k + 2:]]
+                else:
+                    f = "at" if "at" in q else "row" if "row" in q else "p"
+                    pts = flat(q[f])
+                    p = pts.mean(0)
+                    new = q | {f: pts[0].tolist() if f == "at" else pts.tolist() if f == "row" else pts.ravel().tolist()}
+                if near(p):
+                    n.setdefault(key, []).append(new)
+        for at_km, side, what in s.get("paint", []):
+            if q := spot(at_km):
+                n.setdefault("paint", []).append([q[0], side * q[1], what])
+        for name, kind, at_km, off in s.get("places", []):
+            if q := spot(at_km):
+                n.setdefault("places", []).append([name, kind, q[0], off * q[1]])
+        for key in ("lights", "plants"):
+            for a, b, *rest in s.get(key, []):
+                n.setdefault(key, []).extend([*r, *rest] for r in span(a, b))
+        for q in s.get("rename", []):
+            if len(q) < 3:
+                n.setdefault("rename", []).append(q)
+            elif r := spot(q[2]):
+                n.setdefault("rename", []).append([*q[:2], r[0]])
+        out.append(n)
+    return out
+
+
 def merge_look(look, sections):
     for s in sections:
         for k in LOOK:

@@ -8,6 +8,8 @@ The map gives footprints, streets and trees seen from the air. What you only see
 2. Look along the road with `tools/street.html` on the dev server: `/tools/street.html?c=<course>&from=17.3&step=0.1&look=0` shows twelve views ahead. `look=-90,90` looks at both sides. It is for looking only: never save its pictures.
 3. Write the file, run `dress_course.py`, open the game at `/?auto=230&quality=high&course=<course>&mode=free` and compare.
 
+Where two courses use the same streets, describe them once: `"borrow": ["north-loop"]` in a course's file carries the other course's sections over to the shared stretches.
+
 Do not record house numbers, names on mailboxes, people, cars or number plates. Homes that are blurred in Street View stay generic.
 
 ## Coordinates
