@@ -3,7 +3,7 @@ import { at, Shape } from "./instances";
 
 /** Street and garden furniture placed by hand: kind, position, heading (0 = facing south, +z) and an optional color. */
 export interface Prop { k: PropKind; x: number; y: number; z: number; a: number; c?: string; /** Size, where the kind has one: length, height or radius in metres. */ s?: number }
-export type PropKind = "parasol" | "lounger" | "shade" | "flag" | "bench" | "pavilion" | "planter" | "flowers" | "signal" | "shelter" | "rock" | "column" | "gate" | "fountain" | "tank";
+export type PropKind = "parasol" | "lounger" | "shade" | "flag" | "bench" | "pavilion" | "planter" | "flowers" | "signal" | "shelter" | "rock" | "column" | "gate" | "fountain" | "tank" | "kayaks";
 
 export function propTile(list: Prop[]): THREE.Object3D {
   const s = new Shape(), box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d), rod = (r: number, h: number, n = 8) => new THREE.CylinderGeometry(r, r, h, n);
@@ -25,6 +25,10 @@ export function propTile(list: Prop[]): THREE.Object3D {
     else if (q.k === "column") { const h = n || 2.2; put(box(0.7, h, 0.7), col ?? 0xe3dccb, 0, h / 2, 0); put(box(0.92, 0.16, 0.92), 0xf4f2ec, 0, h + 0.08, 0); put(new THREE.SphereGeometry(0.2, 10, 8), 0xf7edcf, 0, h + 0.36, 0); }
     else if (q.k === "gate") { const w = n || 5; for (const y of [0.25, 1.65]) put(box(w, 0.06, 0.05), 0x1d1f20, 0, y, 0); for (let i = 0; i <= w * 6; i++) put(box(0.022, 1.7, 0.022), 0x1d1f20, -w / 2 + i / 6, 0.95, 0); }
     else if (q.k === "fountain") { const r = n || 2.4; put(new THREE.CylinderGeometry(r, r, 0.55, 24), 0xd8d1c1, 0, 0.27, 0); put(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.04, 24), 0x4f9fb4, 0, 0.56, 0); put(new THREE.CylinderGeometry(0.12, 0.3, 1.5, 10), 0xd8d1c1, 0, 1.1, 0); put(new THREE.CylinderGeometry(r * 0.42, 0.15, 0.3, 18), 0xd8d1c1, 0, 1.8, 0); for (let i = 0; i < 10; i++) { const t = (i / 10) * 6.283; put(new THREE.CylinderGeometry(0.02, 0.05, 1.2, 4), 0xdfeef2, Math.cos(t) * r * 0.45, 1.35, Math.sin(t) * r * 0.45); } }
+    else if (q.k === "kayaks") {                          // a timber rack, three high and two deep
+      for (const x of [-1.3, 1.3]) { for (const z of [-0.75, 0.75]) put(box(0.1, 1.95, 0.1), 0x8a7a64, x, 0.97, z); for (const y of [0.35, 0.95, 1.55]) put(box(0.08, 0.08, 1.6), 0x8a7a64, x, y, 0); }
+      const C = [0xd8402c, 0xe98a1f, 0x2a93c9, 0xe7c62b, 0x3fa35a, 0x31b0b4], first = Math.abs(Math.round(q.x)); for (let i = 0; i < 6; i++) { const y = 0.52 + Math.floor(i / 2) * 0.6, z = i % 2 ? 0.38 : -0.38, x = ((i * 5 + first) % 4) * 0.08 - 0.12; put(new THREE.SphereGeometry(1, 14, 8).scale(1.75, 0.15, 0.33), C[(i + first) % 6], x, y, z); put(new THREE.SphereGeometry(1, 10, 6).scale(0.42, 0.06, 0.2), 0x202224, x, y + 0.12, z); }
+    }
     else if (q.k === "tank") { put(box(1.1, 0.95, 0.9), col ?? 0x5f7f63, 0, 0.47, 0); put(box(1.2, 0.08, 1), 0x9a968b, 0, 0.02, 0); }
   }
   const m = new THREE.Mesh(s.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })); m.castShadow = m.receiveShadow = true; return m;

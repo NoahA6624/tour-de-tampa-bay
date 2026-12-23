@@ -124,6 +124,10 @@ for e in load(RAW / "places.json")["elements"] if (RAW / "places.json").exists()
         continue
     c, o = e.get("center", e), course["origin"]
     places.append(dict(n=t["name"].split(",")[0].strip().replace("Saint Pete", "St. Pete").replace("Saint ", "St. "), t=kind, x=(c["lon"] - o["lon"]) * o["mx"], z=-(c["lat"] - o["lat"]) * o["my"]))
+for p in places:
+    here = int(np.hypot(C[:, 0] - p["x"], C[:, 1] - p["z"]).argmin()) * step / 1000
+    p["n"] = next((q[1] for q in look.get("rename", []) if q[0] == p["n"] and (len(q) < 3 or abs(q[2] - here) < .25)), p["n"])
+places = [p for p in places if p["n"]]
 for name, kind, km, off in look.get("places", []):         # seen on the street but missing from the map
     i = int(km * 1000 / step) % N
     x, z = C[i] + R[i] * off
@@ -285,7 +289,8 @@ for q in sorted((q for ws in tenants.values() for q in ws if q["t"] in POLE), ke
         stand(q, 1, q["i"], 1 if np.dot([q["x"], q["z"]] - C[q["i"]], R[q["i"]]) > 0 else -1, (3.0, 1.7) if q["t"] in ("fuel", "fast_food") else (2.6, 1.3))
 greens = [q for q in loose if q["t"] in ("park", "garden", "nature_reserve", "golf_course", "marina", "place_of_worship", "school")] + [q for ws in tenants.values() for q in ws if q["t"] in ("place_of_worship", "school") and q["d"] < 90]
 for q in greens:
-    if q["d"] < 170:
+    noted = any(s["t"] == q["n"] and math.hypot(s["x"] - q["x"], s["z"] - q["z"]) < 700 for s in placer.signs)
+    if q["d"] < 170 and not noted:
         stand(q, 2, q["i"], 1 if np.dot([q["x"], q["z"]] - C[q["i"]], R[q["i"]]) > 0 else -1, (2.8, 1.1))
 for text, km, sd in look.get("welcome", []):
     stand(dict(n=text), 2, int(km * 1000 / step), sd, (3.2, 1.4))
@@ -383,6 +388,8 @@ if fences:
     trees = trees[cKDTree(np.vstack([np.array(f["p"]).reshape(-1, 3)[:, :2] for f in fences])).query(trees[:, :2])[0] > 1.7]
 for x, z, r_ in felled:
     trees = trees[np.hypot(trees[:, 0] - x, trees[:, 1] - z) > r_]
+if placer.new:
+    trees = trees[~placer.inside_new(trees[:, :2], 3)]
 if placer.trees:                                           # trees noted one by one replace whatever the photo suggested there
     own = np.array(placer.trees, float)
     trees = np.vstack([trees[cKDTree(own[:, :2]).query(trees[:, :2])[0] > 4], own])
@@ -404,7 +411,8 @@ for out, name, room, apart in ((cattle, "cattle", 4, 2.6), (bales, "bales", 5, 9
             x, z = C[j] + R[j] * sd * rng.uniform(hw + o0, hw + o1)
             if len(out) - n0 < count and pasture(x, z, room) and all(math.hypot(x - q[0], z - q[1]) > apart for q in out[n0:]):
                 out.append([round(float(x), 1), round(float(z), 1), round(float(rng.uniform(0, 6.28)), 2)])
-trees = trees[tree_c.query(trees[:, :2])[0] > hw + 2.2]
+planted = cKDTree(np.array(placer.on_median)).query(trees[:, :2])[0] < .3 if placer.on_median else np.zeros(len(trees), bool)
+trees = trees[(tree_c.query(trees[:, :2])[0] > hw + 2.2) | planted]
 np.round(trees * [1 / course["treeUnit"], 1 / course["treeUnit"], 10, 1]).astype("<i2").tofile(OUT / "trees.bin")
 
 # ---------------------------------------------------------------- courts, pools, playgrounds, greens and towers
@@ -444,7 +452,32 @@ if grounds:                                               # nothing grows on a c
 buildings = [b for b in buildings if b["s"] != "drop"]
 compact = dict(separators=(",", ":"), ensure_ascii=False)
 (OUT / "buildings.json").write_text(json.dumps(buildings, **compact), encoding="utf8")
-scenery = dict(grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []), fences=fences, cattle=cattle, bales=bales, props=placer.props)
+# Which stretches run on a one-way carriageway, for the lane markings. Short gaps at junctions are bridged.
+ways, ONE = [], {"yes": 1, "1": 1, "true": 1, "-1": -1}
+for e in load(RAW / "osm.json")["elements"]:
+    t = e.get("tags", {})
+    if e.get("type") == "way" and "geometry" in e and t.get("highway") in ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "primary_link", "secondary_link", "tertiary_link", "trunk_link"):
+        g = detail.Placer.dense(np.array([xy(q) for q in e["geometry"]]), 3)
+        ways.append(np.column_stack([g, np.gradient(g, axis=0), np.full(len(g), ONE.get(t.get("oneway"), 1 if t.get("junction") == "roundabout" else 0))]))
+ways = np.vstack(ways)
+dist, idx = cKDTree(ways[:, :2]).query(C, k=6)
+flow = np.zeros(N, int)
+for i in range(N):
+    for d_, j in zip(dist[i], idx[i]):
+        cos = ways[j, 2:4] @ T[i] / max(np.hypot(*ways[j, 2:4]), 1e-6)
+        if d_ < 8 and abs(cos) > .85:
+            flow[i] = int(ways[j, 4] * np.sign(cos))
+            break
+runs = [[a, b] for a, b in zip(np.flatnonzero(np.diff(flow, prepend=0) != 0), np.append(np.flatnonzero(np.diff(flow, prepend=0) != 0)[1:], N))]
+runs, one_way = [(a, b, int(flow[a])) for a, b in runs if flow[a]], []
+for a, b, way in runs:
+    if one_way and one_way[-1][2] == way and (a - one_way[-1][1]) * step < 90:
+        one_way[-1][1] = b
+    else:
+        one_way.append([a, b, way])
+one_way = [[round(float(a * step) / 1000, 3), round(float(b * step) / 1000, 3), way] for a, b, way in one_way if (b - a) * step > 70]
+print("one-way:", one_way)
+scenery = dict(oneWay=one_way, cuts=placer.cuts(roads), grounds=grounds, towers=towers, signs=signs, canopies=canopies, surfaces=look.get("surfaces", []), lights=look.get("lights", []), billboards=look.get("billboards", []), landmarks=look.get("landmarks", []), fences=fences, cattle=cattle, bales=bales, props=placer.props)
 (OUT / "scenery.json").write_text(json.dumps(scenery, **compact), encoding="utf8")
 print(f"{CID}: {len(grounds)} courts, pools and greens, {len(towers)} towers, {len(signs)} signs ({sum(s['k'] == 1 for s in signs)} on poles, {sum(s['k'] == 2 for s in signs)} at parks), {len(canopies)} canopies, "
       f"{sum(b['s'] == 'shop' for b in buildings)} shops, roofs {({k: sum(b.get('r') == k for b in buildings) for k in 'ghcf'})}, trees by kind {np.bincount(trees[:, 3].astype(int), minlength=16).tolist()}, {len(fences)} fence runs, {len(cattle)} cattle, {len(bales)} bales")

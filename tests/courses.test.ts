@@ -20,9 +20,12 @@ describe.each(ids)("course %s", { timeout: 30000 }, (id) => {
     return m;
   };
 
+  /** Between two directions of the course that run side by side. */
+  const onMedian = (x: number, z: number) => { const near: number[] = []; for (let i = 0; i < course.n; i++) if (Math.hypot(d.x[i] - x, d.z[i] - z) < hw + 4.5) near.push(i); return near.some((i) => Math.abs(i - near[0]) > 40 && (d.x[i] - x) * (d.x[near[0]] - x) + (d.z[i] - z) * (d.z[near[0]] - z) < 0); };
+
   it("has no tree, building, boat or pier in the road, and no boat on land", () => {
     const t = i16("trees.bin"), bad: string[] = [];
-    for (let i = 0; i < t.length; i += 4) { const g = gap(t[i] * d.treeUnit, t[i + 1] * d.treeUnit); if (g < hw + 1.8) bad.push(`tree ${g.toFixed(1)} m`); }
+    for (let i = 0; i < t.length; i += 4) { const g = gap(t[i] * d.treeUnit, t[i + 1] * d.treeUnit); if (g < hw + 1.8 && !(g > hw + 0.6 && onMedian(t[i] * d.treeUnit, t[i + 1] * d.treeUnit))) bad.push(`tree ${g.toFixed(1)} m`); }
     for (const b of json("buildings.json") as { p: number[] }[]) for (let i = 0; i < b.p.length; i += 2) if (gap(b.p[i], b.p[i + 1]) < hw) bad.push("building");
     const w = json("water.json") as { boats: number[][]; piers: number[][] };
     for (const [x, z, len] of w.boats) { if (gap(x, z) < len / 2 + hw + 3) bad.push("boat"); if (hts.at(x, z) > 0) bad.push("boat on land"); }

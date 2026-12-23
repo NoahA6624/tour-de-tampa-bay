@@ -13,7 +13,7 @@ export interface Canopy { p: number[]; y: number; h: number; c: string; n: strin
 export interface Ground { t: string; p: number[]; y: number; /** Color of a plain surface. */ c?: string }
 export interface Scenery extends Farm {
   signs: Sign[]; canopies: Canopy[]; grounds: Ground[]; towers: [number, number, number, string][];
-  surfaces: [number, number, "brick" | "trail"][]; lights: [number, number, Light][]; billboards: [number, number][]; landmarks: string[]; props?: Prop[];
+  surfaces: [number, number, "brick" | "trail"][]; /** Stretches on a one-way carriageway: from km, to km, with (1) or against (-1) its traffic. */ oneWay?: [number, number, 1 | -1][]; /** Drives the map runs through a newer building: road, first and last point to leave out. */ cuts?: [number, number, number][]; lights: [number, number, Light][]; billboards: [number, number][]; landmarks: string[]; props?: Prop[];
 }
 export type Light = "globe" | "mast" | "wood" | "wild";
 

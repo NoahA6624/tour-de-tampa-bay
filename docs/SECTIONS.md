@@ -12,7 +12,7 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 
 ## Coordinates
 
-`x` is metres east and `z` metres **south** of the course origin. `face` is a compass bearing in degrees: the way the thing looks (0 north, 90 east). Colours are hex; without `#` for buildings and lines, with `#` for signs. Everything must stand at least 4 m from the edge of the course; trees may be 2.5 m away, street-name and traffic signs 1.5 m.
+`x` is metres east and `z` metres **south** of the course origin. `face` is a compass bearing in degrees: the way the thing looks (0 north, 90 east). Colours are hex; without `#` for buildings and lines, with `#` for signs. Everything must stand at least 4 m from the edge of the course; trees may be 2.5 m away, or on a planted median between the two directions of the course, where they snap to its middle, street-name and traffic signs 1.5 m.
 
 ## Keys
 
@@ -23,12 +23,14 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `homes` | `at` [x,z] of the footprint's centre; `wall`, `roof`; `garage` door widths in metres (`[4.9]` double, `[2.6]` single, `[4.9,2.6]`, `[]` none); `side` of the garage seen from the street, `"l"` or `"r"`; `garageColor`, `trim`, `door`; `porch` `"arch"` or `"flat"`; `floors` 1 or 2; true/false: `gable`, `archWindow`, `mailbox`, `pavers`; `driveColor`; `roofShape` `"gable"` (default is a hip); `face` if it does not look at the nearest street; `yard`, for example `["oak","queen3","hedge","flowers"]` |
 | `rows` | a terrace: `row` [[x,z],[x,z]] through the middle of its first and last unit; `wall`, `roof`, `garageColor`, `trim`, `door`, `plants` |
 | `flats` | `at`, `wall`, `base` (ground-floor colour), `rail` (balconies), `floors`, `roof`, `roofShape` `"hip"`, `"gable"`, `"flat"` |
-| `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there; `side` is -1 for left, 1 for right |
+| `build` | a building the map does not have: `at`, `size` [length, width], `axis` (compass direction of the long side), `wall`, `roof`, `floors`, `roofShape` (default `"flat"`), `style` `"mid"` or `"shop"`. Read its outline off the aerial photo (`data/raw/<course>/aerial.png`). `flats` can then dress it |
+| `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there (also `s` style `"shop"`, `"mid"`, `"house"` or `"blank"` (no windows), `h` height, `a` awning colour); `side` is -1 for left, 1 for right |
 | `places` | `[name, kind, km, metres to the right (negative: left)]`: a shop seen on the street but missing from the map |
+| `rename` | `[old, new, km?]`: a business the map still calls by an old name; `""` as the new name removes it, `km` limits it to the one near there |
 | `signs` | `text`, `under` (second line), `at`, `face`, `w`, `h`, `board`, `letters`, `masonry`, `cap`; `kind`: `"entrance"` (a masonry wall), `"street"` (blade on a post), `"traffic"`, `"wall"`, `"pole"`, `"low"`; `up` metres |
-| `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting); `p` [x,z,x,z,…]; `h` height, `color` |
+| `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting), `"guard"` (steel road rail); `p` [x,z,x,z,…]; `h` height, `color` |
 | `grounds` | `kind` `"plain"` with `color`, or `"tennis"`, `"basketball"`, `"pool"`…; `p` outline; `up` |
-| `props` | `kind`, `at`, `face`, `size`, `color`. Kinds: parasol, lounger, shade, flag, bench, pavilion, planter, flowers, signal, shelter, rock, column, gate, fountain, tank |
+| `props` | `kind`, `at`, `face`, `size`, `color`. Kinds: parasol, lounger, shade, flag, bench, pavilion, planter, flowers, signal, shelter, rock, column, gate, fountain, tank, kayaks (a rack) |
 | `trees` | `[kind, x, z, radius?]`. Kinds: oak, mossy (oak with Spanish moss), leafy, pine, queen, sabal, washingtonia, royal, date, coco, crape, mangrove, palmetto, thicket, norfolk, dead |
 | `cut` | `[x, z, r]`: removes trees found from the air in that circle |
 
