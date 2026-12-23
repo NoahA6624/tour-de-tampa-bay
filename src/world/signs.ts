@@ -182,7 +182,7 @@ function hoarding(course: Course, hts: Heights, s: number, side: number, n: numb
   const p = course.pose(s), u = side * (course.d.roadHalfWidth + 13), x = p.x - p.tz * u, z = p.z + p.tx * u, y = Math.max(hts.at(x, z), 0);
   return { x, z, r: 9, own: true, mirror: true, make: () => {
     const list = sponsorsFor(course.d.city).filter((q) => q.name !== "TOUR OF TAMPA BAY"), o = new THREE.Group(), sh = new Shape(), W = 14.6, H = 4.3, Y = 9.5;
-    sh.add(new THREE.CylinderGeometry(0.42, 0.5, Y, 10), 0x7c8285, at(0, Y / 2 - 1, 0)).add(new THREE.BoxGeometry(W * 0.9, 0.3, 0.5), 0x6a7073, at(0, Y - H / 2 - 0.4, 0)).add(new THREE.BoxGeometry(W + 0.3, H + 0.3, 0.7), 0x3a3f42, at(0, Y, 0)).add(new THREE.BoxGeometry(W, 0.08, 1.1), 0x8d9396, at(0, Y - H / 2 - 0.35, 0));
+    sh.add(new THREE.CylinderGeometry(0.42, 0.5, Y - H / 2 + 0.8, 10), 0x7c8285, at(0, (Y - H / 2 - 1.2) / 2, 0)).add(new THREE.BoxGeometry(W * 0.9, 0.3, 0.5), 0x6a7073, at(0, Y - H / 2 - 0.4, 0)).add(new THREE.BoxGeometry(W + 0.3, H + 0.3, 0.7), 0x3a3f42, at(0, Y, 0)).add(new THREE.BoxGeometry(W, 0.08, 1.1), 0x8d9396, at(0, Y - H / 2 - 0.35, 0));
     const f = new THREE.Mesh(sh.build(), painted()); f.castShadow = true; o.add(f);
     [0, 1].forEach((k) => {
       const q = list[(n * 2 + k) % list.length], c = document.createElement("canvas"); c.width = 1024; c.height = 304; const g = c.getContext("2d")!, t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; drawBoard(g, q, 0, 0, 1024, 304, () => { t.needsUpdate = true; });
