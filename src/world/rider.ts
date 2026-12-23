@@ -56,14 +56,15 @@ function jersey(k: Kit): THREE.CanvasTexture {
   g.strokeStyle = "rgba(0,0,0,.38)"; g.lineWidth = 1.6; for (const x of [380, 468, 556, 644]) { g.beginPath(); g.moveTo(x, Y(0.1)); g.lineTo(x, Y(0.3)); g.stroke(); } g.beginPath(); g.moveTo(380, Y(0.3)); g.quadraticCurveTo(512, Y(0.285), 644, Y(0.3)); g.stroke();
   for (const x of [1, 1022]) { g.fillStyle = "rgba(15,15,15,.75)"; g.fillRect(x - 1.5, 0, 3, 512); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; prints.set(k.id, t);
-  if (k.cut) void logo(k.id).then((i) => { if (!i) return; wide(512, Y(0.845), () => fitLogo(g, i, 0, 0, 74, 62)); wide(92, Y(0.86), () => fitLogo(g, i, 0, 0, 44, 44)); t.needsUpdate = true; });
   return t;
 }
-/** Block numeral for the back and chest, outlined like a football jersey. */
-function numeral(k: Kit, num: number) {
-  const c = document.createElement("canvas"); c.width = c.height = k.cut ? 256 : 4; const g = c.getContext("2d")!;
-  if (k.cut) { g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "miter"; g.miterLimit = 3; g.font = "400 226px Impact,'Arial Black',Arial"; const edge = [k.trim!, k.accent, "#1d1d1f"].find((q) => q !== k.text && q !== k.base) ?? k.base; g.strokeStyle = edge; g.lineWidth = 20; g.strokeText(`${num}`, 128, 138, 226); g.fillStyle = k.text; g.fillText(`${num}`, 128, 138, 226); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+/** The school's logo, large on the back and chest. Stays clear without a logo file, which leaves the school's name on its own. */
+const crests = new Map<string, THREE.CanvasTexture>();
+function crest(k: Kit) {
+  const made = crests.get(k.id); if (made) return made;
+  const c = document.createElement("canvas"); c.width = c.height = 512; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; crests.set(k.id, t);
+  if (k.cut) void logo(k.id).then((i) => { if (!i) return; fitLogo(c.getContext("2d")!, i, 256, 256, 500, 500); t.needsUpdate = true; });
+  return t;
 }
 /** Race number pinned over the left pocket. */
 function bib(num: number) {
@@ -75,13 +76,13 @@ export interface BodyLook { skin: string; hair: string; long: boolean; gloves: b
 /** Skin, lycra, gloves and socks in one material. Hems, seams and facial features are drawn per pixel from where each point lies on the body. */
 export function bodyMaterial(k: Kit, look: BodyLook, noise: THREE.Texture) {
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.6, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffffff) }), C = (v: string) => ({ value: new THREE.Color(v) });
-  const u = { print: { value: jersey(k) }, bib: { value: bib(look.number) }, digits: { value: numeral(k, look.number) }, football: { value: k.cut ? 1 : 0 }, cTrim: C(k.trim ?? k.accent), noiseMap: { value: noise }, cSkin: C(look.skin), cHair: C(look.hair), cShort: C(k.shorts), cBase: C(k.base), cAcc: C(k.accent), cuff: { value: look.long ? 1.93 : 0.83 }, glove: { value: look.gloves ? 1 : 0 }, stubble: { value: look.stubble }, build: { value: look.build }, hideHead: { value: 0 }, armCut: { value: 0.62 }, sweat: { value: 0 } };
+  const u = { print: { value: jersey(k) }, bib: { value: bib(look.number) }, crest: { value: crest(k) }, football: { value: k.cut ? 1 : 0 }, cTrim: C(k.trim ?? k.accent), noiseMap: { value: noise }, cSkin: C(look.skin), cHair: C(look.hair), cShort: C(k.shorts), cBase: C(k.base), cAcc: C(k.accent), cuff: { value: look.long ? 1.93 : 0.83 }, glove: { value: look.gloves ? 1 : 0 }, stubble: { value: look.stubble }, build: { value: look.build }, hideHead: { value: 0 }, armCut: { value: 0.62 }, sweat: { value: 0 } };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 zone, face; attribute vec2 wrap; uniform float build; varying vec3 vZone, vFace, vRest; varying vec2 vWrap;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvZone=zone; vWrap=wrap; vRest=position; vFace=face; transformed+=normal*build*(zone.x+zone.y>.02?1.-smoothstep(1.5,1.9,zone.y):1.-smoothstep(.85,1.1,zone.z));");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", /* glsl */ `#include <common>
-      varying vec3 vZone, vFace, vRest; varying vec2 vWrap; uniform sampler2D print, bib, digits, noiseMap; uniform vec3 cSkin,cHair,cShort,cBase,cAcc,cTrim; uniform float football,armCut,cuff,glove,stubble,hideHead,sweat; float isSkin, isHair, bodyBump, edge;
+      varying vec3 vZone, vFace, vRest; varying vec2 vWrap; uniform sampler2D print, bib, crest, noiseMap; uniform vec3 cSkin,cHair,cShort,cBase,cAcc,cTrim; uniform float football,armCut,cuff,glove,stubble,hideHead,sweat; float isSkin, isHair, bodyBump, edge;
       float EDGE(float v,float e){ float w=fwidth(v)*.8+.0008; return smoothstep(e-w,e+w,v); }
       float spot(vec2 p,vec2 c,vec2 r){ return 1.-smoothstep(.55,1.,length((p-c)/r)); }`)
       .replace("#include <map_fragment>", /* glsl */ `
@@ -94,7 +95,7 @@ export function bodyMaterial(k: Kit, look: BodyLook, noise: THREE.Texture) {
           if(football>.5){ float s1=EDGE(arm,.44)*(1.-EDGE(arm,.52)), s2=EDGE(arm,.545)*(1.-EDGE(arm,.575))+EDGE(arm,.385)*(1.-EDGE(arm,.415)); col=mix(mix(col,cAcc,s1),cTrim,s2); } isSkin=EDGE(arm,cuff); HEM(arm,cuff,.014); HEM(arm,.05,.03);
           float gl=glove*EDGE(arm,1.97); col=mix(col,vec3(.028,.03,.034),gl); isSkin*=1.-gl; if(glove>.5) HEM(arm,1.97,.02); }
         else { float a=atan(vWrap.x,vWrap.y)*.15915494; vec2 uvj=vec2(.5-a,tor), dx=dFdx(uvj), dy=dFdy(uvj); dx.x-=floor(dx.x+.5); dy.x-=floor(dy.x+.5);
-          col=textureGrad(print,uvj,dx,dy).rgb; vec2 nk=vec2(15.06,8.83), nb=(uvj-vec2(.4297,.205))*nk+.5; if(all(greaterThan(nb,vec2(0.)))&&all(lessThan(nb,vec2(1.)))) col=textureGrad(bib,nb,dx*nk,dy*nk).rgb; if(football>.5){ vec2 kn=vec2(3.1,2.75); for(int i=0;i<2;i++){ vec2 q=uvj-vec2(i==0?.5:0.,i==0?.50:.56); q.x-=floor(q.x+.5); vec2 b=q*kn*(i==0?1.:1.3)+.5; if(all(greaterThan(b,vec2(0.)))&&all(lessThan(b,vec2(1.)))){ vec4 d=textureGrad(digits,b,dx*kn,dy*kn); col=mix(col,d.rgb/max(d.a,.01),d.a); } } } float sh=1.-EDGE(tor,.105); col=mix(col,cShort,sh); HEM(tor,.105,.010);
+          col=textureGrad(print,uvj,dx,dy).rgb; vec2 nk=vec2(15.06,8.83), nb=(uvj-vec2(.4297,.205))*nk+.5; if(all(greaterThan(nb,vec2(0.)))&&all(lessThan(nb,vec2(1.)))) col=textureGrad(bib,nb,dx*nk,dy*nk).rgb; if(football>.5){ vec2 kn=vec2(2.63,2.33); for(int i=0;i<2;i++){ vec2 q=uvj-vec2(i==0?.5:0.,i==0?.485:.52); q.x-=floor(q.x+.5); vec2 b=q*kn*(i==0?1.:1.15)+.5; if(all(greaterThan(b,vec2(0.)))&&all(lessThan(b,vec2(1.)))){ vec4 d=textureGrad(crest,b,dx*kn,dy*kn); col=mix(col,d.rgb/max(d.a,.01),d.a); } } } float sh=1.-EDGE(tor,.105); col=mix(col,cShort,sh); HEM(tor,.105,.010);
           isSkin=EDGE(tor,1.035); col=mix(col,cAcc,EDGE(tor,1.018)*(1.-isSkin)); HEM(tor,1.035,.012); if(head) isSkin=1.; }
         vec3 sk=cSkin*(.95+.10*n1.r)*(.965+.07*n2.g); float lum=dot(cSkin,vec3(.33));
         sk=mix(sk,sk*vec3(1.10,.80,.74),(.35*smoothstep(.12,.0,abs(leg-1.0))+.30*smoothstep(.14,.0,abs(arm-1.0)))*step(.02,leg+arm));      // redder knees and elbows

@@ -17,6 +17,10 @@ You can mix them, for example Cat 4 legs with pro tactics.
 | Long-race fade | Critical power drops with work done, and hard work counts three times | Shaped on published durability studies; the exact size is an **estimate** |
 | Sprint | Falls with the square root of the reserve, so a tired sprinter still has a kick | **Estimate** |
 
+## Getting dropped
+
+Riders only lose the bunch when their reserve is spent and they can no longer hold the pace. If a tired rider lets a gap open, anyone behind with energy left goes around and spends it getting back on, freshest first. Once empty, they ride within themselves until half the reserve is back, and try again if the bunch is still close. The run-in to the finish is the exception, where riders who aren't sprinting let the wheels go.
+
 ## What teams do
 
 - Each team works out its chance in a bunch sprint. The quick ones want it together, so they ride tempo, chase, keep their sprinter near the front and lead out. The others attack, go late, or pace the climbs.

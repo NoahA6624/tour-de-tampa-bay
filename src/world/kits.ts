@@ -1,7 +1,7 @@
 /** Team kits in the colors of local high schools, cut like their football jerseys, and the classification jerseys. There is deliberately no youth jersey. */
 export interface Kit {
   id: string; name: string; base: string; accent: string; text: string; shorts: string; short: string; dots?: boolean;
-  /** Football styling: a colored shoulder yoke, or plain shoulders. Leaves out the number and stripes when missing. */
+  /** Football styling: a colored shoulder yoke, or plain shoulders. Leaves out the logo and stripes when missing. */
   cut?: "yoke" | "plain"; /** Second stripe color. */ trim?: string;
 }
 const school = (id: string, name: string, short: string, base: string, accent: string, trim: string, text: string, shorts: string, cut: "yoke" | "plain"): Kit => ({ id, name, short, base, accent, trim, text, shorts, cut });
@@ -10,7 +10,7 @@ const GOLD = "#e0a01c", BLACK = "#1d1d1f", WHITE = "#ffffff";
 export const SCHOOLS: Kit[] = [
   school("stpete", "St. Pete Green Devils", "ST. PETE", "#00824b", WHITE, BLACK, WHITE, "#0d1712", "plain"),
   school("gibbs", "Gibbs Gladiators", "GIBBS", "#034cb2", GOLD, WHITE, GOLD, "#04204a", "plain"),
-  school("lakewood", "Lakewood Spartans", "LAKEWOOD", GOLD, BLACK, WHITE, BLACK, BLACK, "yoke"),
+  school("lakewood", "Lakewood Spartans", "LAKEWOOD", BLACK, "#8b9096", GOLD, GOLD, "#111112", "yoke"),
   school("bocaciega", "Boca Ciega Pirates", "BOCA CIEGA", "#022c66", GOLD, WHITE, WHITE, "#011a3d", "yoke"),
   school("northeast", "Northeast Vikings", "NORTHEAST", "#cc0022", BLACK, WHITE, WHITE, BLACK, "yoke"),
   school("blake", "Blake Yellow Jackets", "BLAKE", BLACK, GOLD, GOLD, GOLD, "#111112", "plain"),
