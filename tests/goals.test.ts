@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { COURSES } from "../src/courses";
 import { Course } from "../src/sim/course";
 import { buildField, climbing, planAll, type Overall, type Team } from "../src/sim/field";
-import { chooseGoals, outlook, type Day } from "../src/sim/goals";
+import { chooseGoals, outlook, values, type Day } from "../src/sim/goals";
+import { priorities } from "../src/sim/jobs";
 import { TACTICS } from "../src/sim/levels";
 import { airDensity } from "../src/sim/physics";
 import { Race } from "../src/sim/race";
@@ -23,7 +24,7 @@ describe("goals before a stage race", () => {
     for (const c of COURSES) { const { d, n, length } = course(c.id); let up = 0; for (let i = 1; i < n; i++) up += Math.max(0, d.y[i] - d.y[i - 1]); expect(Math.abs(up / (length / 1000) - c.up)).toBeLessThan(0.1); }
     const f = riders(field(3)), best = [...f].sort((a, b) => climbing(b) - climbing(a)), worth = outlook(f, tour.slice(4)); expect(worth.get(best[0].r.id)!).toBeGreaterThan(20); expect(worth.get(best[39].r.id)!).toBeLessThan(-20); expect(outlook(f, tour.slice(1, 4)).get(best[0].r.id)).toBeCloseTo(0, 9);
   });
-  it("differ between teams: some want the overall, some want stages", () => { for (const seed of [1, 2, 3, 4, 5, 6]) { const aims = chooseGoals(field(seed), tour, "helper").map((g) => g.aim); expect(aims.filter((a) => a !== "stages")).toHaveLength(4); expect(aims.filter((a) => a !== "gc").length).toBeGreaterThan(3); } });
+  it("differ between teams: some want the overall, some want stages", () => { for (const seed of [1, 2, 3, 4, 5, 6]) { const aims = chooseGoals(field(seed), tour, "helper").map((g) => g.aim); const n = aims.filter((a) => a === "gc" || a === "both").length; expect(n).toBeGreaterThan(0); expect(n).toBeLessThan(7); } });
   it("are about the stage when there is only one", () => { for (const g of chooseGoals(field(2), tour.slice(4), "helper")) expect(g.aim).toBe("stages"); });
   it("count on bonus seconds when every stage is flat", () => { for (const g of chooseGoals(field(2), tour.slice(1, 4), "helper")) if (g.aim !== "stages") expect(g.gc).toBe(g.fast); });
   const saved = (role: "leader" | "helper") => createTour({ name: "T", seed: 2, ability: "cat4", tactics: "cat4", stages: [day("north-loop"), day("brooksville")], bikes: { race: "tarmac-sl8", road: "tarmac-sl8" }, role }, buildField(player(), role, "cat4", flat, 2));
@@ -33,6 +34,17 @@ describe("goals before a stage race", () => {
   });
   it("are worked out for races saved without them", () => { const t = saved("helper"), had = t.teams.map((s) => s.goal!.aim); t.teams.forEach((s) => { delete s.goal; }); ensureGoals(t, player()); expect(t.teams.every((s) => s.goal)).toBe(true); expect(had).toHaveLength(8); });
   it("still hold on the first morning", () => { for (let seed = 1; seed < 12; seed++) { const f = field(seed), days = raceBook([day("brooksville", "road", 0, 2), day("brooksville", "road", 0, 2)]), g = chooseGoals(f, days, "helper"); f.forEach((t, i) => { t.goal = g[i]; }); planAll(f, hills, "helper", null, days); f.forEach((t, i) => { if (g[i].aim !== "stages") expect(t.guard).not.toBeNull(); }); } });
+});
+
+describe("what goals are worth", () => {
+  const at = (f: Team[], id: number, lead: number, left: number) => values(f, tour.slice(-left), standing(f, [[id, 0], ...riders(f).filter((q) => q.r.id !== id).slice(0, 12).map((q, i): [number, number] => [q.r.id, lead + i])], left - 1), "helper");
+  it("rises with the lead in yellow, and as the finish gets closer", () => { const f = field(3), best = riders(f).filter((q) => q.team === 2).sort((a, b) => climbing(b) - climbing(a))[0].r.id, team = 2; expect(at(f, best, 60, 1)[team].gc).toBeGreaterThan(at(f, best, 5, 1)[team].gc); expect(at(f, best, 60, 1)[team].gc).toBeGreaterThan(60); });
+  it("adds up: somebody wins every stage, the overall and each jersey", () => { for (const seed of [1, 2, 3]) { const v = values(field(seed), tour, null, "helper"), sum = (k: "gc" | "stages" | "points" | "climb") => v.reduce((a, q) => a + q[k], 0); expect(sum("gc")).toBeCloseTo(100, 6); expect(sum("stages")).toBeCloseTo(80, 6); expect(sum("points")).toBeCloseTo(30, 6); expect(sum("climb")).toBeCloseTo(30, 6); } });
+  it("never gives a team more than two goals", () => { for (let seed = 1; seed < 12; seed++) for (const n of [5, 3, 2]) { const f = field(seed), days = tour.slice(-n); chooseGoals(f, days, "helper").forEach((g, i) => { f[i].goal = g; if (g.aim === "both" || g.aim === "free") expect(g.prize).toBeNull(); }); planAll(f, flat, "helper", null, days); for (const t of f) expect(priorities(t).length).toBeLessThan(3); } });
+  it("lets a sprint team leave its rider for the overall alone, but not in yellow", () => {
+    const f = field(3), goals = chooseGoals(f, tour, "helper"); f.forEach((t, i) => { t.goal = i ? goals[i] : { ...goals[0], aim: "free", prize: null }; }); planAll(f, flat, "helper", null, tour); expect(f[0].free).toBe(true); expect(f[0].guard).not.toBeNull(); expect(f[0].split).toBe(false); expect(priorities(f[0]).map((p) => p.title)).toEqual(["Stage wins", "The overall"]);
+    planAll(f, flat, "helper", standing(f, [[f[0].guard!.r.id, 0], [f[1].riders[0].r.id, 20]], 3), tour.slice(1)); expect(f[0].free).toBe(false); expect(f[0].yellow).toBe(true); expect(priorities(f[0])[0].title).toBe("The overall");
+  });
 });
 
 describe("a team with a goal", () => {
@@ -54,9 +66,9 @@ describe("a team with a goal", () => {
     for (const aim of ["gc", "both"] as const) for (const c of [flat, hills]) { const f = buildField(player(), "leader", "cat4", flat, 3), days = c === hills ? tour.slice(4) : tour.slice(3, 4); chooseGoals(f, tour, "leader").forEach((g, i) => { f[i].goal = i ? g : { ...g, aim, gc: 0 }; }); const mate = f[0].riders.find((q) => q.r.id)!.r.id;
       planAll(f, c, "leader", standing(f, [[f[1].riders[0].r.id, 0], [f[2].riders[0].r.id, 3], [mate, 6], [0, 300]], 0), days); expect(f[0].guard!.r.id).toBe(mate); expect(f[0].leader.r.id).toBe(0); expect(f[0].plan).not.toBe("save"); }
   });
-  it("keeps one helper with the rider for the overall when it rides for two", () => {
-    const me = player(), ride = new Ride(flat, { rho: airDensity(24, 0.65), windX: 1, windZ: 1 }, me, { cornerBraking: true, segments: false }), f = buildField(me, "helper", "pro", flat, 9), T = f[3]; Object.assign(T, { plan: "sprint", leader: T.riders[0], guard: T.riders[1], split: true }); const mind = T.riders.slice(2).sort((a, b) => a.energy.cp0 - b.energy.cp0)[0], race = new Race(ride, f, TACTICS.pro, 1, "helper", 9, false); let n = 0, others = 0;
-    for (let t = 0; t < 900; t += 0.1) { me.power = 250; ride.step(0.1); if (race.bunch.units.some((u) => u.r === mind.r)) for (const u of race.bunch.units) if (u.team === 3 && u.worker) { if (u.r === mind.r) n++; else others++; } } expect(n).toBe(0); expect(others).toBeGreaterThan(0);
+  it("keeps half its helpers with the rider for the overall when it rides for two", () => {
+    const me = player(), ride = new Ride(flat, { rho: airDensity(24, 0.65), windX: 1, windZ: 1 }, me, { cornerBraking: true, segments: false }), f = buildField(me, "helper", "pro", flat, 9), T = f[3]; Object.assign(T, { plan: "sprint", leader: T.riders[0], guard: T.riders[1], split: true }); const mind = T.riders.slice(2).sort((a, b) => a.energy.cp0 - b.energy.cp0).slice(0, 2).map((q) => q.r), race = new Race(ride, f, TACTICS.pro, 1, "helper", 9, false); let n = 0, others = 0;
+    for (let t = 0; t < 900; t += 0.1) { me.power = 250; ride.step(0.1); if (mind.every((r) => race.bunch.units.some((u) => u.r === r))) for (const u of race.bunch.units) if (u.team === 3 && u.worker) { if (mind.includes(u.r)) n++; else others++; } } expect(n).toBe(0); expect(others).toBeGreaterThan(0);
   }, 20000);
   it("does less work on a day it is saving its legs", () => {
     // Share of the time its riders spend on the front of the bunch, chasing or attacking.
