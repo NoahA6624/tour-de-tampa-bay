@@ -43,6 +43,9 @@ const SHADOW_RANGE = 130;
 interface Part { mesh: THREE.Mesh; levels: (THREE.BufferGeometry | null)[]; caster: THREE.Mesh | null }
 const detailLevels = (key: string, make: () => THREE.BufferGeometry) => { const full = once(key, make); return [full, once(`${key}/mid`, () => simplify(full, MID_CELL)), once(`${key}/far`, () => simplify(full, FAR_CELL))]; };
 
+/** Tilt of the bike in a standing effort, in radians; positive lifts the rider's left side. The left foot drives down while sin(angle) is negative. */
+export const sprintRock = (angle: number, drops = 0) => -Math.sin(angle) * (0.065 + 0.045 * drops);
+
 export class Cyclist {
   readonly group = new THREE.Group();
   private bits: Part[] = []; private casters: THREE.Mesh[] = []; private level = -1; private bodyShadow!: THREE.SkinnedMesh;
@@ -129,7 +132,7 @@ export class Cyclist {
     }
     const shade = distance < SHADOW_RANGE; if (this.bodyShadow.visible !== shade) for (const c of this.casters) c.visible = shade;
     // Out of the saddle the bike tips away from the leg that is pushing: the arm on that side pulls its half of the bars up.
-    this.rock = -Math.sin(this.angle) * (0.065 + 0.045 * this.drops) * this.stand;
+    this.rock = sprintRock(this.angle, this.drops) * this.stand;
     g.position.set(r.x, r.pose.y + 0.03, r.z); g.rotation.set(-Math.atan(r.grade), Math.atan2(r.pose.tx, r.pose.tz) - ((r.lateralGoal - r.lateral) * 0.03) / (1 + r.v * 0.05), this.lean + this.rock); this.pose(this.angle, dt);
   }
 
