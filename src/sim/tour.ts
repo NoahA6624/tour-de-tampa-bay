@@ -2,7 +2,7 @@ import { courseInfo } from "../courses";
 import type { Course } from "./course";
 import { Energy } from "./energy";
 import { planAll, playerRacer, type Overall, type Role, type Team } from "./field";
-import { chooseGoals, HILLY, type Aim, type Day, type Goal } from "./goals";
+import { chooseGoals, HILLY, type Aim, type Day, type Goal, settle } from "./goals";
 import { ABILITY, type Level } from "./levels";
 import { suits, TRIAL_POINTS, type Prize } from "./prizes";
 import { normal, rng, type Specialty } from "./profiles";
@@ -30,10 +30,10 @@ export function critSprints(minutes: number, km: number) { const each = (km / 42
 /** The stages as a director sees them in the race book. */
 export const raceBook = (stages: Stage[]): Day[] => stages.map((s) => { const c = courseInfo(s.course); return { title: c?.title ?? s.course, kind: s.mode === "race" ? "trial" : (c?.up ?? 0) > HILLY ? "hills" : "flat", km: s.minutes ? (s.minutes / 60) * 40 : (c?.km ?? 0) * s.laps, sprints: s.mode === "race" ? 0 : s.minutes ? critSprints(s.minutes, c?.km ?? 2) : (c?.sprints ?? 0) * s.laps, climbs: s.mode === "race" || s.minutes ? 0 : (c?.climbs ?? 0) * s.laps }; });
 /** A team's goal. The player can change role from day to day: a leader rides for the overall, a sprinter for the sprints. */
-export function goalOf(t: Tour, i: number, role = t.role): Goal | undefined { const g = t.teams[i].goal; return g && !i ? { ...g, gc: role === "leader" ? 0 : g.gc, fast: role === "sprinter" ? 0 : g.fast, hunters: g.hunters && { points: suits(role, "points") ? 0 : g.hunters.points, climb: suits(role, "climb") ? 0 : g.hunters.climb } } : g; }
-/** Our own team's goal can be changed at any time. */
-export function setAim(t: Tour, aim: Aim) { const g = t.teams[0].goal; if (g) g.aim = aim; }
-export function setPrize(t: Tour, prize: Prize | null) { const g = t.teams[0].goal; if (g) g.prize = prize; }
+export function goalOf(t: Tour, i: number, role = t.role): Goal | undefined { const own = t.teams[i].goal, g = own && settle(own, !i); return g && !i ? { ...g, gc: role === "leader" ? 0 : g.gc, fast: role === "sprinter" ? 0 : g.fast, hunters: g.hunters && { points: suits(role, "points") ? 0 : g.hunters.points, climb: suits(role, "climb") ? 0 : g.hunters.climb } } : g; }
+/** Our own team's goal can be changed at any time. The newest choice stands when the two don't go together. */
+export function setAim(t: Tour, aim: Aim) { const g = t.teams[0].goal; if (g) { g.aim = aim; if (aim === "both" || aim === "free") g.prize = null; } }
+export function setPrize(t: Tour, prize: Prize | null) { const g = t.teams[0].goal; if (g) { g.prize = prize; if (prize) g.aim = g.aim === "both" ? "gc" : g.aim === "free" ? "stages" : g.aim; } }
 
 export function createTour(o: Pick<Tour, "name" | "seed" | "ability" | "tactics" | "stages" | "bikes" | "role">, field: Team[]): Tour {
   const goals = chooseGoals(field, raceBook(o.stages), o.role), teams = field.map((t, i) => ({ name: t.name, kit: t.kit, riders: t.riders.map((q) => (q.r.id === 0 ? null : { id: q.r.id, name: q.r.name, specialty: q.specialty, massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero ?? 1, bike: q.r.bike.id, cp: q.energy.cp0, wPrime: q.energy.wPrime0, peak: q.energy.peak })), goal: goals[i] }));

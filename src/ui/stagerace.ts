@@ -1,3 +1,4 @@
+import { priorities } from "../sim/jobs";
 import { courseInfo, COURSES } from "../courses";
 import type { DeviceHub } from "../devices/hub";
 import { BIKES } from "../sim/bikes";
@@ -20,8 +21,9 @@ export const progress = (t: Tour) => { const q = nextStage(t); return q ? `Stage
 
 /** What the player's own team is after. Rivals keep their plans to themselves. */
 export function goals(t: Tour, us?: Team) {
-  const g = goalOf(t, 0)!, hunt = us?.hunt, prize = us ? hunt?.prize : g.prize, jersey = hunt?.rider.r.id ?? (g.prize && g.hunters ? g.hunters[g.prize] : null), first = us?.guard?.r.id ?? g.gc, line = (what: string, id: number) => ({ me: !id, cells: [what, who(t, id)] });
-  return table(["Goal", "Rider"], [...(g.aim === "stages" ? [{ me: false, cells: ["Stage wins", "Whoever suits the day"] }] : []), ...(g.aim !== "stages" || us?.guard ? [line("The overall", first)] : []), ...(g.aim === "both" ? [line("Sprint finishes", g.fast)] : []), ...(prize && jersey !== null ? [line(PRIZE_NAME[prize], jersey)] : [])]);
+  const g = us?.goal ?? goalOf(t, 0)!, line = (what: string, id: number | null) => ({ me: id === 0, cells: [what, id === null ? "Whoever suits the day" : who(t, id)] });
+  const list: [string, number | null][] = us?.goal ? priorities(us).map((p) => [p.title, p.rider ? p.rider.r.id : null]) : [...(g.aim === "stages" ? [["Stage wins", null] as [string, null]] : [["The overall", g.gc] as [string, number]]), ...(g.aim === "both" ? [["Sprint finishes", g.fast] as [string, number]] : []), ...(g.prize && g.hunters ? [[PRIZE_NAME[g.prize], g.hunters[g.prize]] as [string, number]] : [])];
+  return table(["", "Goal", "Rider"], list.map(([what, id], i) => { const q = line(what, id); return { ...q, cells: [`${i + 1}`, ...q.cells] }; }));
 }
 
 type View = "Overall" | "Points" | "Mountains" | "Teams" | "Goals";

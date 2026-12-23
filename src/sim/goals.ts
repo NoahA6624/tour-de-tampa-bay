@@ -1,11 +1,13 @@
-import { choosePrizes, type Prize } from "./prizes";
-import { climbing, engine, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
+import { choosePrizes, prizeOdds, type Prize } from "./prizes";
+import { climbing, engine, mates, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
 
-/** What a team wants from a stage race: the overall, stage wins, or some of each. */
-export type Aim = "gc" | "stages" | "both";
-export const AIM_NAME: Record<Aim, string> = { gc: "The overall", stages: "Stage wins", both: "The overall and sprints" };
+/** What a team wants from a stage race: the overall, stage wins, or some of each. A jersey can come on top, but nobody chases more than two things: see `settle`. */
+export type Aim = "gc" | "stages" | "both" | "free";
+export const AIM_NAME: Record<Aim, string> = { gc: "The overall", stages: "Stage wins", both: "The overall and sprints", free: "Stage wins, one rider free for the overall" };
 /** Decided before the first stage. `gc` and `fast` are the riders for the overall and for the sprints. */
 export interface Goal { aim: Aim; suggested: Aim; gc: number; fast: number; /** Jersey the team is after. Missing in races saved before teams had one. */ prize?: Prize | null; suggestedPrize?: Prize | null; /** The teammate for each jersey. */ hunters?: Record<Prize, number> }
+/** Two goals at most. A team here for the overall can add the sprints or a jersey, not both. */
+export function settle(g: Goal, ours: boolean): Goal { return (g.aim !== "both" && g.aim !== "free") || !g.prize ? g : ours ? { ...g, aim: g.aim === "both" ? "gc" : "stages" } : { ...g, prize: null }; }
 /** What a director knows about a stage from the race book. */
 export interface Day { title: string; kind: "trial" | "hills" | "flat"; km: number; /** How many sprints and climbs on the way carry points. */ sprints: number; climbs: number }
 /** Metres climbed per kilometre that make a course one for climbers. */
@@ -21,7 +23,31 @@ export function outlook(field: Racer[], days: Day[]): Map<number, number> {
   return new Map(field.map((q) => [q.r.id, ((trial * 1000) / 11.5) * (engine(q) / power - 1) / 3 + hills * HILL_GAIN * 100 * (climbing(q) / light - 1)]));
 }
 
-/** Every team's goal for the race, from its riders and the stages to come. The riders named are the best for the job, whatever role the player has that day. */
+/** What each goal is worth if it comes off, with the overall at 100. In the UCI rankings for the biggest races the overall pays about six times a stage or a jersey. A jersey counts for more here, to keep the race for it alive. */
+const REWARD = { gc: 100, stage: 16, points: 30, climb: 30, /** Another day in yellow. */ yellow: 10 };
+/** A second goal has to be worth this share of the first. */
+const SECOND = 0.45;
+/** Share of flat stages that end in a bunch sprint. */
+const BUNCH = 0.6;
+/** How far off the forecast can be, in seconds: a little on the day, and more for every stage still to come. */
+const DOUBT = [8, 2];
+export interface Value { gc: number; stages: number; points: number; climb: number }
+/** What each team can expect from each goal over these stages: the chance that it comes off, times the reward. */
+export function values(teams: Team[], days: Day[], o: Overall | null, role: Role): Value[] {
+  const field = teams.flatMap((t) => t.riders), end = projection(field, days, o), doubt = DOUBT[0] + DOUBT[1] * days.length, likely = (id: number) => Math.exp(-end.get(id)! / doubt), best = teams.map((t) => Math.max(...t.riders.map((q) => likely(q.r.id)))), all = best.reduce((a, b) => a + b, 0), decisive = days.some((d) => d.kind !== "flat");
+  const ours = teams.map((t) => mates(t, role)), share = (f: (q: Racer) => number) => { const best = ours.map((r) => Math.max(...r.map(f))), top = Math.max(...best), w = best.map((b) => Math.exp(14 * (b / top - 1))), sum = w.reduce((a, b) => a + b, 0); return w.map((x) => x / sum); };
+  // Riders with a real chance overall leave the climbs jersey to others.
+  const likelyTop = new Set([...field].sort((a, b) => end.get(a.r.id)! - end.get(b.r.id)!).slice(0, 4).map((q) => q.r.id));
+  const fast = share(sprintScore), strong = share(engine), light = share(climbing), jersey = { points: prizeOdds(teams, "points", days, role, o), climb: prizeOdds(teams, "climb", days, role, o, likelyTop) };
+  return teams.map((t, i) => ({
+    // With no hills or time trials to come, bonus seconds decide it, and only a sprinter who wins more than once gets enough of them.
+    gc: REWARD.gc * (decisive ? best[i] / all : fast[i] ** 2 / fast.reduce((a, x) => a + x * x, 0)) + (t.riders.some((q) => o?.leader === q.r.id) ? REWARD.yellow : 0),
+    stages: REWARD.stage * days.reduce((a, d) => a + (d.kind === "hills" ? light[i] : d.kind === "trial" ? strong[i] : BUNCH * fast[i] + (1 - BUNCH) * strong[i]), 0),
+    points: REWARD.points * jersey.points[i], climb: REWARD.climb * jersey.climb[i],
+  }));
+}
+
+/** Every team's goal for the race: whatever its riders can expect most from in the stages to come, and a second goal if that is worth it too. The riders named are the best for the job, whatever role the player has that day. */
 export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
   const field = teams.flatMap((t) => t.riders), worth = outlook(field, days), chance = (q: Racer) => worth.get(q.r.id)!, decisive = days.some((d) => d.kind !== "flat"), sprints = days.some((d) => d.kind === "flat");
   const picks = teams.map((t) => {
@@ -29,11 +55,14 @@ export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
     // With no hills or time trials, the overall comes down to bonus seconds in the sprints.
     return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams, crew.length && fast !== you ? crew : t.riders) };
   });
-  const goals = picks.map((p) => {
-    const better = decisive ? picks.filter((q) => chance(q.gc) > chance(p.gc)).length : picks.filter((q) => q.odds > p.odds).length, overall = days.length > 1 && better < 4, sprint = sprints && p.odds > 0.12;
-    const aim: Aim = overall ? (sprint ? "both" : "gc") : "stages"; return { aim, suggested: aim, gc: p.able.r.id, fast: p.quick.r.id };
+  const value = values(teams, days, null, role), goals = picks.map((p, i): Goal & { hunt: boolean } => {
+    const v = value[i], jersey = Math.max(v.points, v.climb), sprint = sprints && p.odds > 0.12, many = days.length > 1;
+    // The best of the three, and the next one if it is worth the trouble.
+    const [a, b] = ([["gc", v.gc], ["stages", v.stages], ["jersey", jersey]] as const).slice().sort((x, y) => y[1] - x[1]), two = b[1] > a[1] * SECOND ? b[0] : null;
+    const aim: Aim = !many ? "stages" : a[0] === "gc" ? (two === "stages" && sprint ? "both" : "gc") : a[0] === "stages" && two === "gc" ? "free" : two === "gc" ? "gc" : "stages";
+    return { aim, suggested: aim, gc: p.able.r.id, fast: p.quick.r.id, hunt: a[0] === "jersey" || two === "jersey" };
   }), prizes = choosePrizes(teams, goals, days, role);
-  return goals.map((g, i) => ({ ...g, prize: prizes[i].prize, suggestedPrize: prizes[i].prize, hunters: prizes[i].hunters }));
+  return goals.map(({ hunt: _, ...g }, i) => settle({ ...g, suggested: prizes[i].prize && g.aim === "free" ? "stages" : g.suggested, prize: prizes[i].prize, suggestedPrize: prizes[i].prize, hunters: prizes[i].hunters }, true));
 }
 
 /** Seconds behind the likely winner at the end of the race, if every rider does what their legs suggest from here. */

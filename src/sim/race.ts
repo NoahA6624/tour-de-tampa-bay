@@ -1,6 +1,6 @@
 import type { Segment } from "./course";
 import { danger, pickCover } from "./director";
-import { minder, PLAN_NAME, reach, type Overall, type Plan, type Racer, type Role, type Team } from "./field";
+import { minders, PLAN_NAME, reach, type Overall, type Plan, type Racer, type Role, type Team } from "./field";
 import type { Tactics } from "./levels";
 import { powerFor } from "./physics";
 import { CLIMB_POINTS, FINISH_POINTS, SPRINT_POINTS, type Hunt, type Prize } from "./prizes";
@@ -132,7 +132,7 @@ export class Race {
   /** The team's best-placed rider in a stage race, who is spared the work. */
   private saved(u: Unit) { return this.team(u).guard?.r === u.r; }
   /** The helper who stays with the rider for the overall while the rest of the team rides for the sprint. */
-  private minds(u: Unit) { return minder(this.team(u))?.r === u.r; }
+  private minds(u: Unit) { return minders(this.team(u)).some((q) => q.r === u.r); }
   /** Set in a stage race, where teams have goals and points carry over. */
   private get staged() { return this.teams.some((t) => t.goal); }
   /** This rider's jersey to race for today, if they have one. */
@@ -170,11 +170,11 @@ export class Race {
     for (const u of g.units) { const h = this.hunts(u), key = `${top.at}:go:${u.r.id}`; if (u === this.me || h?.prize !== "climb" || u.mode !== "bunch" || u.energy.left < 0.6 || this.asked.has(key)) continue; if (this.R() < 0.06) { this.asked.add(key); this.launch(u); return; } }
   }
   /** Rides for the rider in yellow. Never true in a one-day race. */
-  private holds(team: Team) { return !!this.overall && team.guard?.r.id === this.overall.leader; }
+  private holds(team: Team) { return !!this.overall && !team.free && team.guard?.r.id === this.overall.leader; }
   private placed(u: { r: RiderState }) { return this.overall?.gaps.get(u.r.id) ?? 1e9; }
   /** Seconds the best-placed of these riders has to gain on this team's own best before passing them, or null when that is no concern. */
   private margin(units: Unit[], team: Team) {
-    if (!this.overall || !team.guard) return null; const own = this.placed(team.guard);   // no guard: the team is not riding for the overall
+    if (!this.overall || !team.guard || team.free) return null; const own = this.placed(team.guard);   // no guard: the team is not riding for the overall
     const m = Math.min(...units.filter((u) => this.team(u) !== team).map((u) => this.placed(u) - own).filter((d) => d >= 0)); return Number.isFinite(m) ? m : null;
   }
   /** The gap to the front a team will put up with, judging every group ahead by its own lead: in a stage race a harmless break gets more, one that threatens its place gets less. */
@@ -362,7 +362,7 @@ export class Race {
   }
   /** What the standings do to a rider's urge to attack: yellow sits tight, a rider close behind has to try something. */
   private standing(u: Unit, rest: number) {
-    const o = this.overall; if (!o) return this.saved(u) ? -1 : 0; const guard = this.team(u).guard; if (guard?.r.id === o.leader) return guard.r === u.r ? -1.6 : -0.6;
+    const o = this.overall; if (!o) return this.saved(u) ? -1 : 0; const guard = this.team(u).guard; if (guard?.r.id === o.leader) return guard.r === u.r ? -1.6 : this.team(u).free ? 0 : -0.6;
     return this.saved(u) ? (u.r.grade > 0.02 || rest < 11000 ? 0.4 : -1) : this.placed(u) > reach(o) ? 0.2 : 0;   // riders far down get more room, and know it
   }
   /** A rider after a jersey has a reason to be up the road while points are still to come there, sprinter or not. */
