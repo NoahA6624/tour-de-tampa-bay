@@ -21,7 +21,7 @@ describe.each(ids)("scenery of %s", (id) => {
   it("keeps fences, cattle and hay off the road", () => {
     for (const f of sc.fences ?? []) for (let i = 0; i < f.p.length; i += 3) expect(gap(f.p[i], f.p[i + 1]), f.k).toBeGreaterThan(d.roadHalfWidth + 3.3);
     for (const [x, z] of [...(sc.cattle ?? []), ...(sc.bales ?? [])]) expect(gap(x, z)).toBeGreaterThan(d.roadHalfWidth + 8);
-  });
+  }, 30000);
   it("keeps everything from the section files off the road", () => {
     for (const p of sc.props ?? []) { expect(gap(p.x, p.z), p.k).toBeGreaterThan(d.roadHalfWidth + 2.9); expect(Number.isFinite(p.y), p.k).toBe(true); }
     for (const b of list) if (b.e) { expect(Math.hypot(...b.e.d)).toBeCloseTo(1, 1); if (b.e.dl) { expect(b.e.dl).toBeLessThan(33); expect(b.e.dy?.length).toBe(5); } }

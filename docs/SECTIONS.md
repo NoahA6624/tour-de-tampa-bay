@@ -8,6 +8,8 @@ The map gives footprints, streets and trees seen from the air. What you only see
 2. Look along the road with `tools/street.html` on the dev server: `/tools/street.html?c=<course>&from=17.3&step=0.1&look=0` shows twelve views ahead. `look=-90,90` looks at both sides. It is for looking only: never save its pictures.
 3. Write the file, run `dress_course.py`, open the game at `/?auto=230&quality=high&course=<course>&mode=free` and compare.
 
+Where two courses use the same streets, describe them once: `"borrow": ["north-loop"]` in a course's file carries the other course's sections over to the shared stretches.
+
 Do not record house numbers, names on mailboxes, people, cars or number plates. Homes that are blurred in Street View stay generic.
 
 ## Coordinates
@@ -24,12 +26,13 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `rows` | a terrace: `row` [[x,z],[x,z]] through the middle of its first and last unit; `wall`, `roof`, `garageColor`, `trim`, `door`, `plants` |
 | `flats` | `at`, `wall`, `base` (ground-floor colour), `rail` (balconies), `floors`, `roof`, `roofShape` `"hip"`, `"gable"`, `"flat"` |
 | `build` | a building the map does not have: `at`, `size` [length, width], `axis` (compass direction of the long side), `wall`, `roof`, `floors`, `roofShape` (default `"flat"`), `style` `"mid"` or `"shop"`. Read its outline off the aerial photo (`data/raw/<course>/aerial.png`). `flats` can then dress it |
-| `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there (also `s` style `"shop"`, `"mid"`, `"house"` or `"blank"` (no windows), `h` height, `a` awning colour); `side` is -1 for left, 1 for right |
+| `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there (also `s` style `"shop"`, `"mid"`, `"house"` `"blank"` (no windows) or `"drop"` (leave the building out), `h` height, `a` awning colour); `side` is -1 for left, 1 for right |
 | `places` | `[name, kind, km, metres to the right (negative: left)]`: a shop seen on the street but missing from the map |
+| `surfaces` | `[from km, to km, "brick"/"trail"]`: brick streets and worn pale roads on the course itself, six of each at most |
 | `rename` | `[old, new, km?]`: a business the map still calls by an old name; `""` as the new name removes it, `km` limits it to the one near there |
 | `signs` | `text`, `under` (second line), `at`, `face`, `w`, `h`, `board`, `letters`, `masonry`, `cap`; `kind`: `"entrance"` (a masonry wall), `"street"` (blade on a post), `"traffic"`, `"wall"`, `"pole"`, `"low"`; `up` metres |
 | `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting), `"guard"` (steel road rail); `p` [x,z,x,z,…]; `h` height, `color` |
-| `grounds` | `kind` `"plain"` with `color`, or `"tennis"`, `"basketball"`, `"pool"`…; `p` outline; `up` |
+| `grounds` | `kind` `"plain"` with `color`, or `"tennis"`, `"basketball"`, `"pool"`…, or `"pond"` for still fresh water; `p` outline; `up` |
 | `props` | `kind`, `at`, `face`, `size`, `color`. Kinds: parasol, lounger, shade, flag, bench, pavilion, planter, flowers, signal, shelter, rock, column, gate, fountain, tank, kayaks (a rack) |
 | `trees` | `[kind, x, z, radius?]`. Kinds: oak, mossy (oak with Spanish moss), leafy, pine, queen, sabal, washingtonia, royal, date, coco, crape, mangrove, palmetto, thicket, norfolk, dead |
 | `cut` | `[x, z, r]`: removes trees found from the air in that circle |

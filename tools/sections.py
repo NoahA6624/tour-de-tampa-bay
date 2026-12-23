@@ -13,6 +13,71 @@ def load(root, cid):
     return [json.loads(f.read_text(encoding="utf8")) | {"_name": f.stem} for f in sorted((root / "tools/sections" / cid).glob("*.json"))]
 
 
+def borrow(root, cid, source):
+    """Sections written for another course, moved here for the streets both use."""
+    here, there = [json.loads((root / f"public/courses/{c}/course.json").read_text(encoding="utf8")) for c in (cid, source)]
+    o, w = here["origin"], there["origin"]
+    move = lambda x, z: ((w["lon"] + x / w["mx"] - o["lon"]) * o["mx"], (o["lat"] - w["lat"] + z / w["my"]) * o["my"])
+    C, S = np.column_stack([here["x"], here["z"]]), np.column_stack(move(np.array(there["x"]), np.array(there["z"])))
+    tree, away = cKDTree(C), cKDTree(S).query(C)[0]
+    shared, km = away < 15, lambda i: round(float(i * here["step"]) / 1000, 3)
+    to_here = tree.query(S)                                 # for each point of the other course, the nearest one of this
+    TC, TS = np.gradient(C, axis=0), np.gradient(S, axis=0)
+
+    def near(p):
+        d, i = tree.query(p)
+        return shared[i] and d < 260
+
+    def spot(at_km):
+        """This course's km and direction (1 or -1) for a km of the other course, or None off the shared streets."""
+        i = min(int(at_km * 1000 / there["step"]), len(S) - 1)
+        d, j = to_here[0][i], to_here[1][i]
+        return (km(j), 1 if TC[j] @ TS[i] > 0 else -1) if d < 15 else None
+
+    def span(a, b):
+        """The stretches of this course that a km range of the other one covers."""
+        js = np.unique([to_here[1][i] for i in range(int(a * 1000 / there["step"]), min(int(b * 1000 / there["step"]), len(S) - 1) + 1) if to_here[0][i] < 15])
+        runs = np.split(js, np.flatnonzero(np.diff(js) > 12) + 1) if len(js) else []
+        return [(km(r[0]), km(r[-1])) for r in runs if len(r) * here["step"] > 25]           # not where it only crosses
+
+    def flat(p):
+        q = np.array(p, float).reshape(-1, 2)
+        return np.round(np.column_stack(move(q[:, 0], q[:, 1])), 1)
+
+    out = []
+    for s in load(root, source):
+        n = {"_name": f"{source}/{s['_name']}"}
+        for key in ("homes", "flats", "build", "signs", "props", "rows", "grounds", "lines", "trees", "cut"):
+            for q in s.get(key, []):
+                if key in ("trees", "cut"):
+                    k = 1 if key == "trees" else 0
+                    p = flat(q[k:k + 2])[0]
+                    new = [*q[:k], *p.tolist(), *q[k + 2:]]
+                else:
+                    f = "at" if "at" in q else "row" if "row" in q else "p"
+                    pts = flat(q[f])
+                    p = pts.mean(0)
+                    new = q | {f: pts[0].tolist() if f == "at" else pts.tolist() if f == "row" else pts.ravel().tolist()}
+                if near(p):
+                    n.setdefault(key, []).append(new)
+        for at_km, side, what in s.get("paint", []):
+            if q := spot(at_km):
+                n.setdefault("paint", []).append([q[0], side * q[1], what])
+        for name, kind, at_km, off in s.get("places", []):
+            if q := spot(at_km):
+                n.setdefault("places", []).append([name, kind, q[0], off * q[1]])
+        for key in ("lights", "plants", "surfaces"):
+            for a, b, *rest in s.get(key, []):
+                n.setdefault(key, []).extend([*r, *rest] for r in span(a, b))
+        for q in s.get("rename", []):
+            if len(q) < 3:
+                n.setdefault("rename", []).append(q)
+            elif r := spot(q[2]):
+                n.setdefault("rename", []).append([*q[:2], r[0]])
+        out.append(n)
+    return out
+
+
 def merge_look(look, sections):
     for s in sections:
         for k in LOOK:
@@ -280,16 +345,30 @@ class Placer:
                 if self.course.query(p)[0].min() < self.hw + 3.1:
                     self.warn.append(f"{q['kind']} ground at {p[0].tolist()} is too close to the course, left out")
                     continue
-                g = dict(t=q["kind"], p=np.round(p, 1).ravel().tolist(), y=round(max(self.y(v) for v in p) + q.get("up", 0), 2))
+                y = max(self.y(v) for v in p)
+                if q["kind"] == "pond":                     # the elevation survey shows the water's own level inside the banks
+                    c = p.mean(0)
+                    y = float(np.median([self.y(c + (v - c) * f) for v in p for f in (0, .3, .55, .75)])) + .1
+                g = dict(t=q["kind"], p=np.round(p, 1).ravel().tolist(), y=round(y + q.get("up", 0), 2))
                 self.grounds.append(g | ({"c": q["color"]} if "color" in q else {}))
             self.lines += [dict(k=q["kind"], p=np.array(q["p"], float).reshape(-1, 2).tolist()) | {a: q[b] for a, b in dict(h="h", c="color").items() if b in q} for q in s.get("lines", [])]
             self.props += [dict(k=q["kind"], x=q["at"][0], z=q["at"][1], a=round(math.radians(180 - q.get("face", 180)), 3)) | {a: q[b] for a, b in dict(s="size", c="color").items() if b in q} for q in s.get("props", [])]
             self.trees += [(t[1], t[2], t[3] if len(t) > 3 else SIZE[t[0]], KIND[t[0]]) for t in s.get("trees", [])]
             clear += s.get("cut", [])
+        def indoors(t):
+            q = np.array(t[:2], float)
+            for k in self.near.query_ball_point(q, 40):
+                a, b = self.polys[k], np.roll(self.polys[k], -1, 0)
+                up = (a[:, 1] > q[1]) != (b[:, 1] > q[1])
+                if self.b[k]["s"] != "drop" and (q[0] < a[up, 0] + (q[1] - a[up, 1]) * (b[up, 0] - a[up, 0]) / (b[up, 1] - a[up, 1])).sum() % 2:
+                    return True
+            return False
+
         kept, self.on_median = [], []
         for t in self.trees:
             d, i = self.road_tree.query(t[:2])
-            if self.new and self.inside_new(np.array([t[:2]]), 1)[0]:
+            if indoors(t) or self.new and self.inside_new(np.array([t[:2]]), 1)[0]:
+                self.warn.append(f"tree at {t[0]:.1f},{t[1]:.1f} stands inside a building, left out")
                 continue
             if self.course.query(t[:2])[0] < self.hw + 2.5:
                 m = self.median(t[:2])
@@ -325,7 +404,9 @@ class Placer:
                         fences.append({**f, "p": run}); run = run[-3:]
             fences.append({**f, "p": run})
         for p in self.props:
-            spot = self.off_street((p["x"], p["z"]), .3, 3.05)
+            spot = None if p["k"] == "column" else self.off_street((p["x"], p["z"]), .3, 3.05, 14 if p["k"] == "signal" else 9)   # columns belong to their canopy
+            if spot is None and p["k"] != "column":
+                self.warn.append(f"{p['k']} at {p['x']},{p['z']} stands in a street")
             if spot is not None:
                 p.update(x=float(spot[0]), z=float(spot[1]))
             p.setdefault("a", 0)

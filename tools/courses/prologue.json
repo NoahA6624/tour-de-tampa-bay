@@ -13,6 +13,9 @@
     4,
     6
   ],
+  "borrow": [
+    "north-loop"
+  ],
   "closedLoop": true,
   "roadHalfWidth": 5.5,
   "timeChecks": [
