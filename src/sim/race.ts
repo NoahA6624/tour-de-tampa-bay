@@ -3,6 +3,7 @@ import { danger, pickCover } from "./director";
 import { PLAN_NAME, reach, type Overall, type Plan, type Racer, type Role, type Team } from "./field";
 import type { Tactics } from "./levels";
 import { powerFor } from "./physics";
+import { CLIMB_POINTS, FINISH_POINTS, SPRINT_POINTS, type Hunt, type Prize } from "./prizes";
 import { normal, rng } from "./profiles";
 import { Radio } from "./radio";
 import type { Ride, RiderState } from "./ride";
@@ -25,7 +26,7 @@ interface Line { at: number; segment: Segment | null; lap: number; taken: Unit[]
 export interface Award { segment: Segment; lap: number; riders: Unit[] }
 export interface Standing { place: number; unit: Unit; team: string; time: number; down: number; bonus: number; points: number; climb: number }
 
-const FINISH_BONUS = [10, 6, 4], FINISH_POINTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], SPRINT_POINTS = [8, 6, 4, 2, 1], CLIMB_POINTS = [3, 2, 1];
+const FINISH_BONUS = [10, 6, 4];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /**
@@ -107,7 +108,7 @@ export class Race {
   private cross(u: Unit, l: Line, when: number) {
     l.taken.push(u); if (u.mode === "sprint" && l.segment) { u.mode = "bunch"; u.restUntil = this.time + 60; }
     if (!l.segment) { if (u.finish === null) this.home(u, when, l.at); this.won = true; return; }
-    if (l.taken.length === 3) { const award = { segment: l.segment, lap: l.lap, riders: [...l.taken] }; this.awards.push(award); this.radio.award(award, this.me); }
+    if (l.taken.length === 3) { const award = { segment: l.segment, lap: l.lap, riders: [...l.taken] }; this.awards.push(award); this.radio.award(award, this.me, this.teams[0].hunt ?? null, this.standsFor(award.segment)); }
   }
 
   private gapAt(s: number) { const k = clamp(Math.floor(s / 10), 0, this.passed.length - 1), v = this.passed[k]; return v < 0 ? 0 : Math.max(0, this.time - v); }
@@ -131,7 +132,43 @@ export class Race {
   /** The team's best-placed rider in a stage race, who is spared the work. */
   private saved(u: Unit) { return this.team(u).guard?.r === u.r; }
   /** The helper who stays with the rider for the overall while the rest of the team rides for the sprint. */
-  private minds(u: Unit) { const t = this.team(u); return !!t.split && t.riders.filter((q) => q !== t.leader && q !== t.guard && q.r !== this.me.r).sort((a, b) => a.energy.cp0 - b.energy.cp0)[0]?.r === u.r; }
+  private minds(u: Unit) { const t = this.team(u); return !!t.split && t.riders.filter((q) => q !== t.leader && q !== t.guard && q !== t.hunt?.rider && q.r !== this.me.r).sort((a, b) => a.energy.cp0 - b.energy.cp0)[0]?.r === u.r; }
+  /** Set in a stage race, where teams have goals and points carry over. */
+  private get staged() { return this.teams.some((t) => t.goal); }
+  /** This rider's jersey to race for today, if they have one. */
+  private hunts(u: Unit): Hunt | null { const h = this.team(u).hunt; return h && h.rider.r === u.r ? h : null; }
+  private readonly kind = (p: Prize) => (p === "points" ? "sprint" : "kom");
+  /** Points for this jersey are still to come on the road. The later sprints of a criterium are not on the list yet. */
+  private toCome(u: Unit, p: Prize) { return (p === "points" && !!this.minutes && this.time < this.minutes * 60 - 420) || this.lines.some((l) => l.segment?.type === this.kind(p) && l.at > u.r.s); }
+  /** After a line: how our rider stands for the jersey, counting today. Above zero is a lead. */
+  private standsFor(s: Segment): number | null {
+    const h = this.teams[0].hunt; if (!h || this.kind(h.prize) !== s.type) return null; const pts = h.prize === "points" ? SPRINT_POINTS : CLIMB_POINTS;
+    const sum = new Map(this.units.map((u) => [u.r.id, this.overall?.[h.prize]?.get(u.r.id) ?? 0])); for (const l of this.lines) if (l.segment?.type === s.type) l.taken.forEach((u, i) => sum.set(u.r.id, sum.get(u.r.id)! + (pts[i] ?? 0)));
+    return sum.get(h.rider.r.id)! - Math.max(...[...sum].filter(([id]) => id !== h.rider.r.id).map(([, n]) => n));
+  }
+  /** Whether our rider for a jersey is with the player, up the road or behind. */
+  private whereIs(h: Hunt | null | undefined, mine: Group) { const at = h ? this.groups.findIndex((g) => g.units.some((u) => u.r === h.rider.r)) : -1, own = this.groups.indexOf(mine); return at < 0 || at > own ? "behind" : at === own ? "here" : "ahead"; }
+  /** Who has already made up their mind about a line. */
+  private asked = new Set<string>();
+  /** Stage races: sprints and climbs on the way are for riders after a jersey, or after seconds. The rest mostly save their legs. */
+  private contest() {
+    const T = this.tactics;
+    for (const q of this.groups.slice(0, 4)) {
+      const line = this.lines.find((l) => l.segment && l.at > q.head); if (!line || line.at - q.head > 420) continue; const sprint = line.segment!.type === "sprint"; if (line.taken.length >= (sprint ? 5 : 3)) continue;
+      this.teams.forEach((team, k) => {
+        const mine = q.units.filter((u) => u.team === k), h = team.hunt && this.kind(team.hunt.prize) === line.segment!.type ? mine.find((u) => u.r === team.hunt!.rider.r) : undefined, start = (u: Unit) => { u.mode = "sprint"; u.worker = false; u.sprintEnd = line.at; u.side = this.R() < 0.5 ? -1 : 1; };
+        // The team's own rider for the jersey goes from where a sprint can be held, and teammates leave it to them.
+        if (h) { if (h !== this.me && (h.mode === "bunch" || h.mode === "attack" || h.mode === "follow") && h.energy.left > 0.3 && line.at - h.r.s < (sprint ? h.sprintAt + 60 : 420)) start(h); return; }
+        const key = `${line.at}:${k}`; if (this.asked.has(key)) return; const tight = (u: Unit) => sprint && !!line.segment!.bonusSeconds && this.saved(u) && this.placed(u) < 12;
+        const c = mine.filter((u) => u !== this.me && u.mode === "bunch" && u.energy.left > 0.6 && (!this.saved(u) || tight(u))).sort((a, b) => +tight(b) - +tight(a) || (sprint ? b.energy.peak - a.energy.peak : b.energy.cp / b.r.massKg - a.energy.cp / a.r.massKg))[0]; if (!c) return; this.asked.add(key);
+        // Points taken off a rival help our own rider too, even when they are not here.
+        if (this.R() < (tight(c) ? 0.85 : team.hunt && this.kind(team.hunt.prize) === line.segment!.type ? 0.5 : 0.1 + 0.35 * T.temperature)) start(c);
+      });
+    }
+    // A climb is won before the last few hundred metres: riders after polka dots try to reach the top alone.
+    const g = this.bunch, front = this.groups[0], top = this.lines.find((l) => l.segment && l.at > g.head); if (!top || top.segment!.type !== "kom" || top.at - g.head > 1500 || top.at - g.head < 450 || (front !== g && front.units.length > 2)) return;
+    for (const u of g.units) { const h = this.hunts(u), key = `${top.at}:go:${u.r.id}`; if (u === this.me || h?.prize !== "climb" || u.mode !== "bunch" || u.energy.left < 0.6 || this.asked.has(key)) continue; if (this.R() < 0.06) { this.asked.add(key); this.launch(u); return; } }
+  }
   /** Rides for the rider in yellow. Never true in a one-day race. */
   private holds(team: Team) { return !!this.overall && team.guard?.r.id === this.overall.leader; }
   private placed(u: { r: RiderState }) { return this.overall?.gaps.get(u.r.id) ?? 1e9; }
@@ -276,8 +313,8 @@ export class Race {
   private answer(move: Unit, quiet = false) {
     const g = this.group(move); if (!g) return; const T = this.tactics, rest = this.total - move.r.s; let sent = 0;
     this.teams.forEach((team, k) => {
-      if (k === 0 || k === move.team || sent >= 3) return; const p = { break: 0.5, late: rest < 12000 ? 0.45 : 0.18, climb: 0.25, sprint: 0.12 + 0.15 * T.temperature, save: 0.06 }[team.plan] * (quiet ? 0.7 : 1) + ((this.margin([move], team) ?? 1e9) < 60 ? 0.35 : 0); if (this.R() > p) return;
-      const c = g.units.filter((u) => u.team === k && u !== this.me && u.mode === "bunch" && u.energy.left > 0.55 && move.r.s - u.r.s < 22 && (team.leader.r !== u.r || team.plan !== "sprint") && (!this.saved(u) || rest < 12000)).sort((a, b) => b.r.s - a.r.s)[0];
+      if ((k === 0 && (this.order !== "plan" || !team.hunt?.away)) || k === move.team || sent >= 3) return; const h = team.hunt, own = h?.away ? g.units.find((u) => u.r === h.rider.r) : undefined, keen = own && own !== this.me && !this.saved(own) && own.mode === "bunch" && own.energy.left > 0.55 && move.r.s - own.r.s < 22 && this.toCome(own, h!.prize) ? own : null; if (k === 0 && !keen) return; const p = { break: 0.5, late: rest < 12000 ? 0.45 : 0.18, climb: 0.25, sprint: 0.12 + 0.15 * T.temperature, save: 0.06 }[team.plan] * (quiet ? 0.7 : 1) + ((this.margin([move], team) ?? 1e9) < 60 ? 0.35 : 0) + (keen ? 0.25 : 0); if (this.R() > p) return;
+      const c = keen ?? g.units.filter((u) => u.team === k && u !== this.me && u.mode === "bunch" && u.energy.left > 0.55 && move.r.s - u.r.s < 22 && (team.leader.r !== u.r || team.plan !== "sprint") && (!this.saved(u) || rest < 12000)).sort((a, b) => b.r.s - a.r.s)[0];
       if (c) { c.mode = "follow"; c.target = move.r; c.until = this.time + 45; c.delay = this.time + 0.4 + this.R() * (1 + T.temperature); c.worker = false; sent++; }
     });
   }
@@ -288,6 +325,7 @@ export class Race {
   /** The director weighs up a rival's attack: let it go, send a teammate, or send you. */
   private cover(move: Unit) {
     const g = this.group(move), me = this.me, team = this.teams[0]; if (!g || me.finish !== null) return; const inBunch = g.units.includes(me), rest = this.total - move.r.s, risk = this.threat([move], 0, rest), name = move.r.name, from = this.team(move).name;
+    const gone = this.staged && g.units.find((u) => u.team === 0 && u.mode === "follow" && u.target === move.r); if (gone) { if (inBunch) this.radio.covered(gone.r.name, name, team.leader.r === me.r); return; }
     if (this.order === "sit") return; if (risk < (team.plan === "sprint" ? 46 : 38)) { if (inBunch) this.radio.letGo(name, from); return; }
     const { best, able } = pickCover(g.units.filter((u) => u.team === 0 && (!this.saved(u) || team.leader.r === u.r || rest < 12000 || risk >= 65)).map((u) => ({ racer: u, behind: Math.max(0, move.r.s - u.r.s), you: u === me, cracked: u.cracked, free: u.mode === "bunch", onDuty: u === me ? this.role === "attacker" || this.role === "helper" : u.specialty === "puncheur" || u.specialty === "rouleur" })), team.leader.r.id, rest, this.average);
     // Early on, the rider we are saving only goes if the move could decide the race.
@@ -304,10 +342,11 @@ export class Race {
     // Finish: everyone opens up from where they think they can hold it.
     for (const q of this.groups) if (q.head > this.total - 450) for (const u of q.units) if (u !== this.me && u.mode !== "sprint" && u.finish === null && this.total - u.r.s < (u.worker && T.order > 0.5 ? 130 : u.sprintAt) && u.energy.left > 0.08) { u.mode = "sprint"; u.sprintEnd = 0; u.side = u.r.lateral >= 0 ? 1 : -1; }
     // Points and seconds on the road.
-    const line = this.lines.find((l) => l.segment && l.at > front.head && l.taken.length < 3); if (line && line.at - front.head < 420) for (const q of this.groups.slice(0, 2)) if (line.at - q.head < 420) {
+    if (this.staged) this.contest();
+    else { const line = this.lines.find((l) => l.segment && l.at > front.head && l.taken.length < 3); if (line && line.at - front.head < 420) for (const q of this.groups.slice(0, 2)) if (line.at - q.head < 420) {
       if (q.units.some((u) => u.sprintEnd === line.at)) continue; const seconds = line.segment!.type === "sprint";
       this.teams.forEach((_, k) => { const tight = (u: Unit) => +(seconds && this.saved(u) && this.placed(u) < 12); const c = q.units.filter((u) => u.team === k && u !== this.me && u.mode === "bunch" && u.energy.left > 0.6).sort((a, b) => tight(b) - tight(a) || (seconds ? b.energy.peak - a.energy.peak : b.energy.cp / b.r.massKg - a.energy.cp / a.r.massKg))[0]; if (c && this.R() < 0.4 + 0.15 * T.temperature) { c.mode = "sprint"; c.worker = false; c.sprintEnd = line.at; c.side = this.R() < 0.5 ? -1 : 1; } });
-    }
+    } }
     if (front.head < 700 || rest < 1200) return;
     const pace = g.units.find((u) => u.mode === "bunch" && !u.ahead), hard = pace?.worker ? pace.effort : 0.7, late = rest < 9000 ? 1.8 - T.order : 1, rate = (breakGap > 8 ? T.attacksAfterBreak : T.attacks) * (hard < 0.82 ? 1.6 : hard > 1.04 ? 0.35 : 1) * late * (t - this.lastCatch < 40 ? 2.2 : 1) * (g.units[0].r.grade > 0.025 ? 1.6 : 1);
     if (this.R() < rate / 3600) { const u = this.choose(g, rest); if (u) this.launch(u); }
@@ -326,9 +365,11 @@ export class Race {
     const o = this.overall; if (!o) return this.saved(u) ? -1 : 0; const guard = this.team(u).guard; if (guard?.r.id === o.leader) return guard.r === u.r ? -1.6 : -0.6;
     return this.saved(u) ? (u.r.grade > 0.02 || rest < 11000 ? 0.4 : -1) : this.placed(u) > reach(o) ? 0.2 : 0;   // riders far down get more room, and know it
   }
+  /** A rider after a jersey has a reason to be up the road while points are still to come there, sprinter or not. */
+  private reward(u: Unit) { const h = this.hunts(u), p = this.team(u); return h?.away && !this.saved(u) && this.toCome(u, h.prize) ? 1.1 + (p.plan === "sprint" ? (p.leader.r === u.r ? 1.6 : 0.35) : 0) + (u.specialty === "sprinter" ? 0.5 : 0) : 0; }
   private choose(g: Group, rest: number): Unit | null {
     const T = this.tactics, ahead = new Set(this.groups.slice(0, this.groups.indexOf(g)).flatMap((q) => q.units.filter((u) => u.away || u === this.me).map((u) => u.team))), c = g.units.filter((u) => u !== this.me && u.mode === "bunch" && u.energy.left > 0.6 - 0.2 * T.temperature && !ahead.has(u.team) && !this.minds(u) && !(u.team === 0 && this.order === "sit")); if (!c.length) return null;
-    const value = (u: Unit) => { const p = this.team(u), lead = p.leader.r === u.r; return u.energy.left + { break: 0.7, late: rest < 11000 ? 1.1 : lead ? -0.3 : 0.3, climb: u.r.grade > 0.02 ? 1 : 0, sprint: lead ? -1.6 : -0.35, save: -1 }[p.plan] + (lead && p.plan === "late" && rest > 11000 ? -1 : 0) + { puncheur: 0.35, rouleur: 0.2, tt: 0.2, climber: 0, gc: -0.1, sprinter: -0.5 }[u.specialty] + this.standing(u, rest) + (g.head - u.r.s > 25 ? -0.5 : 0); };
+    const value = (u: Unit) => { const p = this.team(u), lead = p.leader.r === u.r; return u.energy.left + { break: 0.7, late: rest < 11000 ? 1.1 : lead ? -0.3 : 0.3, climb: u.r.grade > 0.02 ? 1 : 0, sprint: lead ? -1.6 : -0.35, save: -1 }[p.plan] + (lead && p.plan === "late" && rest > 11000 ? -1 : 0) + { puncheur: 0.35, rouleur: 0.2, tt: 0.2, climber: 0, gc: -0.1, sprinter: -0.5 }[u.specialty] + this.standing(u, rest) + this.reward(u) + (g.head - u.r.s > 25 ? -0.5 : 0); };
     const temp = 0.12 + 0.7 * T.temperature, w = c.map((u) => Math.exp(value(u) / temp)), sum = w.reduce((a, b) => a + b, 0); let x = this.R() * sum; for (let i = 0; i < c.length; i++) if ((x -= w[i]) <= 0) return c[i]; return c[0];
   }
 
@@ -340,7 +381,7 @@ export class Race {
     const fresh = this.units.filter((u) => u.team === 0 && u !== me && P.units.includes(u)), ours = this.teams[0], lead = ours.leader.r === me.r || ours.guard?.r === me.r, tired = P.units.reduce((a, u) => a + u.energy.left, 0) / P.units.length;
     const onFront = mine.label === "P" && mine.head - me.r.s < 1.5; this.frontSince = onFront ? this.frontSince + 1 : 0;
     const virtual = this.virtual();
-    this.radio.tick({ virtual: virtual && { name: virtual.unit.r.name, by: virtual.by, you: virtual.unit === me, mate: virtual.unit.team === 0, own: this.holds(this.team(virtual.unit)), defend: this.holds(ours) }, threat: front === P ? 0 : front.threat, able: fresh.filter((u) => u.energy.left > 0.6 && !u.cracked && u.r !== ours.leader.r).map((u) => u.r.name), spent: fresh.filter((u) => u.energy.left < 0.3).map((u) => u.r.name), protected: lead, plan: ours.plan, edge: me.energy.left - tired, climbing: me.r.grade > 0.02, time: this.time, left: this.left, group: mine.label, gap: mine.behind - P.behind, breakGap: front === P ? 0 : P.behind, breakSize: front === P ? 0 : front.units.length, mates: front === P ? [] : front.units.filter((u) => u.team === 0 && u !== me).map((u) => u.r.name), reserve: me.energy.left, onFront: this.frontSince, position: P.units.indexOf(me) / P.units.length, laps: this.minutes ? (this.counting ? this.lapsToGo : 99) : null, half: this.time > this.minutes * 30, next: this.lines.find((l) => l.segment && l.at > me.r.s) ?? null, s: me.r.s, tired: this.units.find((u) => u.team === 0 && u !== me && u.cracked)?.r.name ?? null });
+    this.radio.tick({ virtual: virtual && { name: virtual.unit.r.name, by: virtual.by, you: virtual.unit === me, mate: virtual.unit.team === 0, own: this.holds(this.team(virtual.unit)), defend: this.holds(ours) }, threat: front === P ? 0 : front.threat, able: fresh.filter((u) => u.energy.left > 0.6 && !u.cracked && u.r !== ours.leader.r).map((u) => u.r.name), spent: fresh.filter((u) => u.energy.left < 0.3).map((u) => u.r.name), protected: lead, plan: ours.plan, edge: me.energy.left - tired, climbing: me.r.grade > 0.02, time: this.time, left: this.left, group: mine.label, gap: mine.behind - P.behind, breakGap: front === P ? 0 : P.behind, breakSize: front === P ? 0 : front.units.length, mates: front === P ? [] : front.units.filter((u) => u.team === 0 && u !== me).map((u) => u.r.name), reserve: me.energy.left, onFront: this.frontSince, position: P.units.indexOf(me) / P.units.length, laps: this.minutes ? (this.counting ? this.lapsToGo : 99) : null, half: this.time > this.minutes * 30, next: this.lines.find((l) => l.segment && l.at > me.r.s) ?? null, s: me.r.s, hunt: ours.hunt ?? null, hunter: this.whereIs(ours.hunt, mine), tired: this.units.find((u) => u.team === 0 && u !== me && u.cracked)?.r.name ?? null });
   }
 
   /** A rider up the road who would take yellow if the race stopped here. */

@@ -1,12 +1,13 @@
+import { choosePrizes, type Prize } from "./prizes";
 import { climbing, engine, sprintOdds, sprintScore, type Overall, type Racer, type Role, type Team } from "./field";
 
 /** What a team wants from a stage race: the overall, stage wins, or some of each. */
 export type Aim = "gc" | "stages" | "both";
 export const AIM_NAME: Record<Aim, string> = { gc: "The overall", stages: "Stage wins", both: "The overall and sprints" };
 /** Decided before the first stage. `gc` and `fast` are the riders for the overall and for the sprints. */
-export interface Goal { aim: Aim; suggested: Aim; gc: number; fast: number }
+export interface Goal { aim: Aim; suggested: Aim; gc: number; fast: number; /** Jersey the team is after. Missing in races saved before teams had one. */ prize?: Prize | null; suggestedPrize?: Prize | null; /** The teammate for each jersey. */ hunters?: Record<Prize, number> }
 /** What a director knows about a stage from the race book. */
-export interface Day { title: string; kind: "trial" | "hills" | "flat"; km: number }
+export interface Day { title: string; kind: "trial" | "hills" | "flat"; km: number; /** How many sprints and climbs on the way carry points. */ sprints: number; climbs: number }
 /** Metres climbed per kilometre that make a course one for climbers. */
 export const HILLY = 9;
 
@@ -28,10 +29,11 @@ export function chooseGoals(teams: Team[], days: Day[], role: Role): Goal[] {
     // With no hills or time trials, the overall comes down to bonus seconds in the sprints.
     return { quick, able, gc: you && role === "leader" ? you : decisive ? able : fast, odds: sprintOdds(t, teams) };
   });
-  return picks.map((p) => {
+  const goals = picks.map((p) => {
     const better = decisive ? picks.filter((q) => chance(q.gc) > chance(p.gc)).length : picks.filter((q) => q.odds > p.odds).length, overall = days.length > 1 && better < 4, sprint = sprints && p.odds > 0.12;
     const aim: Aim = overall ? (sprint ? "both" : "gc") : "stages"; return { aim, suggested: aim, gc: p.able.r.id, fast: p.quick.r.id };
-  });
+  }), prizes = choosePrizes(teams, goals, days, role);
+  return goals.map((g, i) => ({ ...g, prize: prizes[i].prize, suggestedPrize: prizes[i].prize, hunters: prizes[i].hunters }));
 }
 
 /** Seconds behind the likely winner at the end of the race, if every rider does what their legs suggest from here. */

@@ -44,6 +44,16 @@ Each morning the director adds the time a rider should still gain to where they 
 
 Time trial gains come from power and drag. In the hills, each 1% more threshold per kilo is worth about 0.1 seconds per kilometre, the middle of what simulated Brooksville races gave. The rest of the numbers here are **estimates**.
 
+### Green and polka dots
+
+Up to three teams set out after each jersey. The strongest sprint teams go for green. Teams here for stage wins go for whichever suits their riders better, and the polka dots are theirs alone. Teams here only for the overall go for neither. You can change your own team's choice before any stage. Ride as a sprinter and you go for green yourself, or as a breakaway rider and you go for the polka dots. In any other role a teammate does, unless you are the one who has won the points. A rider who is protected for the overall never goes in a break for a jersey.
+
+Every morning the director looks at the points again. A team gives up a jersey once its rider is further behind than half of what they can hope to win. A hilly finish counts little towards that for a sprinter. Your own choice stands for as long as it is possible at all. A team with no jersey to chase takes one up if a rider of theirs has got into the first three.
+
+Then comes the choice between the break and the bunch. A flat finish is worth 25 points and a sprint on the way 8, so a fast sprinter waits. A slower one, or any sprinter on a hilly day, does better up the road. A climber goes in the break on hilly stages. In 10 simulated races per level, forcing these riders into the break at Brooksville won climbers 27% more points at pro level and 53% more in Cat 3, and sprinters 54% and 8% more. On one lap of the North Loop, with its single bridge, climbers won a little less that way. The differences in Cat 3 are small enough to be chance.
+
+On the road, a rider after a jersey joins and makes moves while there are points to come, and goes for every line of that kind. Teammates leave it to them, or take points off rivals when they are not there. Other teams mostly save their legs, less so in the lower categories. Teams keep fighting for points this way only in stage races.
+
 Then the directors look at the standings:
 
 - **The team in yellow** controls the race. It gives a harmless break extra room, and chases when a rider up the road would take the lead. Near the finish the leader helps too.
