@@ -1,17 +1,12 @@
 import type { Roam } from "./sim/roam";
-import { Network, type NetworkData } from "./sim/network";
+import type { Network } from "./sim/network";
 import type { Ride } from "./sim/ride";
+import { loadNetwork } from "./ui/roamhud";
 import { MODULE } from "./world/links";
 import { loadCourse, type CourseFiles, type Place, type World } from "./world/world";
 
 /** How far past the end of the map the change happens: out of sight of both mouths. */
 const CHANGE = 150;
-
-/** Side streets and ways out of a course, or null when it has none. */
-export async function loadNetwork(course: CourseFiles["course"], id: string): Promise<Network | null> {
-  const r = await fetch(`courses/${id}/network.json`); if (!r.ok || r.headers.get("content-type")?.includes("html")) return null;
-  return new Network((await r.json()) as NetworkData, course);
-}
 
 interface Next { to: string; files?: CourseFiles; net?: Network; place?: Place; failed?: boolean; dropped?: boolean }
 /** Follows a free ride from course to course: the next one loads while the rider is in the tunnel or on the bridge. */
@@ -37,7 +32,7 @@ export class Journey {
     const pause = () => new Promise<void>((r) => { if (document.hidden) setTimeout(r, 0); else requestAnimationFrame(() => setTimeout(r, 0)); });
     try {
       n.files = await loadCourse(n.to, () => {}); if (n.dropped) return; await pause();
-      const net = await loadNetwork(n.files.course, n.to); if (!net?.portals.some((p) => p.to === this.id)) throw new Error(`${n.to} has no road back to ${this.id}`);
+      const net = await loadNetwork(n.to, n.files.course); if (!net?.portals.some((p) => p.to === this.id)) throw new Error(`${n.to} has no road back to ${this.id}`);
       n.net = net; if (n.dropped) return; const place = await this.world.build(n.files, net, pause); if (n.dropped) this.world.discard(place); else n.place = place;
     } catch (e) { console.error(e); n.failed = true; }
   }

@@ -118,6 +118,7 @@ export class World {
     const cam = this.camera.position, ticks: Tick[] = [(t) => water.tick(t), (t, dx, dz) => trees.tick(t, cam, dx, dz, k), (t, dx, dz) => fur.tick(t, cam, dx, dz, k), (_t, dx, dz) => farm.tick(cam, dx, dz, k)];
     return { files, group, stream, aerial, water, grass, ticks, bare: [land.far, houses.skyline, trees.group, fur.group, farm.group] };
   }
+  get files() { return this.place.files; }
   /** Puts the rider in a course's surroundings. With a shift the camera moves along, so the change does not show. */
   enter(place: Place, shift?: Shift) {
     const old = this.place; this.place = place; this.scene.add(place.group); this.setLight(this.light, this.weather);

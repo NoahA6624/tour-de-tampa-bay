@@ -24,7 +24,7 @@ export class Roam extends Course {
   private curv = new Float32Array(0); private mid = new Float32Array(0); private lim = new Map<number, Float32Array>();
   /** Where the laid road ends: the last street, and which way along it. */
   private tip!: { street: Street; dir: 1 | -1 };
-  private laid: Laid[] = []; goal: Portal | "course" | null = null; private routes = new Map<Portal | "course", (Arm | null)[]>();
+  private laid: Laid[] = []; goal: Portal | "course" | null = null; private routes = new Map<Portal | "course", ReturnType<Network["routeTo"]>>();
   /** The road runs on straight past the end of the map until the next world is ready. */
   private overrun = false;
   constructor(public place: Course, public net: Network, start = 0) {
@@ -82,7 +82,12 @@ export class Roam extends Course {
   /** The way to go unless the rider says otherwise: towards the goal, else along the course, else straight on. */
   private usual(street: Street, dir: 1 | -1, list: Option[]) {
     const node = dir > 0 ? street.b : street.a;
-    if (this.goal) { let r = this.routes.get(this.goal); if (!r) this.routes.set(this.goal, (r = this.net.routeTo(this.goal))); const want = r[node], k = list.findIndex((q) => q.arm === want); if (k >= 0) return k; }
+    if (this.goal) { let r = this.routes.get(this.goal); if (!r) this.routes.set(this.goal, (r = this.net.routeTo(this.goal))); 
+      const want = r.best[node], k = list.findIndex((q) => q.arm === want); if (k >= 0) return k;
+      // Back at the course: join it in the direction it is ridden. When the shortest way is behind, take the best of what is ahead.
+      if (this.goal === "course" && street.from === null) { const on = list.findIndex((q) => q.arm.street.from !== null && q.arm.out); if (on >= 0) return on; }
+      if (want) { const left = (q: Option) => { const a = q.arm; return a.street.portal ? Infinity : a.street.n + r!.far[a.out ? a.street.b : a.street.a]; }, best = list.reduce((a, q, i) => (left(q) < left(list[a]) ? i : a), 0); if (left(list[best]) < Infinity) return best; }
+    }
     if (street.from !== null) { const k = list.findIndex((q) => q.arm.street.from !== null && q.arm.out === dir > 0 && Math.abs(this.place.delta(dir > 0 ? street.from! + street.n - 1 : street.from!, dir > 0 ? q.arm.street.from! : q.arm.street.from! + q.arm.street.n - 1)) < 4); if (k >= 0) return k; }
     const straight = list.findIndex((q) => q.turn === "straight"); if (straight >= 0 && !list[straight].to) return straight; const k = list.findIndex((q) => !q.to); return Math.max(0, k);
   }

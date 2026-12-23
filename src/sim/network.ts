@@ -53,15 +53,15 @@ export class Network {
   leads(arm: Arm): Portal | null {
     for (let k = 0; k < 20; k++) { const s = arm.street; if (s.portal) return s.portal; const on = this.arms[arm.out ? s.b : s.a].filter((q) => q.street !== s || q.out === arm.out); if (on.length !== 1) return null; arm = on[0]; } return null;
   }
-  /** For each junction, the arm that starts the shortest way to a portal, or back to the course. */
-  routeTo(goal: Portal | "course"): (Arm | null)[] {
+  /** For each junction, the arm that starts the shortest way to a portal or back to the course, and how far that is. */
+  routeTo(goal: Portal | "course"): { best: (Arm | null)[]; far: Float64Array } {
     const far = new Float64Array(this.arms.length).fill(Infinity), best: (Arm | null)[] = this.arms.map(() => null), todo = new Set<number>();
     if (goal === "course") for (const s of this.loop) { far[s.a] = 0; todo.add(s.a); } else { const a = goal.street.a; far[a] = 0; best[a] = this.arms[a].find((q) => q.street === goal.street)!; todo.add(a); }
     while (todo.size) {
       let v = -1; for (const k of todo) if (v < 0 || far[k] < far[v]) v = k; todo.delete(v);
       for (const arm of this.arms[v]) { const s = arm.street; if (s.portal) continue; const w = arm.out ? s.b : s.a, d = far[v] + s.n; if (d < far[w] - 0.5) { far[w] = d; best[w] = this.arms[w].find((q) => q.street === s && q.out !== arm.out)!; todo.add(w); } }
     }
-    return best;
+    return { best, far };
   }
 }
 

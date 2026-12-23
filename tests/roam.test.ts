@@ -9,7 +9,7 @@ const IDS = ["prologue", "north-loop", "tampa-crit", "pinellas-park", "brooksvil
 const world = (id: string) => { const course = new Course(read(id, "course") as CourseData); return { course, net: new Network(read(id, "network") as NetworkData, course) }; };
 const W = Object.fromEntries(IDS.map((id) => [id, world(id)])) as Record<string, ReturnType<typeof world>>;
 const ENV = { rho: 1.18, windX: 0, windZ: 0 };
-const start = (id: string, at = 0) => { const roam = new Roam(W[id].course, W[id].net, at), p = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = new Ride(roam, ENV, p, { cornerBraking: true, segments: true }); p.power = 260; p.lateral = p.lateralGoal = 2; ride.place(); return { roam, ride, p }; };
+const start = (id: string, at = 0) => { const roam = new Roam(W[id].course, W[id].net, at), p = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = new Ride(roam, ENV, p, { cornerBraking: true, segments: true }); p.power = 260; p.lateral = p.lateralGoal = 2; roam.follow(0); ride.place(); return { roam, ride, p }; };
 /** Rides on, and fails on any jump: the rider may not move faster than their speed allows, nor swing round at once. */
 const go = (q: ReturnType<typeof start>, steps: number, each?: () => boolean | void) => {
   let { x, z } = q.p, h = Math.atan2(q.p.pose.tz, q.p.pose.tx), y = q.p.pose.y;
@@ -33,6 +33,15 @@ describe("free ride roads", () => {
     const q = start("prologue", 600), x = q.p.x, z = q.p.z; go(q, 700); q.roam.turnBack(q.p.s, q.p.v); expect(go(q, 1500, () => Math.hypot(q.p.x - x, q.p.z - z) < 7)).toBe(true); expect(q.roam.at(q.p.s).dir).toBe(-1);
     q.roam.turnBack(q.p.s, q.p.v); go(q, 600); expect(q.roam.at(q.p.s).dir).toBe(1);
   });
+  it("leads a rider who left the course back to it, the right way round", () => {
+    let tried = 0, worst = 0, wrong = 0; for (const id of ["prologue", "north-loop", "tampa-crit"]) for (const at of [300, 900, 1400, 2300]) {
+      const q = start(id, at), { roam, p } = q; let off = -1; roam.head(null);
+      // Take the first ordinary side street, ride it for a while, then ask for the way back.
+      go(q, 9000, () => { const j = roam.next, k = j ? j.options.findIndex((o) => !o.course && !o.to) : -1; if (roam.station(p.s) !== null) { if (k >= 0) roam.choose(k); return; } if (off < 0) off = p.s; return p.s > off + 60; });
+      if (off < 0) continue; tried++; roam.head("course"); const from = p.s; go(q, 20000, () => roam.station(p.s) !== null); expect(roam.station(p.s)).not.toBeNull(); worst = Math.max(worst, p.s - from); go(q, 60); if (roam.at(p.s).dir < 0) wrong++;
+    }
+    expect(tried).toBeGreaterThan(5); expect(worst).toBeLessThan(2500); expect(wrong).toBe(0);
+  }, 30000);
   it("sprints and laps only count on the course, ridden the right way", () => {
     const q = start("prologue", W.prologue.course.length - 300); go(q, 1100); expect(q.ride.laps.length).toBe(1); q.roam.turnBack(q.p.s, q.p.v); go(q, 1600); expect(q.ride.laps.length).toBe(1);
   });
