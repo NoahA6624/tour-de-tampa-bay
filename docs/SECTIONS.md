@@ -28,6 +28,7 @@ Do not record house numbers, names on mailboxes, people, cars or number plates. 
 | `build` | a building the map does not have: `at`, `size` [length, width], `axis` (compass direction of the long side), `wall`, `roof`, `floors`, `roofShape` (default `"flat"`), `style` `"mid"` or `"shop"`. Read its outline off the aerial photo (`data/raw/<course>/aerial.png`). `flats` can then dress it |
 | `paint` | `[km, side, {"c": wall, "k": roof, "r": "g"/"h"/"f"}]`: recolours the building beside the course there (also `s` style `"shop"`, `"mid"`, `"house"` `"blank"` (no windows) or `"drop"` (leave the building out), `h` height, `a` awning colour); `side` is -1 for left, 1 for right |
 | `places` | `[name, kind, km, metres to the right (negative: left)]`: a shop seen on the street but missing from the map |
+| `surfaces` | `[from km, to km, "brick"/"trail"]`: brick streets and worn pale roads on the course itself, six of each at most |
 | `rename` | `[old, new, km?]`: a business the map still calls by an old name; `""` as the new name removes it, `km` limits it to the one near there |
 | `signs` | `text`, `under` (second line), `at`, `face`, `w`, `h`, `board`, `letters`, `masonry`, `cap`; `kind`: `"entrance"` (a masonry wall), `"street"` (blade on a post), `"traffic"`, `"wall"`, `"pole"`, `"low"`; `up` metres |
 | `lines` | `kind` `"iron"`, `"vinyl"`, `"board"` (dark planks), `"white"` (painted planks), `"wire"`, `"wall"` (precast), `"hedge"`, `"screen"` (tall planting), `"guard"` (steel road rail); `p` [x,z,x,z,…]; `h` height, `color` |

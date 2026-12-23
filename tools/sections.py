@@ -38,7 +38,7 @@ def borrow(root, cid, source):
         """The stretches of this course that a km range of the other one covers."""
         js = np.unique([to_here[1][i] for i in range(int(a * 1000 / there["step"]), min(int(b * 1000 / there["step"]), len(S) - 1) + 1) if to_here[0][i] < 15])
         runs = np.split(js, np.flatnonzero(np.diff(js) > 12) + 1) if len(js) else []
-        return [(km(r[0]), km(r[-1])) for r in runs if len(r) > 3]
+        return [(km(r[0]), km(r[-1])) for r in runs if len(r) * here["step"] > 25]           # not where it only crosses
 
     def flat(p):
         q = np.array(p, float).reshape(-1, 2)
