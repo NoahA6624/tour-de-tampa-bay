@@ -3,7 +3,7 @@ import { tube } from "./bikes3d";
 import { HEAD } from "./furniture";
 import { at, Shape } from "./instances";
 import type { Kit } from "./kits";
-import { fitLogo, logo } from "./logos";
+import { fitLogo, sponsorArt } from "./logos";
 import { BUS, TRUCK } from "./paddock";
 import { paint } from "./patterns";
 import { emblem } from "./rider";
@@ -130,12 +130,12 @@ export function livery(k: Kit, size: number): THREE.CanvasTexture {
   const gap = (x0: number, y0: number, x1: number, y1: number) => { line(g, 0.014, seam, x0, y0, x1, y1); line(g, 0.006, shine, x0 + 0.012, y0 + 0.012, x1 + 0.012, y1 + 0.012); };
   g.fillStyle = k.base; g.fillRect(0, 0, size, size);
   /** Title, second line and bike brand, or the sponsor's logo in the place of the title. */
-  const words = (x: number, y: number, w: number, h: number, art: HTMLImageElement | null) => {
-    const board = (q: TitleSponsor, i: HTMLImageElement | null, a: number, l: number) => { rounded(g, a - l / 2, y - h * 0.62, l, h * 0.8, 0.08, q.colors[0]); if (i) fitLogo(g, i, a, y - h * 0.22, l * 0.9, h * 0.66); else { const t = lines(q.name); t.forEach((s, n) => letters(g, s, a, y - h * 0.22 + (n - (t.length - 1) / 2) * h * 0.3, l * 0.9, h * (t.length > 1 ? 0.3 : 0.58), q.colors[1])); } };
+  const words = (x: number, y: number, w: number, h: number, art: HTMLCanvasElement | null) => {
+    const board = (q: TitleSponsor, i: HTMLCanvasElement | null, a: number, l: number) => { rounded(g, a - l / 2, y - h * 0.62, l, h * 0.8, 0.08, q.colors[0]); if (i) fitLogo(g, i, a, y - h * 0.22, l * 0.9, h * 0.66); else { const t = lines(q.name); t.forEach((s, n) => letters(g, s, a, y - h * 0.22 + (n - (t.length - 1) / 2) * h * 0.3, l * 0.9, h * (t.length > 1 ? 0.3 : 0.58), q.colors[1])); } };
     if (sponsor) { const l = second ? w * 0.63 : w; board(sponsor, art, x - (w - l) / 2, l); if (second) board(second, art2, x + w * 0.325, w * 0.35); }
     else letters(g, big, x, y - h * 0.2, w, h * 0.78, k.text, k.edge); letters(g, small, x, y + h * 0.37, w * 0.94, h * 0.235, ink);
   };
-  const paintSide = (p: Box, door: boolean, crest: HTMLCanvasElement | null, art: HTMLImageElement | null) => {
+  const paintSide = (p: Box, door: boolean, crest: HTMLCanvasElement | null, art: HTMLCanvasElement | null) => {
     // `X` runs from the tail to the nose on both sides, so everything but the lettering is mirrored.
     const X = (v: number) => (door ? v : LB - v), R = (v: number, w: number) => (door ? v : LB - v - w); std(g, m, p); g.save(); g.beginPath(); g.rect(0, -TH, LB, TH); g.clip(); g.fillStyle = k.base; g.fillRect(0, -TH, LB, TH);
     // The jersey's pattern covers the tail and ends in a slash.
@@ -154,8 +154,8 @@ export function livery(k: Kit, size: number): THREE.CanvasTexture {
     else { gap(X(LB - 2.9), -1.3, X(LB - 1.75), -1.3); }
     words(X(5.82), -1.98, 4.2, 1.62, art); g.restore();
   };
-  let art2: HTMLImageElement | null = null;
-  const all = (crest: HTMLCanvasElement | null, art: HTMLImageElement | null) => {
+  let art2: HTMLCanvasElement | null = null;
+  const all = (crest: HTMLCanvasElement | null, art: HTMLCanvasElement | null) => {
     paintSide(PART.right, true, crest, art); paintSide(PART.left, false, crest, art);
     // Nose: windscreen, name over it, emblem and lamps.
     std(g, m, PART.front); const W = 2 * COACH.w; g.fillStyle = k.base; g.fillRect(0, -TH, W, TH); g.fillStyle = k.shorts; g.fillRect(0, -0.3, W, 0.3); g.fillStyle = trim; g.fillRect(0, -0.335, W, 0.035);
@@ -174,7 +174,7 @@ export function livery(k: Kit, size: number): THREE.CanvasTexture {
     for (const [p, door] of [[PART.right, true], [PART.left, false]] as const) { std(g, m, p); letters(g, brand, door ? 6.82 : LB - 6.82, -0.73, 4.7, 0.46, ink, undefined, "900 Arial"); }
     t.needsUpdate = true;
   };
-  all(null, null); void Promise.all([emblem(k), sponsor?.logo ? logo(sponsor.logo) : null, second?.logo ? logo(second.logo) : null]).then(([crest, art, other]) => { art2 = other; if (crest || art || other) all(crest, art); }); return t;
+  all(null, null); void Promise.all([emblem(k), sponsor?.logo ? sponsorArt(sponsor.logo) : null, second?.logo ? sponsorArt(second.logo) : null]).then(([crest, art, other]) => { art2 = other; if (crest || art || other) all(crest, art); }); return t;
 }
 
 /** Gloss paint and tinted glass. Wheel arches are cut out of the skin per pixel. */
