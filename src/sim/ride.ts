@@ -33,6 +33,8 @@ export interface RideOptions {
   cornerBraking: boolean;
   /** Off where sprint and KOM points do not belong, as in a prologue. */
   segments: boolean;
+  /** Finds its own way round slower riders and back to a wheel. On unless switched off; then the bike stays where the rider steers it. */
+  autoSteer?: boolean;
 }
 export interface SegmentResult { segment: Segment; seconds: number; lap: number }
 
@@ -76,6 +78,8 @@ export class Ride {
   private segStart = new Map<number, number>();
   private manualUntil = 0;
   private steered = 0;
+  /** The way round slower riders the player is on, and when to look again. */
+  private pass: { lane: number; until: number; look: number } | null = null;
   private near: Wake[] = [];
 
   constructor(readonly course: Course, readonly env: Env, player: RiderState, readonly opt: RideOptions) {
@@ -149,11 +153,11 @@ export class Ride {
       // Even a quick tap shifts the rider about half a metre. Presses the same way add up; one the other way starts from where the rider is.
       if (this.steer !== 0 && this.steer !== this.steered) r.lateralGoal = (this.time < this.manualUntil && (r.lateralGoal - r.lateral) * this.steer > 0 ? r.lateralGoal : r.lateral) + this.steer * 0.6;
       this.steered = this.steer;
-      if (this.steer !== 0) { r.lateralGoal += this.steer * 2.6 * dt; this.manualUntil = this.time + 6; }
-      else if (this.time > this.manualUntil) {
-        // Like Zwift, drift onto the wheel ahead when there is one; otherwise ride the racing line.
-        const w = this.wheelAhead(r, 9);
-        r.lateralGoal = w ? w.lateral + this.wakeOffset(r, this.ahead(r, w)) : r.pose.line;
+      if (this.steer !== 0) { r.lateralGoal += this.steer * 2.6 * dt; this.manualUntil = this.time + 6; this.pass = null; }
+      else if (this.time > this.manualUntil && this.opt.autoSteer !== false) {
+        // Go round a slower rider. Otherwise, like Zwift, drift onto the wheel ahead when there is one, or ride the racing line.
+        const lane = this.wayRound(r, max), w = this.wheelAhead(r, 9);
+        r.lateralGoal = lane ?? (w ? w.lateral + this.wakeOffset(r, this.ahead(r, w)) : r.pose.line);
       }
     }
     r.lateralGoal = Math.max(-max, Math.min(max, r.lateralGoal));
@@ -161,6 +165,24 @@ export class Ride {
     const d = r.lateralGoal - r.lateral;
     r.lateral += Math.sign(d) * Math.min(Math.abs(d) * Math.min(1, dt * 1.8), rate * dt);
     if (r !== this.player || !this.steer) this.keepApart(r, dt);
+  }
+
+  /** Where to ride to get past someone slower, or null when nobody is in the way or there is no room. */
+  private wayRound(r: RiderState, max: number): number | null {
+    const now = this.time, going = this.pass;
+    if (going && now < going.look) return going.lane;
+    // Riders alongside or coming back to us within a few seconds.
+    const slow = this.riders.filter((o) => { if (o === r || o.gone) return false; const g = this.ahead(r, o), closing = r.v - o.v; return g > -1.9 && g < 25 && closing > (going ? 0.3 : 0.7) && g - 1.9 < closing * 4; });
+    if (!slow.some((o) => Math.abs(o.lateral - (going?.lane ?? r.lateral)) < 0.85 || (going && this.ahead(r, o) < 3))) { if (going && now < going.until) return going.lane; this.pass = null; return null; }
+    const beside = this.riders.filter((o) => o !== r && !o.gone && Math.abs(this.ahead(r, o)) < 1.9); let lane = 0, best = Infinity;
+    for (let x = -max; x <= max; x += 0.3) {
+      let cost = Math.abs(x - r.lateral) * 0.4 + Math.abs(x - r.pose.line) * 0.12 + (going ? Math.abs(x - going.lane) * 0.5 : 0);
+      for (const o of slow) if (Math.abs(o.lateral - x) < 0.95) cost += 6;
+      for (const o of beside) if (Math.abs(o.lateral - x) < 0.8 || (o.lateral - r.lateral) * (o.lateral - x) < 0) cost += 6;
+      if (cost < best) { best = cost; lane = x; }
+    }
+    if (best >= 6) { this.pass = null; return null; }
+    this.pass = { lane, until: now + 1.2, look: now + 0.4 }; return lane;
   }
 
   /** Riders are about 45 cm wide: ease apart when overlapping side by side. The player's own steering always wins. */
