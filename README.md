@@ -28,19 +28,40 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **Ride or race:** the home screen has *Ride*, for a free ride on any route, and *Race*, for a road race, a criterium, a time trial or a stage race. Sensors are paired along the bottom. For a race you choose the number of teams and riders, how strong the others are (*Ability*) and how well the teams work together (*Strategy*). Before the start your director holds a meeting on the team bus, with the course, the plan, everybody's job and the standings. You can change your job there, from domestique to having the team ride for you. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
-**Stage race:** choose *Race*, then *Stage race*, and put any courses in any order, as road races, time trials or criteriums. The same riders race you every day. Overall time, points, mountains and team standings carry over, and the leaders wear yellow, green and polka dots. It is saved after every stage, in the browser you ride in, so you can spread it over as many days as you like. Every team decides before the start what it is there for: the overall, stage wins, a jersey, or two of those. A stage counts once you cross the line; if you stop early, you ride it again.
+**Stage race:** choose *Race*, then *Stage race*, and put any courses in any order, as road races, time trials or criteriums. The same riders race you every day. Overall time, points, mountains and team standings carry over, and the leaders wear yellow, green and polka dots. It is saved after every stage, with your login or else in the browser you ride in, so you can spread it over as many days as you like. Every team decides before the start what it is there for: the overall, stage wins, a jersey, or two of those. A stage counts once you cross the line; if you stop early, you ride it again.
 
 **Weather:** by default the ride has St. Pete's weather right now: sun, clouds, rain, wind and temperature. Wind and air change your speed, and wet roads mean slower corners. You can also pick clear, cloudy, rain or storm. After dark the light stays at dusk or dawn, so you can still see the road.
 
-**After the ride** you get a report with the race results, averages, a timeline, time in each zone and your best power from 5 seconds to an hour. Set your maximum heart rate under *Rider and bike* for proper heart rate zones. Choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data. If the browser closes mid-ride, the home screen offers *Save unfinished ride* next time.
+**After the ride** you get a report with the race results, averages, a timeline, time in each zone and your best power from 5 seconds to an hour. Set your maximum heart rate under *Rider and bike* for proper heart rate zones. Choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data, or connect Strava as described below. If the browser closes mid-ride, the home screen offers *Save unfinished ride* next time.
 
 **See a course without riding it:** pick it under *Ride* or *Race*, then choose *Preview course*. It flies the route at up to 240 mph, from the road or from above. Jump to a named place or drag the slider to go anywhere, and drag the picture to look around.
 
-**Your own details:** change them under *Rider and bike*, or put defaults in `public/rider.local.json` (never committed): `{"weightKg": 75, "heightM": 1.78, "ftp": 240, "imperial": true}`
+**Your own details:** change them under *Rider and bike*, or put defaults for riding without a login in `public/rider.local.json` (never committed): `{"weightKg": 75, "heightM": 1.78, "ftp": 240, "imperial": true}`
+
+## Logins
+
+You can ride without one. With a login, every rider at this computer has their own weight, height, threshold power, best power, bikes, settings, stage races and list of rides. Choose *Sign in* at the top right of the home screen and make one with a name and a password. It can start with what this browser has saved; the browser keeps its own copy.
+
+Logins are files in the `accounts` folder, which git ignores. Nothing goes to a server on the internet. Passwords are stored only as a salted hash, so nobody can look up a forgotten one. The rest of the files, including the Strava connection, is not encrypted: anybody who can open your files can read it, so do not share that folder.
+
+Best power counts rides with a trainer or power meter, not the arrow keys.
+
+## Strava
+
+With a Strava connection, the ride report has an *Upload to Strava* button. Setting it up takes a few minutes, once:
+
+1. Open [strava.com/settings/api](https://www.strava.com/settings/api) and make an app. Set *Authorization Callback Domain* to `localhost`. Strava asks for a paid subscription to make an app.
+2. Copy `.env.example` to `.env` if you have no `.env` yet, and paste the Client ID and Client Secret after `STRAVA_CLIENT_ID=` and `STRAVA_CLIENT_SECRET=`.
+3. Close the game's black window and start it again. Sign in, open your rider page and choose *Connect with Strava*.
+
+A new Strava app connects one person, the one who made it. For more riders, ask for a higher limit on the same page. Rides arrive as Virtual Rides. *Upload every ride by itself* is a switch on the rider page and is off at first.
+
+Garmin has no upload for private apps, so for Garmin Connect save the ride file and import it there.
 
 ## What works, and what is not tested
 
 - Tested automatically: physics, corner speeds, drafting, whole races at every level, Bluetooth message formats, and ride files (read back with Garmin's own decoder).
+- Also tested automatically: logins, and the Strava connection against a stand-in. **Not yet tried with the real Strava.**
 - **Not yet tested on real hardware:** pairing and controlling a KICKR. The standard trainer protocol (FTMS) follows the published specification. The fallback for older KICKR firmware uses a community-documented Wahoo protocol.
 
 ## Adding a course
