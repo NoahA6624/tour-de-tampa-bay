@@ -118,7 +118,7 @@ export class TeamArea {
   *fill(files: CourseFiles, kits: string[], size: number, noise: THREE.Texture): Steps<void> {
     const hts = new Heights(files.terrain, files.course), where = site(files, hts), free = clearance(where), bays = park(where, kits.length), r = rng(77), pick = <T,>(l: readonly T[]) => l[Math.floor(r() * l.length)], gap = Math.min(1.36, 7.6 / size), mid = -0.95;
     const vehicles = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 }), stuff = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.5 });
-    const bodyB = busBody(), bodyT = truckBody(), hardB = simplify(busParts(), 0.0015), hardT = simplify(truckParts(), 0.0015), fence = simplify(barrier(), 0.002), stand = simplify(trainer(), 0.002), taken: [number, number][] = [];
+    yield; const bodyB = busBody(), bodyT = truckBody(); yield; const hardB = simplify(busParts(), 0.0015); yield; const hardT = simplify(truckParts(), 0.0015); yield; const fence = simplify(barrier(), 0.002), stand = simplify(trainer(), 0.002), taken: [number, number][] = [];
     const cast = (o: THREE.Mesh) => { o.receiveShadow = true; return o; };
     for (const [i, bay] of bays.entries()) {
       yield;
@@ -127,7 +127,7 @@ export class TeamArea {
       const nose = BUS.long / 2, rise = (H(nose, 0) - H(tail, 0)) / (nose - tail), side = (H(0, 4) - H(0, -2.4)) / 6.4, Zl = new THREE.Vector3(bay.ux, rise, bay.uz).normalize(), Xl = new THREE.Vector3(-bay.nx, -side, -bay.nz), Yl = Zl.clone().cross(Xl).normalize(); Xl.copy(Yl).cross(Zl).normalize();
       const y = Math.max((H(nose, 0) + H(tail, 0)) / 2 - rise * ((nose + tail) / 2), H(0, 2), H(0, -1)) + 0.004; g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(Xl, Yl, Zl)); g.position.set(bay.x, y, bay.z); g.updateMatrixWorld(true);
       const place: Place = { bay, kit: k.id, stands: [], at: (a, b, up, to = new THREE.Vector3()) => to.set(-b, up, a).applyMatrix4(g.matrixWorld) }; this.places.push(place);
-      const map = livery(k, i ? 1536 : 4096), put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, z: number, to: THREE.Group = g) => { const o = cast(new THREE.Mesh(geo, mat)); o.castShadow = to === g; o.position.set(x, 0, z); to.add(o); return o; };
+      yield; const map = livery(k, i ? 1536 : 4096); yield; const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, z: number, to: THREE.Group = g) => { const o = cast(new THREE.Mesh(geo, mat)); o.castShadow = to === g; o.position.set(x, 0, z); to.add(o); return o; };
       put(bodyB, bodyPaint(map, BUS_AXLES, TYRE, w), w, 0); put(hardB, vehicles, w, 0).castShadow = false;
       if (bay.truck) { const z = tail + TRUCK.long / 2, x = TRUCK.wide / 2; put(bodyT, bodyPaint(map, TRUCK_AXLES, TRUCK_TYRE, 1.12), x, z); put(hardT, vehicles, x, z).castShadow = false; }
       put(simplify(clutter(k, size, gap, mid), 0.001), stuff, 0, 0, near); const f = cast(flag(k)); f.position.set(-4.1, 0, 5.9); near.add(f);
