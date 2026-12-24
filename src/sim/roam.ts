@@ -14,6 +14,8 @@ export interface Shift { cos: number; sin: number; x: number; y: number; z: numb
 const AHEAD = 420, KEEP = 160, PIECE = 500, UTURN = 2.4, BEND = 24;
 /** Speed for turning round in the road, m/s, whether or not riders slow down for other bends. */
 const ROUND = 5.5;
+/** Bends tighter than this, 1/m, are taken slower still than turning round. No course has one. */
+const SHARP = 0.4;
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Where to ride: along a course, to another place, or nowhere in particular. */
@@ -27,7 +29,7 @@ export class Roam extends Course {
   /** Distance of the first stored metre. */
   private base = 0; private X: number[] = []; private Y: number[] = []; private Z: number[] = []; private W: number[] = []; private line: number[] = []; private on: Spot[] = [];
   private curv = new Float32Array(0); private mid = new Float32Array(0); private lim = new Map<number, Float32Array>();
-  /** Bends made by turning round, and the speeds they allow. */
+  /** Bends made by turning round, or as tight as that, and the speeds they allow. */
   private spin: Float32Array = new Float32Array(0); private slow: Float32Array | null = null;
   /** Where the laid road ends: the last street, how far along it, and which way. */
   private tip!: Spot;
@@ -171,7 +173,7 @@ export class Roam extends Course {
       const q = this.on[i]; if ([this.on[Math.min(n - 1, i + 8)], this.on[Math.max(0, i - 8)]].some((o) => o.street === q.street && o.dir !== q.dir)) { own[i] = spin[i] = -1 / UTURN; continue; }
       const m = turn(X, Z, i), o = turn(U, V, i); mid[i] = m.a / m.steps; own[i] = o.a / o.far;
     }
-    const soft = new Float32Array(n); for (let i = 0; i < n; i++) { let sum = 0, k = 0; for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { sum += own[j]; k++; } soft[i] = sum / k; }
+    const soft = new Float32Array(n); for (let i = 0; i < n; i++) { let sum = 0, k = 0; for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { sum += own[j]; k++; } soft[i] = sum / k; if (!spin[i] && Math.abs(soft[i]) > SHARP) spin[i] = soft[i] * 2; }
     this.mid = mid; this.curv = soft; this.spin = spin; this.slow = null; this.lim.clear();
   }
 
