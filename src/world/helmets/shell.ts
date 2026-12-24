@@ -27,6 +27,8 @@ export interface Shape {
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), rad = Math.PI / 180;
+/** Much quicker than Math.hypot, which counts here: a shell takes hundreds of thousands of these. */
+const far = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c);
 /** Smooth curve through points that run from front to back, as a table over z. */
 export function curve(line: Line, n = 300) {
   const a = line[0][0], b = line.at(-1)![0], v = new Float64Array(n + 1), P = (i: number) => line[clamp(i, 0, line.length - 1)], pts: [number, number][] = [];
@@ -45,12 +47,15 @@ export function outline(f: Form) {
   // The square of the width runs smoothly to nothing at the front, which gives a round nose.
   const T = curve(f.top), W2 = curve(f.half.map(([z, x]) => [z, x * x] as const)), W = (z: number) => Math.sqrt(Math.max(1, W2(z))), M = curve(f.mid ?? [[f.top[0][0], 40], [f.top.at(-1)![0], 40]]), n = f.round ?? 2.2, a = T.front, b = T.back, tuck = f.tuck ?? 0.1, e = (a - b) / 300;
   const blunt = Math.min(14, 0.45 * Math.min(W(b), T(b) - M(b) + 12));
+  // Neighboring points mostly share their z, so the cross-section is only worked out when it changes.
+  let last = NaN, m = 0, w = 0, h = 0, dw = 0, dh = 0;
   const d: Sdf = (x, y, z) => {
-    const c = clamp(z, b + 0.1, a - 0.1), m = M(c), w = Math.max(1, W(c)), h = Math.max(1, T(c) - m), dw = (W(c + e) - W(c - e)) / (2 * e), ax = Math.abs(x), dy = y - m; let q: number, s: number;
-    if (dy > 0) { const r = (ax / w) ** n + (dy / h) ** n, k = r ** (1 / n), o = Math.hypot(ax, dy) || 1e-6, dh = (T(c + e) - T(c - e)) / (2 * e); q = k < 1e-6 ? -Math.min(w, h) : o * (1 - 1 / k); s = ((ax * ax * dw) / w + (dy * dy * dh) / h) / (o * Math.max(k, 1e-6)); }
+    if (z !== last) { const c = clamp(z, b + 0.1, a - 0.1); last = z; m = M(c); w = Math.max(1, W(c)); h = Math.max(1, T(c) - m); dw = (W(c + e) - W(c - e)) / (2 * e); dh = (T(c + e) - T(c - e)) / (2 * e); }
+    const ax = Math.abs(x), dy = y - m; let q: number, s: number;
+    if (dy > 0) { const r = (ax / w) ** n + (dy / h) ** n, k = r ** (1 / n), o = Math.sqrt(ax * ax + dy * dy) || 1e-6; q = k < 1e-6 ? -Math.min(w, h) : o * (1 - 1 / k); s = ((ax * ax * dw) / w + (dy * dy * dh) / h) / (o * Math.max(k, 1e-6)); }
     else { q = ax - w * (1 - tuck * Math.min(1.5, -dy / 80) ** 2); s = dw; }
-    q /= Math.sqrt(1 + s * s); if (z > a) return Math.hypot(Math.max(q, 0), z - a);
-    const u = q + blunt, v = b - z + blunt; return Math.max(z - a, Math.min(Math.max(u, v), 0) - blunt + Math.hypot(Math.max(u, 0), Math.max(v, 0)));
+    q /= Math.sqrt(1 + s * s); if (z > a) return far(Math.max(q, 0), z - a);
+    const u = q + blunt, v = b - z + blunt; return Math.max(z - a, Math.min(Math.max(u, v), 0) - blunt + far(Math.max(u, 0), Math.max(v, 0)));
   };
   /** The point on the surface at z, so many degrees down from the top. */
   const on = (z: number, deg: number): P3 => { const m = M(z), w = W(z), h = T(z) - m; if (deg > 90) return [w, m - (deg - 90) * 1.2, z]; const s = Math.sin(deg * rad), c = Math.cos(deg * rad), k = 1 / ((s / w) ** n + (c / h) ** n) ** (1 / n); return [s * k, m + c * k, z]; };
@@ -64,13 +69,13 @@ function slot(v: Vent, on: (z: number, deg: number) => P3): Sdf {
   const R = Math.max(...p.map((q) => q[3])) + 14, lo = [0, 1, 2].map((i) => Math.min(...p.map((q) => q[i])) - R), hi = [0, 1, 2].map((i) => Math.max(...p.map((q) => q[i])) + R);
   return (x, y, z) => {
     x = Math.abs(x); if (x < lo[0] || y < lo[1] || z < lo[2] || x > hi[0] || y > hi[1] || z > hi[2]) return 14; let d = 1e9;
-    for (let i = 0; i < Math.max(1, p.length - 1); i++) { const a = p[i], b = p[i + 1] ?? a, dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = dx * dx + dy * dy + dz * dz || 1, t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / l, 0, 1); d = Math.min(d, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - a[3] - (b[3] - a[3]) * t); }
+    for (let i = 0; i < Math.max(1, p.length - 1); i++) { const a = p[i], b = p[i + 1] ?? a, dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = dx * dx + dy * dy + dz * dz || 1, t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / l, 0, 1); d = Math.min(d, far(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - a[3] - (b[3] - a[3]) * t); }
     return Math.min(d, 14);
   };
 }
 
 /** Room for the head: snug around the largest of the riders' skulls at every point. */
-export const skull: Sdf = (x, y, z) => { const n = 2.2, a = Math.abs(x) / 80, b = Math.max(0, y - 27) / 98.5, c = Math.abs(z + 2) / 113, k = (a ** n + b ** n + c ** n) ** (1 / n), o = Math.hypot(x, Math.max(0, y - 27), z + 2); return k < 1e-6 ? -78 : o * (1 - 1 / k); };
+export const skull: Sdf = (x, y, z) => { const n = 2.2, a = Math.abs(x) / 80, b = Math.max(0, y - 27) / 98.5, c = Math.abs(z + 2) / 113, k = (a ** n + b ** n + c ** n) ** (1 / n), o = far(x, Math.max(0, y - 27), z + 2); return k < 1e-6 ? -78 : o * (1 - 1 / k); };
 const ears = [1, -1].map((x) => egg([x * 68, -22, -8], [30, 52, 50]));
 
 /** The outside of the shell, before slots and edges, and the finished shell. */
@@ -120,5 +125,5 @@ export function glasses() {
 /** Shell and the rest in one piece, so a helmet is a single draw at every distance. The last one is for its shadow. */
 export function levels(shell: THREE.BufferGeometry, rest: THREE.BufferGeometry, eyes: THREE.BufferGeometry | null, trial: boolean) {
   const extra = eyes ? [rest, eyes] : [rest], small = (c: number) => mergeGeometries([simplify(shell, c), ...extra.map((g) => simplify(g, c * 0.8))]);
-  const far = simplify(shell, trial ? 0.0147 : 0.013); return [mergeGeometries([shell, ...extra]), small(trial ? 0.0059 : 0.005), far, simplify(far, trial ? 0.034 : 0.03)];
+  const rough = simplify(shell, trial ? 0.0147 : 0.013); return [mergeGeometries([shell, ...extra]), small(trial ? 0.0059 : 0.005), rough, simplify(rough, trial ? 0.034 : 0.03)];
 }
