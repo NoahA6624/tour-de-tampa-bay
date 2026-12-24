@@ -83,7 +83,7 @@ const wedge = (front: [number, number][], back: [number, number][], seams: [numb
 /** Solid middle of the fork under the head tube, and the dark line between the two. */
 const crown = (front: [number, number][], back: [number, number][], w: number): Tube[] => [
   { name: "crown", group: "fork", blend: 9, ends: ["flat", "flat"], paint: FRAME, stops: outline(front, back, [{ w, nose: 0.5, back: 3 }]) },
-  { name: "race", paint: INK.matte, stops: outline([[front[0][0] - 5, front[0][1] - 4], [front[0][0] - 7, front[0][1] + 5]], [[back[0][0] + 5, back[0][1] - 4], [back[0][0] + 4, back[0][1] + 5]], [{ w: w - 7, nose: 0.5, back: 3 }]) },
+  { name: "race", paint: INK.matte, stops: outline([[front[0][0] - 2, front[0][1] - 10], [front[0][0] - 6, front[0][1] + 5]], [[back[0][0] + 5, back[0][1] - 10], [back[0][0] + 1, back[0][1] + 5]], [{ w: w - 5, nose: 0.5, back: 3 }]) },
 ];
 const RED = { maker: "sram", rings: [54, 41], cassette: CASSETTE.sram } as const;
 
@@ -157,7 +157,7 @@ const ADDICT: BikeSpec = {
 // ---------------------------------------------------------------- Plasma RC TT
 const plasmaSeat = outline([[30, 0], [-20, 135], [-49, 190], [-62, 217], [-92, 295], [-99, 330], [-108, 420], [-114, 466], [-118, 498]], [[-40, 0], [-70, 135], [-83, 190], [-93, 217], [-138, 295], [-155, 330], [-164, 420], [-171, 466], [-176, 498]], [foil(46), foil(36), foil(31), foil(29), foil(28), foil(27), foil(27), foil(28), foil(29)]);
 const plasmaTop = outline([[-148, 468], [-60, 477], [40, 477], [200, 474], [280, 468], [380, 440]], [[-150, 498], [-60, 499], [40, 499], [200, 499], [280, 499], [380, 497]], [box(28), box(31), box(32), box(34), box(35), box(36)]);
-const plasmaFork = outline([[464, 407], [480, 366], [505, 302], [552, 200], [585, 130], [604, 78], [607, 56]], [[393, 391], [404, 354], [430, 302], [490, 200], [529, 130], [558, 78], [569, 53]], [{ ...foil(29), x: 12, front: 3 }, { ...foil(24), x: 24 }, { ...foil(17), x: 35 }, { ...foil(13), x: 44 }, { ...foil(12), x: 51 }, { ...foil(12), x: 56 }, { ...foil(12), x: 57 }]);
+const plasmaFork = outline([[464, 407], [471, 389], [480, 366], [505, 302], [552, 200], [585, 130], [604, 78], [607, 56]], [[393, 391], [397, 375], [404, 354], [430, 302], [490, 200], [529, 130], [558, 78], [569, 53]], [{ ...foil(29), x: 12, front: 3 }, { ...foil(24), x: 24, front: 3 }, { ...foil(20), x: 29.5 }, { ...foil(17), x: 35 }, { ...foil(13), x: 44 }, { ...foil(12), x: 51 }, { ...foil(12), x: 56 }, { ...foil(12), x: 57 }]);
 const plasmaStay = along([[69, -406, 72], [64, -374, 90], [52, -305, 150], [38, -239, 210], [29, -180, 264], [17, -135, 303], [6, -112, 318]], [{ w: 11, d: 28, back: 3 }, { w: 11, d: 29, back: 3 }, { w: 10, d: 31, back: 3 }, { w: 10, d: 33, back: 3 }, { w: 11, d: 34, back: 3 }, { w: 14, d: 35 }, { w: 15, d: 35 }]);
 /**
  * Plasma RC TT. Not in the catalogue, so the game does not show it. Two things switch it on: this bike moves from
@@ -175,7 +175,7 @@ const PLASMA: BikeSpec = {
     { name: "seat", group: "frame", blend: 15, clear: { wheel: "rear", gap: 8 }, ends: ["open", "flat"], paint: split(plasmaSeat, 2, FRAME, DARK), stops: plasmaSeat },
     { name: "seatstay", group: "frame", blend: 11, mirror: true, ends: ["round", "open"], paint: split(plasmaStay, 2, FRAME, DARK), stops: plasmaStay },
     { name: "chainstay", group: "frame", blend: 13, mirror: true, ends: ["round", "open"], paint: FRAME, stops: along([[69, -418, 67], [67, -382, 60], [52, -260, 40], [34.5, -120, 14], [26, -30, 2]], [{ w: 12, d: 30 }, { w: 12, d: 35, back: 3, front: 3 }, { w: 13, d: 46, back: 3, front: 3 }, { w: 16, d: 52, back: 3, front: 3 }, { w: 22, d: 54 }]) },
-    { name: "fork", group: "fork", blend: 9, mirror: true, ends: ["open", "round"], paint: split(plasmaFork, 2, FRAME, DARK), stops: plasmaFork },
+    { name: "fork", group: "fork", blend: 9, mirror: true, ends: ["open", "round"], paint: split(plasmaFork, 3, FRAME, DARK), stops: plasmaFork },
     ...crown([[464, 407], [473, 393]], [[393, 391], [398, 372]], 38),
     { name: "post", paint: DARK, ends: ["open", "flat"], stops: outline([[-116, 470], [-122, 504], [-139, 650], [-144, 692]], [[-168, 470], [-174, 504], [-193, 650], [-198, 690]], [foil(21)]) },
     // Black cover that carries the level line on to the bar.
