@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { BIKES, bikeById } from "../src/sim/bikes";
 import { makeRider } from "../src/sim/ride";
-import { bikeShape, BIKE_SPECS } from "../src/world/bikes";
+import { bikeShape } from "../src/world/bikes";
 import { BUDGET, palette } from "../src/world/bikes/build";
 import { CRANK } from "../src/world/bikes/parts";
 import { paintwork, repaint } from "../src/world/bikes/skin";
@@ -47,7 +47,7 @@ function show() {
     put(made.bike[level], 0, 0, 0); put(made.front[level], 0, 0.335, made.axles.front); put(made.rear[level], 0, 0.335, made.axles.rear); put(made.crank[level], 0, 0.27, 0).rotation.x = a; if (level < 2) for (const s of [1, -1]) put(made.pedal[level], s * 0.11, 0.27 - s * Math.cos(a) * CRANK, -s * Math.sin(a) * CRANK);
   }
   scene.add(model); aim();
-  const n = (g: THREE.BufferGeometry) => g.index!.count / 3, over = (k: "bike" | "front" | "rear" | "crank", most: number) => (made.raw[k][level] > most ? ` (made ${made.raw[k][level]}, cut to fit ${most})` : ""), text = `bike ${n(made.bike[level])}${over("bike", BUDGET.bike[level])} · wheels ${n(made.front[level])}${over("front", BUDGET.wheel[level])} + ${n(made.rear[level])}${over("rear", BUDGET.wheel[level])} · crank ${n(made.crank[level])}${over("crank", BUDGET.crank[level])} triangles · built in ${ms.toFixed(0)} ms${BIKE_SPECS[b.id].chart.source === "starter" ? " · STARTER" : ""}`;
+  const n = (g: THREE.BufferGeometry) => g.index!.count / 3, over = (k: "bike" | "front" | "rear" | "crank", most: number) => (made.raw[k][level] > most ? ` (made ${made.raw[k][level]}, cut to fit ${most})` : ""), text = `bike ${n(made.bike[level])}${over("bike", BUDGET.bike[level])} · wheels ${n(made.front[level])}${over("front", BUDGET.wheel[level])} + ${n(made.rear[level])}${over("rear", BUDGET.wheel[level])} · crank ${n(made.crank[level])}${over("crank", BUDGET.crank[level])} triangles · built in ${ms.toFixed(0)} ms`;
   document.getElementById("note")!.textContent = text; Object.assign(window, { ready: true, note: text });
 }
 let at = V(0, 0, 0), orbit = new THREE.Spherical();

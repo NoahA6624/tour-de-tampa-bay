@@ -30,6 +30,9 @@ describe.each(BIKES.map((b) => [b.id, b] as const))("%s", (id, bike) => {
     if (spec.letters?.some((l) => l.art.w >= 150 && l.side !== "front")) expect(words(made.bike[2]), "frame").toBeGreaterThan(0);
     for (const k of ["front", "rear"] as const) if (spec.wheels[k].disc?.face || spec.wheels[k].art?.some((a) => a.art.w >= 90)) expect(words(made[k][2]), k).toBeGreaterThan(0);
   });
+  it("shows its chainring from both sides in every level", () => {
+    for (const g of made.crank) { const P = g.attributes.position, N = g.attributes.normal, sides = new Set<number>(); for (let i = 0; i < P.count; i++) if (Math.abs(N.getX(i)) > 0.9 && Math.hypot(P.getY(i), P.getZ(i)) > 0.09 && P.getX(i) < -0.03 && P.getX(i) > -0.055) sides.add(Math.sign(N.getX(i))); expect([...sides].sort()).toEqual([-1, 1]); }
+  });
   it("leaves the tyres room to turn", () => {
     const P = made.bike[0].attributes.position; let worst = 1e9, where = "";
     for (let i = 0; i < P.count; i++) { if (Math.abs(P.getX(i)) > 0.0145) continue; for (const z of [made.axles.front, made.axles.rear]) { const d = Math.hypot(P.getY(i) - TYRE, P.getZ(i) - z); if (d > 0.27 && d - TYRE < worst) { worst = d - TYRE; where = [P.getX(i), P.getY(i) - BB, P.getZ(i)].map((v) => Math.round(v * 1000)).join(); } } }
