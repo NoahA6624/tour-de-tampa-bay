@@ -75,7 +75,7 @@ export function showMenu(root: HTMLElement, s: Settings, hub: DeviceHub, recover
     const ride = () => {
       page.replaceChildren(head("Ride", "Pick a route. Ride it alone or with company."), cards("free"),
         el("div", { className: "cols" }, part("Company", row("Riders with you", select(Array.from({ length: 10 }, (_, i) => [i, i ? `${i}` : "None, ride alone"]), s.partners, (v) => { s.partners = v; save(); draw(); })), ...(s.partners ? [row("Their effort (W/kg)", num(() => s.partnerWkg, (v) => { s.partnerWkg = v; }, 1, 6))] : [])),
-          part("Bike", row("Bike", select([[false, bikeName(s.bike)], ...(s.ttBike ? [[true, bikeName(s.ttBike)] as [boolean, string]] : [])], s.aeroRide && !!s.ttBike, (v) => { s.aeroRide = v; save(); draw(); }), true), ...(s.aeroRide && s.ttBike ? [hint("A time trial bike gets no draft and corners a little slower.")] : [])), conditions()),
+          part("Bike", row("Bike", select([[false, bikeName(s.bike)], ...(s.ttBike ? [[true, bikeName(s.ttBike)] as [boolean, string]] : [])], s.aeroRide && !!s.ttBike, (v) => { s.aeroRide = v; save(); draw(); }), true), ...(s.aeroRide && s.ttBike ? [hint("A time trial bike gets no draft.")] : [])), conditions()),
         foot(act("Back", () => show(home)), act("Preview course", () => { s.mode = "free"; leave({ go: "preview" }); }), act("Ride", () => { s.mode = "free"; leave({ go: "ride" }); }, "go")));
     };
 

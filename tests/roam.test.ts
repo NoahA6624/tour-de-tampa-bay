@@ -11,15 +11,15 @@ const PLACES = [...new Set(IDS.map(placeOf))], NETS: Record<string, Network> = O
 /** Each course as it is raced, and as a part of the open roads. */
 const W = Object.fromEntries(IDS.map((id) => { const net = NETS[placeOf(id)]; return [id, { course: new Course(read(id, "course") as CourseData), net, loop: net.loops.find((q) => q.id === id)! }]; }));
 const ENV = { rho: 1.18, windX: 0, windZ: 0 };
-const start = (id: string, at = 0) => { const roam = new Roam(W[id].net, W[id].loop, at), p = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = new Ride(roam, ENV, p, { cornerBraking: true, segments: true }); p.power = 260; p.lateral = p.lateralGoal = 2; roam.head(roam.loop); roam.follow(0); ride.place(); return { roam, ride, p }; };
+const start = (id: string, at = 0) => { const roam = new Roam(W[id].net, W[id].loop, at), p = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = new Ride(roam, ENV, p, { cornerBraking: false, segments: true }); p.power = 260; p.lateral = p.lateralGoal = 2; roam.head(roam.loop); roam.follow(0); ride.place(); return { roam, ride, p }; };
 /** Asks for the way somewhere, and turns round if that is shorter. */
 const aim = (roam: Roam, goal: Portal | Loop, s: number, v: number) => { roam.head(goal); const at = roam.behind(s, v); if (at !== null) roam.turnBack(s, v, s, at); };
-/** Rides on, and fails on any jump: the rider may not move faster than their speed allows, nor swing round at once. */
+/** Rides on, and fails on any jump: the rider may not move faster than their speed allows, nor swing round tighter than a street corner. */
 const go = (q: ReturnType<typeof start>, steps: number, each?: () => boolean | void) => {
   let { x, z } = q.p, h = Math.atan2(q.p.pose.tz, q.p.pose.tx), y = q.p.pose.y;
   for (let i = 0; i < steps; i++) {
     q.ride.step(0.05); q.roam.follow(q.p.s); const d = Math.hypot(q.p.x - x, q.p.z - z), h2 = Math.atan2(q.p.pose.tz, q.p.pose.tx), turn = Math.abs(Math.atan2(Math.sin(h2 - h), Math.cos(h2 - h)));
-    if (d > q.p.v * 0.05 * 1.9 + 0.12 || turn > 0.2 || Math.abs(q.p.pose.y - y) > 0.16 || Number.isNaN(q.p.v)) throw new Error(`jump at ${q.p.s.toFixed(1)} on ${q.roam.name(q.p.s)}: moved ${d.toFixed(2)} at ${q.p.v.toFixed(1)} m/s, turned ${turn.toFixed(2)}, rose ${(q.p.pose.y - y).toFixed(2)}`);
+    if (d > q.p.v * 0.05 * 1.9 + 0.12 || turn > Math.max(0.2, q.p.v * 0.05 * 0.45) || Math.abs(q.p.pose.y - y) > 0.16 || Number.isNaN(q.p.v)) throw new Error(`jump at ${q.p.s.toFixed(1)} on ${q.roam.name(q.p.s)}: moved ${d.toFixed(2)} at ${q.p.v.toFixed(1)} m/s, turned ${turn.toFixed(2)}, rose ${(q.p.pose.y - y).toFixed(2)}`);
     ({ x, z } = q.p); h = h2; y = q.p.pose.y; if (each?.()) return true;
   }
   return false;
@@ -75,12 +75,19 @@ describe("free ride roads", () => {
   it("counts the other course once the rider is on it and follows none", () => {
     const q = start("prologue", 700); q.roam.head(null); let last: unknown = null; expect(go(q, 9000, () => { const j = q.roam.next; if (j && j !== last) { last = j; const k = j.options.findIndex((o) => o.other); if (k >= 0) q.roam.choose(k); } return q.roam.loop.id === "north-loop"; })).toBe(true); expect(q.roam.station(q.p.s)).not.toBeNull();
   });
+  it.each(IDS)("%s: only a real bend counts as one, also where two streets meet", (id) => {
+    const q = start(id), end = W[id].course.length; let last = Math.atan2(q.p.pose.tz, q.p.pose.tx), at = 0; const heads: number[] = [last];
+    for (let s = 1; s < end; s++) { q.roam.follow(s); const p = q.roam.pose(s), h = Math.atan2(p.tz, p.tx); at += Math.atan2(Math.sin(h - last), Math.cos(h - last)); last = h; heads.push(at); if (Math.abs(p.curv) > 0.25) expect(Math.abs(at - (heads[Math.max(1, s - 12)] ?? at)), `${s} m on ${q.roam.name(s)}`).toBeGreaterThan(0.4); expect(q.roam.turning(s)).toBeGreaterThan(30); }
+  }, 60000);
+  it("riders slow down to turn round, and only then", () => {
+    const q = start("prologue", 600); go(q, 400); const before = q.p.v; q.roam.turnBack(q.p.s, q.p.v); let least = 99; go(q, 300, () => { least = Math.min(least, q.p.v); }); expect(before).toBeGreaterThan(9); expect(least).toBeGreaterThan(4.5); expect(least).toBeLessThan(6.5);
+  });
   it("sprints and laps only count on the course, ridden the right way", () => {
     const q = start("prologue", W.prologue.course.length - 300); go(q, 1100); expect(q.ride.laps.length).toBe(0); q.roam.turnBack(q.p.s, q.p.v); go(q, 1600); expect(q.ride.laps.length).toBe(0);
   });
   it.each(IDS)("%s: a lap and its sprints take as long as on the closed course", (id) => {
     const lap = (open: boolean) => {
-      const q = start(id), { course } = W[id], p = open ? q.p : makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = open ? q.ride : new Ride(course, ENV, p, { cornerBraking: true, segments: true }); p.power = 420; p.lateral = p.lateralGoal = 2; ride.place();
+      const q = start(id), { course } = W[id], p = open ? q.p : makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = open ? q.ride : new Ride(course, ENV, p, { cornerBraking: false, segments: true }); p.power = 420; p.lateral = p.lateralGoal = 2; ride.place();
       for (let i = 0; i < 60000 && ride.laps.length < 1; i++) { ride.step(0.1); if (open) q.roam.follow(p.s); } return { laps: ride.laps, results: ride.results.map((r) => r.segment.name) };
     }, open = lap(true), closed = lap(false);
     // In the open the rider keeps to their lane, so tight corners cost a little more than on the racing line.

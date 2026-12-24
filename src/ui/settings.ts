@@ -16,7 +16,7 @@ export interface Settings extends Rider {
   quality: Quality; difficulty: number; /** Lighter pedals behind other riders. */ softDraft: boolean; slowCorners: boolean; /** The bike finds its own way; the arrow keys still work. */ autoSteer: boolean; /** Power and heart rate along the bottom of the screen. */ graph: boolean;
 }
 const RIDER: Rider = { name: "You", weightKg: 75, heightM: 1.78, ftp: 240, maxHr: 0 };
-export const DEFAULTS: Settings = { ...RIDER, bike: "tarmac-sl8", ttBike: BIKES.find((b) => b.kind === "tt")!.id, aeroRide: false, fit: "amateur", ttKit: false, kit: "stpete", imperial: true, weather: "live", course: "prologue", mode: "free", type: "road", laps: 1, minutes: 0, teams: 8, perTeam: 5, ability: "cat4", tactics: "cat4", role: "helper", win: "auto", partners: 4, partnerWkg: 2.6, windMs: 2, windFrom: 60, tempC: 24, quality: "high", difficulty: 1, softDraft: false, slowCorners: false, autoSteer: true, graph: true };
+export const DEFAULTS: Settings = { ...RIDER, bike: "tarmac-sl8", ttBike: BIKES.find((b) => b.kind === "tt")!.id, aeroRide: false, fit: "amateur", ttKit: false, kit: "stpete", imperial: true, weather: "live", course: "prologue", mode: "free", type: "road", laps: 1, minutes: 0, teams: 8, perTeam: 5, ability: "cat4", tactics: "cat4", role: "helper", win: "auto", partners: 4, partnerWkg: 2.6, windMs: 2, windFrom: 60, tempC: 24, quality: "high", difficulty: 1, softDraft: true, slowCorners: false, autoSteer: true, graph: true };
 const KEY = "totb-settings-2", RIDER_KEY = "totb-rider-1", stored = (k: string) => { try { return JSON.parse(store.get(k) ?? "{}"); } catch { return {}; } };
 /** The settings as this tab last read or saved them. */
 let last: Partial<Settings> = {};

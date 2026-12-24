@@ -65,6 +65,8 @@ export class Course {
     const f = this.wrap(s) / this.d.step, i = Math.floor(f) % this.n;
     return a[i] + (a[(i + 1) % this.n] - a[i]) * (f - Math.floor(f));
   }
+  /** Speed at which the road can be turned round on. Only open roads have such turns. */
+  turning(_s: number): number { return Infinity; }
   limit(s: number, grip: number) { return this.lerp(this.limits(grip), s); }
   /** Course metres gained per metre ridden: more than 1 on the inside of a bend, less on the outside. */
   gain(s: number, lateral: number) { return 1 / Math.max(0.5, 1 - this.lerp(this.centre, s) * lateral); }

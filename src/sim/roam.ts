@@ -1,6 +1,6 @@
 import { Course, type CourseData, type Pose } from "./course";
 import { Loop, Route, runOf, TURN, type Arm, type Network, type Portal, type Street } from "./network";
-import { cornerLimits } from "./physics";
+import { cornerLimits, G } from "./physics";
 
 export type Turn = "left" | "straight" | "right";
 export interface Option { arm: Arm; turn: Turn; name: string; /** Where it leads, for a road to another place. */ to?: string; /** Stays on the course being followed. */ course: boolean; /** Another course that turns off this way. */ other?: Loop }
@@ -12,6 +12,8 @@ interface Laid extends Junction { street: Street; dir: 1 | -1; /** The way to ta
 export interface Shift { cos: number; sin: number; x: number; y: number; z: number }
 
 const AHEAD = 420, KEEP = 160, PIECE = 500, UTURN = 2.4, BEND = 24;
+/** Speed for turning round in the road, m/s, whether or not riders slow down for other bends. */
+const ROUND = 5.5;
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Where to ride: along a course, to another place, or nowhere in particular. */
@@ -25,6 +27,8 @@ export class Roam extends Course {
   /** Distance of the first stored metre. */
   private base = 0; private X: number[] = []; private Y: number[] = []; private Z: number[] = []; private W: number[] = []; private line: number[] = []; private on: Spot[] = [];
   private curv = new Float32Array(0); private mid = new Float32Array(0); private lim = new Map<number, Float32Array>();
+  /** Bends made by turning round, and the speeds they allow. */
+  private spin: Float32Array = new Float32Array(0); private slow: Float32Array | null = null;
   /** Where the laid road ends: the last street, how far along it, and which way. */
   private tip!: Spot;
   private laid: Laid[] = []; goal: Goal = null; private routes = new Map<Portal | Loop, Route>();
@@ -52,6 +56,7 @@ export class Roam extends Course {
   override limit(s: number, grip: number) {
     let l = this.lim.get(grip); if (!l) this.lim.set(grip, (l = cornerLimits(this.curv, 1, false, grip))); const f = this.i(s), i = Math.floor(f); return l[i] + (l[i + 1] - l[i]) * (f - i);
   }
+  override turning(s: number) { this.slow ??= cornerLimits(this.spin, 1, false, (ROUND * ROUND) / UTURN / G); const f = this.i(s), i = Math.floor(f), l = this.slow; return l[i] + (l[i + 1] - l[i]) * (f - i); }
   override gain(s: number, lateral: number) { const f = this.i(s), i = Math.floor(f); return 1 / Math.max(0.5, 1 - (this.mid[i] + (this.mid[i + 1] - this.mid[i]) * (f - i)) * lateral); }
   override latLon(x: number, z: number) { return this.loop.course.latLon(x, z); }
 
@@ -158,15 +163,16 @@ export class Roam extends Course {
 
   /** Bend of every laid metre, for the middle of the road and for the line the rider takes. */
   private measure() {
-    const n = this.X.length, mid = new Float32Array(n), own = new Float32Array(n), { X, Z, line } = this, U = new Float32Array(n), V = new Float32Array(n);
+    const n = this.X.length, mid = new Float32Array(n), own = new Float32Array(n), spin = new Float32Array(n), { X, Z, line } = this, U = new Float32Array(n), V = new Float32Array(n);
     for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), x = X[b] - X[a], z = Z[b] - Z[a], l = Math.hypot(x, z) || 1; U[i] = X[i] - (z / l) * line[i]; V[i] = Z[i] + (x / l) * line[i]; }
     const turn = (x: ArrayLike<number>, z: ArrayLike<number>, i: number) => { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3), ux = x[i] - x[a], uz = z[i] - z[a], vx = x[b] - x[i], vz = z[b] - z[i], p = Math.hypot(ux, uz), q = Math.hypot(vx, vz); return p * q > 0.5 ? { a: Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz), far: (p + q) / 2, steps: Math.max(1, (b - a) / 2) } : { a: 0, far: 1, steps: 1 }; };
     for (let i = 0; i < n; i++) {
-      if (this.on[i].dir !== this.on[Math.min(n - 1, i + 8)].dir || this.on[i].dir !== this.on[Math.max(0, i - 8)].dir) { own[i] = -1 / UTURN; continue; }       // turning on the spot
+      // Turning on the spot: the same street the other way. Two streets that meet can also run in opposite directions, on a straight road.
+      const q = this.on[i]; if ([this.on[Math.min(n - 1, i + 8)], this.on[Math.max(0, i - 8)]].some((o) => o.street === q.street && o.dir !== q.dir)) { own[i] = spin[i] = -1 / UTURN; continue; }
       const m = turn(X, Z, i), o = turn(U, V, i); mid[i] = m.a / m.steps; own[i] = o.a / o.far;
     }
     const soft = new Float32Array(n); for (let i = 0; i < n; i++) { let sum = 0, k = 0; for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { sum += own[j]; k++; } soft[i] = sum / k; }
-    this.mid = mid; this.curv = soft; this.lim.clear();
+    this.mid = mid; this.curv = soft; this.spin = spin; this.slow = null; this.lim.clear();
   }
 
   /** Call every step: lays more road and forgets what is far behind. `first` is the leading rider's distance, `last` the furthest back. */

@@ -26,7 +26,7 @@ export class DeviceHub {
   /** 0-1: share of the real gradient sent to the trainer, like Zwift's trainer difficulty. */
   difficulty = 1;
   /** Ease the trainer's air resistance while drafting, so the shelter can be felt in the legs. */
-  feelDraft = false;
+  feelDraft = true;
   private read: Partial<Record<"power" | "meter" | "hr" | "cadence" | "crank", Reading>> = {};
   private cranks: Partial<Record<Role, CrankState>> = {};
   private send: ((t: Terrain) => Promise<void>) | null = null;

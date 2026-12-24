@@ -32,7 +32,7 @@ The builder finds the smoothest line through each bend inside the kerbs: outside
 - **Slope:** the road's, times the trainer difficulty.
 - **Air:** density times drag area, in kg/m. The trainer applies the one half of the drag formula itself. No published text was found that says so outright: it follows from the defaults other apps use (0.4 to 0.6), which would be far too much for one rider otherwise.
 - **Wind:** a headwind makes it harder. A tailwind is left out, because it would take the resistance away and leave the rider without a big enough gear. The rider still goes faster on screen.
-- **Draft:** left out unless *Feel the draft* is on, as on Zwift.
+- **Draft:** the air gets lighter behind a wheel, unless *Feel the draft* is off.
 
 ## Checked against real races
 
