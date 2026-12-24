@@ -1,3 +1,4 @@
+import { square } from "./steps";
 import * as THREE from "three";
 import { COPY_SHADOW, SHADOW_LAYER } from "./detail";
 
@@ -13,7 +14,7 @@ const CELL = 50;
 export class Scatter {
   readonly near: THREE.InstancedMesh; readonly far: THREE.InstancedMesh | null; readonly mid: THREE.InstancedMesh | null; private casters: (THREE.InstancedMesh | null)[] = []; private dMid: number;
   private lastX = 1e9; private lastZ = 1e9; private lastA = 9;
-  private cells = new Map<string, number[]>(); private pose: Float32Array;
+  private cells = new Map<number, number[]>(); private pose: Float32Array;
   constructor(readonly spots: Spot[], near: THREE.BufferGeometry, far: THREE.BufferGeometry | null, mat: THREE.Material, readonly dNear: number, readonly dFar: number, opts: { shadow?: boolean; /** Simpler shape that casts the shadow. */ caster?: THREE.BufferGeometry; /** Lighter model from this distance up to dNear. */ mid?: { shape: THREE.BufferGeometry; from: number }; maxNear: number; maxFar: number }) {
     const make = (g: THREE.BufferGeometry, n: number) => {
       const m = new THREE.InstancedMesh(g.clone(), mat, n); m.frustumCulled = false; m.count = 0; m.receiveShadow = true;
@@ -31,7 +32,7 @@ export class Scatter {
     this.far = far ? make(far, Math.min(spots.length, opts.maxFar) || 1) : null;
     if (this.far) this.far.renderOrder = 1;   // after what stands nearer and may hide it
     this.pose = new Float32Array(spots.length * 16); const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), z = new THREE.Vector3();
-    spots.forEach((s, i) => { m.compose(p.set(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot), z.set(s.sx, s.sy, s.sx)).toArray(this.pose, i * 16); const k = `${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`; (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(i); });
+    spots.forEach((s, i) => { m.compose(p.set(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot), z.set(s.sx, s.sy, s.sx)).toArray(this.pose, i * 16); const k = square(Math.floor(s.x / CELL), Math.floor(s.z / CELL)); (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(i); });
   }
   mirrored = true;
   get meshes() { return [this.near, this.mid, ...this.casters, this.far].filter((m) => m !== null); }
@@ -44,7 +45,7 @@ export class Scatter {
     // Nearest squares first: what is close hides what is behind it before that gets shaded, and when more is in view than fits, the farthest is left out.
     const order: [number, number[]][] = [];
     for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) {
-      const cell = this.cells.get(`${i},${j}`); if (!cell) continue; const dx = (i + 0.5) * CELL - cam.x, dz = (j + 0.5) * CELL - cam.z, d = Math.hypot(dx, dz);
+      const cell = this.cells.get(square(i, j)); if (!cell) continue; const dx = (i + 0.5) * CELL - cam.x, dz = (j + 0.5) * CELL - cam.z, d = Math.hypot(dx, dz);
       if (d < reach + CELL && (d < 50 + CELL || dx * dirX + dz * dirZ > d * 0.45 - CELL)) order.push([d, cell]);
     }
     order.sort((a, b) => a[0] - b[0]);

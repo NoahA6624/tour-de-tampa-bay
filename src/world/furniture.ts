@@ -1,3 +1,4 @@
+import { keep } from "./steps";
 import * as THREE from "three";
 import type { Course } from "../sim/course";
 import { rng } from "../sim/profiles";
@@ -101,17 +102,19 @@ function person(detail: boolean): THREE.BufferGeometry {
   return s.build();
 }
 
-export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }, lights: [number, number, Light][] = [], open = false) {
+const crowd = keep<THREE.BufferGeometry>();
+export function* buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, Uint8Array], race: boolean, water: { boats: number[][]; piers: number[][]; viaducts?: Viaduct[] }, lights: [number, number, Light][] = [], open = false) {
   const g = new THREE.Group(), { d, n } = course, hw = d.roadHalfWidth, city = (d.city ?? "St. Petersburg").toUpperCase(), zones = planZones(course, gaps, race, open), time = { value: 0 }, r = rng(77), ROWS = sponsorsFor(d.city).length;
   const STEEL = std({ color: 0xb9bec2, metalness: 0.75, roughness: 0.38 }), steel = STEEL, DARK = std({ color: 0x23272b, metalness: 0.5, roughness: 0.5 });
 
+  yield;
   // ---- barriers with sponsor boards
   const spots = barrierSpots(course, zones), signs: Spot[] = [...spots, ...spots.filter((s) => s.shared).map((s) => ({ ...s, rot: s.rot + Math.PI }))], fans: Spot[] = [], LEN = 2.5;
   const shirts = [0xd94f3d, 0xf2c230, 0x1b7fa6, 0xf2f2f2, 0x2a2f45, 0x0a9396, 0xe98a2b, 0x7fb069, 0xe56b8a, 0x5a5f69, 0xffffff];
   for (const k of [0, 1] as const) {
     const side = k ? 1 : -1;
     for (let s = 0; s < d.length; s += LEN) {
-      const i = Math.floor(s / d.step) % n;
+      const i = Math.floor(s / d.step) % n; if (i % 100 === 0) yield;
       const want = zones.crowd[k][i] * LEN; let count = Math.floor(want) + (r() < want % 1 ? 1 : 0);
       while (count-- > 0) {
         const q = course.pose(s + r() * LEN), u = side * (hw + 0.55 + (zones.crowd[k][i] > 0.5 ? r() * 1.9 : 0.8 + r() * 1.6)), x = q.x - q.tz * u, z = q.z + q.tx * u;
@@ -128,6 +131,7 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   if (!open) boardMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst;").replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.y = (vMapUv.y + float(${ROWS - 1}) - aInst.y) / float(${ROWS});`); };
   const fences = [new Scatter(spots, frame.build(), farFrame, steel, 45, 260, { shadow: true, maxNear: 160, maxFar: 420 }), new Scatter(signs, board, null, boardMat, 420, 420, { maxNear: 900, maxFar: 0 })];
 
+  yield;
   // ---- spectators
   const fanMat = std({ vertexColors: true, roughness: 0.85 });
   fanMat.onBeforeCompile = (s) => {
@@ -137,8 +141,9 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
       .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .32 + .95*fract(aInst.x*7.3);")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (uv.x > 1.5) { float up = keen*step(.62, aInst.x); float yy = position.y - 1.395, zz = position.z; float a = up*(2.5+.35*sin(ph*1.7+sign(position.x))); transformed.y = mix(transformed.y, transformed.y - yy + yy*cos(a) + zz*sin(a), up); transformed.z = mix(zz, zz*cos(a) - yy*sin(a), up); } transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
   };
-  const crowds = [0, 1, 2].map((v) => { const body = spectator(v); return new Scatter(fans.filter((f) => Math.floor(f.seed * 97) % 3 === v), body, person(false), fanMat, 34, 260, { shadow: true, caster: simplify(body, 0.06), mid: { shape: simplify(body, 0.045), from: 12 }, maxNear: 90, maxFar: 420 }); });
+  const crowds: Scatter[] = []; for (const v of [0, 1, 2]) { yield; const body = crowd(`body${v}`, () => spectator(v)); yield; const caster = crowd(`caster${v}`, () => simplify(body, 0.06)); yield; const mid = crowd(`mid${v}`, () => simplify(body, 0.045)); yield; crowds.push(new Scatter(fans.filter((f) => Math.floor(f.seed * 97) % 3 === v), body, person(false), fanMat, 34, 260, { shadow: true, caster, mid: { shape: mid, from: 12 }, maxNear: 90, maxFar: 420 })); }
 
+  yield;
   // ---- gantries
   const truss = (x: number, y0: number, y1: number, z: number, s: Shape) => { for (const a of [-0.2, 0.2]) for (const b of [-0.2, 0.2]) s.add(new THREE.BoxGeometry(0.06, y1 - y0, 0.06), 0xffffff, at(x + a, (y0 + y1) / 2, z + b)); for (let y = y0 + 0.3; y < y1; y += 0.5) s.add(new THREE.BoxGeometry(0.44, 0.035, 0.44), 0xffffff, at(x, y, z)); };
   const pieces: Piece[] = [], piece = (s: number, make: () => THREE.Object3D) => { if (open) return; const p = course.pose(s); pieces.push({ x: p.x, z: p.z, r: 10, own: true, mirror: true, make }); };
@@ -180,6 +185,7 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
     return g;
   });
 
+  yield;
   // ---- lamp posts with event flags
   const lamp = new Shape(); lamp.add(new THREE.CylinderGeometry(0.055, 0.1, 6.4, 8), 0x20262a, at(0, 3.2, 0)).add(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 8), 0x20262a, at(0, 0.25, 0)).add(new THREE.SphereGeometry(0.22, 10, 8), 0xf4efe0, at(0, 6.6, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 5.65, 0)).add(new THREE.BoxGeometry(0.85, 0.03, 0.03), 0x20262a, at(0.42, 3.75, 0));
   const kindAt = (s: number) => lights.find(([a, b]) => s >= a * 1000 && s < b * 1000)?.[2] ?? "globe", posts: Record<Light, Spot[]> = { globe: [], mast: [], wood: [], wild: [] }, GAP = { globe: 34, mast: 46, wood: 44, wild: 50 };
@@ -201,9 +207,11 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   flagMat.onBeforeCompile = (s) => { s.uniforms.uTime = time; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv.x = (vMapUv.x + aInst.y)/3.;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.z += sin(uTime*3.+position.y*2.5+aInst.x*20.)*.06*position.x;"); };
   const lampMat = std({ vertexColors: true, roughness: 0.6, metalness: 0.3 }), lamps = [new Scatter(posts.globe, (open ? bare(0) : lamp).build(), null, lampMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.mast, (open ? bare(1) : mast).build(), null, lampMat, 420, 420, { shadow: true, maxNear: 90, maxFar: 0 }), new Scatter(posts.wood, pine.build(), null, lampMat, 450, 450, { shadow: true, maxNear: 60, maxFar: 0 }), new Scatter(open ? [] : poles, new Shape().add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0)).add(new THREE.PlaneGeometry(0.78, 1.85, 3, 6), 0xffffff, at(0.46, 4.7, 0, 0, Math.PI)).build(), null, flagMat, 300, 300, { shadow: true, maxNear: 90, maxFar: 0 })];
 
+  yield;
   // ---- elevated highways
   pieces.push(...buildViaducts(water.viaducts ?? [], hts));
 
+  yield;
   // ---- marina
   const boat = new Shape(), hull = new THREE.CylinderGeometry(0.5, 0.36, 0.17, 12, 1).scale(1, 1, 0.32); boat.add(hull, 0xf5f5f2, at(0, 0.05, 0)).add(new THREE.BoxGeometry(0.34, 0.09, 0.17), 0xe9e9e4, at(-0.05, 0.17, 0)).add(new THREE.BoxGeometry(0.3, 0.035, 0.175), 0x26323a, at(-0.05, 0.185, 0)).add(new THREE.CylinderGeometry(0.006, 0.008, 1.25, 5), 0xd9dcdd, at(0.06, 0.75, 0)).add(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), 0x2c4a7a, at(-0.14, 0.3, 0, 0, 0, Math.PI / 2));
   const fleet = new Scatter(water.boats.map(([x, z, len, a]) => ({ x, y: 0.02, z, rot: -a, sx: len, sy: len, seed: r() })), boat.build(), null, std({ vertexColors: true, roughness: 0.4 }), 900, 900, { shadow: true, maxNear: 260, maxFar: 0 });
