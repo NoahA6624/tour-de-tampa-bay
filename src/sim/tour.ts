@@ -1,3 +1,4 @@
+import { store } from "../account/store";
 import { courseInfo } from "../courses";
 import type { Course } from "./course";
 import { Energy } from "./energy";
@@ -114,12 +115,12 @@ export function overallNow(t: Tour): Overall | null { const all = overall(t); re
 const KEY = "totb-stage-races";
 const sound = (t: Tour) => t?.v === 1 && Array.isArray(t.stages) && t.stages.length > 0 && Array.isArray(t.teams) && t.teams.every((q) => Array.isArray(q?.riders)) && Array.isArray(t.results) && t.results.length <= t.stages.length && t.results.every((q) => Array.isArray(q?.rows) && q.rows.length > 0) && Array.isArray(t.tired);
 function read(): { good: Tour[]; damaged: string | null } {
-  const raw = localStorage.getItem(KEY); if (!raw) return { good: [], damaged: null };
+  const raw = store.get(KEY); if (!raw) return { good: [], damaged: null };
   try { const all = JSON.parse(raw), good = Array.isArray(all) ? all.filter(sound) : []; return { good, damaged: Array.isArray(all) && good.length === all.length ? null : raw }; } catch { return { good: [], damaged: raw }; }
 }
 export function loadTours(): Tour[] { try { return read().good; } catch { return []; } }
 /** Data that cannot be read is put aside before it is replaced, so it could still be rescued. */
-const write = (change: (all: Tour[]) => Tour[]) => { try { const { good, damaged } = read(); if (damaged) localStorage.setItem(`${KEY}-damaged`, damaged); localStorage.setItem(KEY, JSON.stringify(change(good))); return true; } catch { return false; } };
+const write = (change: (all: Tour[]) => Tour[]) => { try { const { good, damaged } = read(); if (damaged) store.set(`${KEY}-damaged`, damaged); store.set(KEY, JSON.stringify(change(good))); return true; } catch { return false; } };
 /** "full" when the browser has no room, "elsewhere" when another tab has already saved this stage or a later one. */
 export function saveTour(t: Tour): "saved" | "full" | "elsewhere" {
   const old = loadTours().find((q) => q.id === t.id), n = t.results.length;
