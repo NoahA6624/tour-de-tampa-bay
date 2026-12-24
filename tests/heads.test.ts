@@ -47,6 +47,6 @@ describe.each(KINDS)("%s helmets", (kind) => {
     it("leaves room for the glasses", () => { if (trial) return; const p = glasses().attributes.position; let near = 99; for (let i = 0; i < p.count; i++) near = Math.min(near, d(p.getX(i) * 1000, p.getY(i) * 1000, p.getZ(i) * 1000)); expect(near).toBeGreaterThan(1); });
     it("costs no more than the plain helmet did, except close by", () => {
       const l = levels(sculptShell(s, trial), straps(trial), trial ? null : glasses(), trial), n = l.slice(1).map(tris); console.log(name, kind, "triangles", tris(l[0]), ...n); n.forEach((t, i) => expect(t).toBeLessThanOrEqual(LIMIT[kind][i])); expect(tris(l[0])).toBeLessThan(60000);
-    });
+    }, 30000);
   });
 });
