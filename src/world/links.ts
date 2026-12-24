@@ -145,7 +145,7 @@ export function buildLinks(net: Network, hts: Heights, noise: THREE.Texture, ope
   // Green signs before the turn, facing the traffic.
   const steel = new THREE.MeshStandardMaterial({ color: 0x9ea4a6, roughness: 0.5, metalness: 0.5 });
   const post = (node: number, way: Arm, text: string, under = "", skip = (_: Street) => false) => { for (const arm of net.arms[node]) {
-    const s = arm.street; if (s === way.street || s.n < 50 || skip(s)) continue; const f = frame(s, arm.out ? 34 : s.n - 35), dir = arm.out ? -1 : 1, tx = f.tx * dir, tz = f.tz * dir, turn = Math.atan2(tx * way.tz - tz * way.tx, tx * way.tx + tz * way.tz), arrow = Math.abs(turn) < 0.6 ? "ahead" : turn < 0 ? "left" : "right", key = `${node},${s.id},${arm.out}`, up = posted.get(key) ?? 0, h = under ? 1.02 : 0.72; posted.set(key, up + h + 0.06);
+    const s = arm.street; if (s === way.street || s.n < 50 || skip(s)) continue; const f = frame(s, arm.out ? 34 : s.n - 35), dir = arm.out ? -1 : 1, tx = f.tx * dir, tz = f.tz * dir, angle = (a: Arm) => Math.atan2(tx * a.tz - tz * a.tx, tx * a.tx + tz * a.tz), turn = angle(way), /** The gentlest way is ahead, as in the turn chooser. */ first = net.arms[node].every((a) => a === arm || Math.abs(angle(a)) >= Math.abs(turn)), arrow = first && Math.abs(turn) < 0.62 ? "ahead" : turn < 0 ? "left" : "right", key = `${node},${s.id},${arm.out}`, up = posted.get(key) ?? 0, h = under ? 1.02 : 0.72; posted.set(key, up + h + 0.06);
     pieces.push({ x: f.x, z: f.z, r: 5, own: true, make: () => { const o = new THREE.Group(), w = Math.max(1.3 + text.length * 0.17, 1.3 + under.length * 0.11), b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), [steel, steel, steel, steel, steel, new THREE.MeshStandardMaterial({ map: board(text, Math.round(w * 300), h * 300, arrow, under), roughness: 0.5 })]), top = 2.14 + up + h; b.position.y = top - h / 2; b.castShadow = true; o.add(b); for (const x of [-w * 0.32, w * 0.32]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, top, 6), steel); l.position.set(x, top / 2, 0.05); l.castShadow = true; o.add(l); } const u = s.hw + 1.1 + w / 2; o.position.set(f.x - tz * u, Math.max(f.y, hts.at(f.x, f.z)), f.z + tx * u); o.rotation.y = Math.atan2(tx, tz); return o; } });
   } }, posted = new Map<string, number>();
   for (const p of net.portals) post(p.street.a, net.arms[p.street.a].find((a) => a.street === p.street)!, p.sign);
@@ -173,6 +173,11 @@ export function* spareRoads(roads: SideRoad[], net: Network): Steps<SideRoad[]> 
     for (let i = 0; i < r.p.length; i += 3) if (clear(r.p[i], r.p[i + 1], r.w / 2)) end(); else p.push(r.p[i], r.p[i + 1], r.p[i + 2]); end(); yield;
   }
   return cut.filter((r) => { let on = 0; const n = r.p.length / 3; for (let i = 0; i < n; i++) if (seen.has(near(r.p[i * 3], r.p[i * 3 + 1]))) on++; return on < n * 0.85; });
+}
+/** Says whether a spot is on the asphalt around a junction, where no grass should grow. */
+export function junctions(net: Network): (x: number, z: number) => boolean {
+  const list = net.data.nodes.flatMap(([x, z], n) => (net.arms[n].length > 2 ? [{ x, z, arms: net.arms[n].map((a) => ({ hw: a.street.hw + 0.4, p: range(0, Math.min(60, a.street.n - 1), 2).map((m) => frame(a.street, a.out ? m : a.street.n - 1 - m)) })) }] : []));
+  return (x, z) => list.some((q) => { const far = Math.hypot(q.x - x, q.z - z); return far < 16 || (far < 62 && q.arms.some(({ hw, p }) => p.some((f) => Math.hypot(f.x - x, f.z - z) < hw))); });
 }
 /** The other roads that can be ridden as openings in the kerb of a course, wide enough for the rounded corners. */
 export const openings = (net: Network, loop: Loop): SideRoad[] => net.streets.filter((s) => !runOf(s, loop)).map((s) => ({ w: s.hw * 2 + 9, c: "", p: Array.from({ length: Math.ceil(s.n / 3) }, (_, i) => [s.x[i * 3], s.z[i * 3], s.y[i * 3]]).flat() }));

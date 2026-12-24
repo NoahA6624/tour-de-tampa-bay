@@ -3,8 +3,8 @@
     python tools/build_network.py [place ...] [--raw data/raw]      ->  public/courses/<place>/network.json
 
 A place is one course, or st-pete, where tools/join_courses.py has put two together. Roads to other places come from
-tools/courses/world.json. Side streets are not opened: only when a tunnel starts away
-from the course does the street in between, from the OpenStreetMap data that tools/fetch_data.py saved, become rideable.
+tools/courses/world.json. No other street is opened, except where a tunnel starts away from the course: then the street in
+between, from the OpenStreetMap data that tools/fetch_data.py saved, becomes rideable.
 """
 import argparse
 import json
@@ -243,7 +243,7 @@ def build(cid):
         if not dead:
             break
         alive -= set(dead)
-    # Free ride links the courses and nothing more: of the streets, only the shortest way from a tunnel to the course stays.
+    # Free ride links the courses and nothing more: of the streets, only the shortest way from a tunnel to a course stays.
     arms = defaultdict(list)
     for e in alive:
         if len(edges[e]) == 5:

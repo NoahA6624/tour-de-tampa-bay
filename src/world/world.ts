@@ -30,7 +30,7 @@ import { buildScenery, type Scenery } from "./signs";
 import { TeamArea } from "./teamarea";
 import { buildTrees } from "./trees";
 import { noHoles } from "./holes";
-import { buildLinks, keepClear, openings, spareRoads } from "./links";
+import { buildLinks, junctions, keepClear, openings, spareRoads } from "./links";
 
 export type Quality = "low" | "medium" | "high";
 const Q = {
@@ -125,7 +125,7 @@ export class World {
     const links = net && holes ? buildLinks(net, hts, noise, holes) : []; await pause(); const land = buildTerrain(course, hts, aerial, files.overview, files.veg, noise, holes, ends, near); await pause();
     const stream = new Stream([...land.pieces, ...links, ...rings.flatMap(({ course: c }, i) => buildRoads(c, i ? [] : roads, gaps[i], noise, i ? files.second!.surfaces : sc.surfaces, i ? [] : sc.oneWay, !!net)), ...houses.pieces, ...furs.flatMap((f) => f.pieces), ...farm.pieces, ...buildScenery(sc, course, hts), ...buildLandmarks(sc.landmarks, buildings, course, hts)]); await pause();
     group.add(land.far, water.mesh, houses.skyline, stream.group, trees.group, ...furs.map((f) => f.group), farm.group); const grass: Grass[] = [];
-    if (this.quality !== "low") for (const [i, { course: c }] of rings.entries()) { const g = i ? new Grass(c, hts, gaps[i], fine!.veg, fine!.photo.mid, fine!.photo.size) : new Grass(c, hts, gaps[i], files.veg); grass.push(g); group.add(g.mesh); }
+    if (this.quality !== "low") { const taken = net ? junctions(net) : () => false; for (const [i, { course: c }] of rings.entries()) { const g = new Grass(c, hts, gaps[i], i ? { veg: fine!.veg, ...fine!.photo } : { veg: files.veg, size: course.d.size, mid: [0, 0] }, taken); grass.push(g); group.add(g.mesh); } }
     // Layer 1 is what the water mirrors.
     for (const g of [houses.skyline, ...trees.mirrored, ...furs.map((f) => f.group)]) g.traverse((o) => o.layers.enable(1));
     const cam = this.camera.position, ticks: Tick[] = [(t) => water.tick(t), (t, dx, dz) => trees.tick(t, cam, dx, dz, k), ...furs.map((f): Tick => (t, dx, dz) => f.tick(t, cam, dx, dz, k)), (_t, dx, dz) => farm.tick(cam, dx, dz, k)];
