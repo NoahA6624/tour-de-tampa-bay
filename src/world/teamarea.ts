@@ -77,14 +77,16 @@ const word = (g: CanvasRenderingContext2D, t: string, x: number, y: number, w: n
 const SPACES = [[256, 0.74, 250, 62], [768, 0.72, 280, 84]];   // for a title sponsor: middle, width and height on chest and back
 const shirts = new Map<string, THREE.CanvasTexture>();
 function shirt(id: string, shorts: string) {
-  const key = `${id}/${shorts}`, made = shirts.get(key); if (made) return made; const team = !id.startsWith("#"), k = team ? kitById(id) : null, { big, small, sponsor } = k ? titles(k) : { big: "", small: "", sponsor: undefined };
+  const key = `${id}/${shorts}`, made = shirts.get(key); if (made) return made; const team = !id.startsWith("#"), k = team ? kitById(id) : null, { big, small, sponsor, second } = k ? titles(k) : { big: "", small: "", sponsor: undefined, second: undefined };
   const c = canvas(k ? 1024 : 64, k ? 512 : 64, (g) => {
     const W = g.canvas.width, H = g.canvas.height, Y = (v: number) => (1 - v) * H; g.fillStyle = k ? k.base : id; g.fillRect(0, 0, W, H); if (!k) { const n = parseInt(id.slice(1), 16) % 5; if (n < 2) { g.fillStyle = n ? "rgba(255,255,255,.75)" : "rgba(10,20,40,.5)"; for (let y = 6; y < 58; y += 12) g.fillRect(0, y, W, 5); } }
     else { g.fillStyle = k.accent; for (const x of [0, 512, 1024]) { g.fillRect(x - 46, 0, 92, H * 0.9); g.fillStyle = k.trim ?? k.accent; g.fillRect(x - 52, 0, 6, H * 0.9); g.fillRect(x + 46, 0, 6, H * 0.9); g.fillStyle = k.accent; } if (sponsor) { for (const [x, y, w, h] of SPACES) { g.fillStyle = sponsor.colors[0]; g.fillRect(x - w / 2, Y(y) - h / 2, w, h); word(g, big, x, Y(y), w - 20, h * 0.8, sponsor.colors[1]); } } else { word(g, k.short, 256, Y(0.74), 250, 52, k.text, k.edge); word(g, big, 768, Y(0.74), 290, 74, k.text, k.edge); } word(g, sponsor ? k.short : small || k.short, 768, Y(0.6), 250, 34, contrast(k.id, k.base)); }
+    if (second) { g.fillStyle = second.colors[0]; g.fillRect(768 - 105, Y(0.15) - 24, 210, 48); word(g, second.name.toUpperCase(), 768, Y(0.15), 196, 36, second.colors[1]); }
     g.fillStyle = shorts; g.fillRect(0, Y(0.075), W, H);
   }), t = textured(c); shirts.set(key, t);
   if (k) void emblem(k).then((i) => { if (i) { const g = c.getContext("2d")!; g.drawImage(i, 256 - 46, 512 * 0.36, 92, 112); g.drawImage(i, 768 - 58, 512 * 0.5, 116, 142); t.needsUpdate = true; } });
-  if (sponsor?.logo) void logo(sponsor.logo).then((i) => { if (i) { const g = c.getContext("2d")!; for (const [x, y, w, h] of SPACES) { g.fillStyle = sponsor.colors[0]; g.fillRect(x - w / 2, (1 - y) * 512 - h / 2, w, h); fitLogo(g, i, x, (1 - y) * 512, w - 14, h - 8); } t.needsUpdate = true; } }); return t;
+  if (sponsor?.logo) void logo(sponsor.logo).then((i) => { if (i) { const g = c.getContext("2d")!; for (const [x, y, w, h] of SPACES) { g.fillStyle = sponsor.colors[0]; g.fillRect(x - w / 2, (1 - y) * 512 - h / 2, w, h); fitLogo(g, i, x, (1 - y) * 512, w - 14, h - 8); } t.needsUpdate = true; } });
+  if (second?.logo) void logo(second.logo).then((i) => { if (i) { const g = c.getContext("2d")!; g.fillStyle = second.colors[0]; g.fillRect(768 - 105, 0.85 * 512 - 24, 210, 48); fitLogo(g, i, 768, 0.85 * 512, 198, 44); t.needsUpdate = true; } }); return t;
 }
 /** A tall flag in the team's pattern. */
 function flag(k: Kit) {
