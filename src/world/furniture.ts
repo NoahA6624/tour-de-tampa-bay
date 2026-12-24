@@ -124,8 +124,8 @@ export function buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array, 
   for (let x = -1.05; x < 1.1; x += 0.15) frame.add(new THREE.BoxGeometry(0.014, 0.9, 0.014), 0xffffff, at(x, 0.6, -0.015));
   const farFrame = new Shape().add(new THREE.BoxGeometry(LEN * 0.98, 0.05, 0.05), 0xffffff, at(0, 1.08, 0)).build();
   const board = new THREE.PlaneGeometry(2.38, 0.82).translate(0, 0.6, 0.026);
-  const boardMat = std({ map: boards(d.city), roughness: 0.55, side: THREE.DoubleSide });
-  boardMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst;").replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.y = (vMapUv.y + float(${ROWS - 1}) - aInst.y) / float(${ROWS});`); };
+  const boardMat = std({ map: open ? null : boards(d.city), roughness: 0.55, side: THREE.DoubleSide });   // open roads have no boards to draw
+  if (!open) boardMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst;").replace("#include <uv_vertex>", `#include <uv_vertex>\nvMapUv.y = (vMapUv.y + float(${ROWS - 1}) - aInst.y) / float(${ROWS});`); };
   const fences = [new Scatter(spots, frame.build(), farFrame, steel, 45, 260, { shadow: true, maxNear: 160, maxFar: 420 }), new Scatter(signs, board, null, boardMat, 420, 420, { maxNear: 900, maxFar: 0 })];
 
   // ---- spectators

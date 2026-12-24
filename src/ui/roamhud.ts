@@ -54,9 +54,11 @@ export class RoamHud {
   }
   zoom() { this.size.textContent = this.map.next(); }
 
+  /** Set while the ride is paused or has not begun. */
+  still = false;
   /** Turns the whole group round. Pressing again does nothing until the turn is done. */
   turnBack() {
-    const { ride, roam } = this, p = ride.player; if (p.s < this.turned) return;
+    const { ride, roam } = this, p = ride.player; if (this.still || p.s < this.turned) return;
     if (roam.leaving(p.s)) roam.goal = "course";   // turning back on the way to another course means staying here
     const at = roam.turnBack(p.s, p.v, ends(ride)[0]); this.turned = at + 10; this.toast("Turning around", `In ${distance(at - p.s, this.imperial)}`, 3); this.update();
   }
@@ -80,7 +82,7 @@ export class RoamHud {
     const { roam, ride } = this, p = ride.player, j = roam.next, on = offered(j, p.s, p.v);
     if (roam.place !== this.place) { this.place = roam.place; roam.head("course"); this.was = null; this.menu(false); this.fill(); }
     const name = streetName(roam, p.s); if (this.street.textContent !== name) this.street.textContent = name;
-    const goal = goalName(roam.goal); if (this.open.textContent !== goal) this.open.textContent = goal; [...this.goals.children].forEach((b, i) => b.classList.toggle("on", roam.goal === (i > 1 ? roam.net.portals[i - 2] : i ? null : "course"))); this.back.disabled = p.s < this.turned;
+    const goal = goalName(roam.goal); if (this.open.textContent !== goal) this.open.textContent = goal; [...this.goals.children].forEach((b, i) => b.classList.toggle("on", roam.goal === (i > 1 ? roam.net.portals[i - 2] : i ? null : "course"))); this.back.disabled = this.still || p.s < this.turned;
     this.turns.hidden = !on; if (!on) { this.shown = null; this.press = null; return; }
     if (j !== this.shown) { this.shown = j; this.press = null; this.list.replaceChildren(...j.options.map((o, k) => { const b = button("", () => this.take(k)), note = wayNote(o); b.append(icon(ICON[o.turn]), el("span", { className: "say" }, el("b", { textContent: wayName(o) }), ...(note ? [el("small", { textContent: note })] : []))); return b; })); }
     this.far.textContent = distance(j.s - p.s, this.imperial); this.turns.classList.toggle("calm", quiet(j)); [...this.list.children].forEach((b, k) => { b.classList.toggle("on", k === j.chosen); b.setAttribute("aria-pressed", `${k === j.chosen}`); b.classList.toggle("link", !!j.options[k].to); });

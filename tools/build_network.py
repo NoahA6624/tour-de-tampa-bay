@@ -43,6 +43,25 @@ def resample(p, step):
     return np.column_stack([np.interp(s, c, p[:, k]) for k in range(p.shape[1])])
 
 
+def walls(polygons, q):
+    """For each point: whether it is inside a building, and how far away the nearest wall is (99 when none is near)."""
+    inside, gap = np.zeros(len(q), bool), np.full(len(q), 99.0)
+    lo, hi = q.min(0) - 10, q.max(0) + 10
+    for p in polygons:
+        if (p.max(0) < lo).any() or (p.min(0) > hi).any():
+            continue
+        own = np.zeros(len(q), bool)
+        for u, v in zip(p, np.roll(p, -1, 0)):
+            if (u[1] > q[:, 1]).any() or (v[1] > q[:, 1]).any():
+                if u[1] != v[1]:
+                    own ^= ((u[1] > q[:, 1]) != (v[1] > q[:, 1])) & (q[:, 0] < (v[0] - u[0]) * (q[:, 1] - u[1]) / (v[1] - u[1]) + u[0])
+            e = v - u
+            t = np.clip(((q - u) @ e) / max(e @ e, 1e-6), 0, 1)
+            gap = np.minimum(gap, np.hypot(*(q - u - t[:, None] * e).T))
+        inside |= own
+    return inside, gap
+
+
 def build(cid):
     out = Path("public/courses") / cid
     d = json.loads((out / "course.json").read_text(encoding="utf8"))
@@ -51,6 +70,7 @@ def build(cid):
     o, (sx, sz), (gw, gh), hw = d["origin"], d["size"], d["terrain"], d["roadHalfWidth"]
     grid = np.fromfile(out / "terrain.bin", dtype="<i2").reshape(gh, gw) / 100
     ground = lambda p: ndimage.map_coordinates(grid, [(p[:, 1] / sz + .5) * (gh - 1), (p[:, 0] / sx + .5) * (gw - 1)], order=1, mode="nearest")
+    built = [np.array(b["p"], float).reshape(-1, 2) for b in json.loads((out / "buildings.json").read_text(encoding="utf8"))]
     C, Y, n, L = np.column_stack([d["x"], d["z"]]), np.array(d["y"]), len(d["x"]), d["length"]
     T = np.roll(C, -1, 0) - np.roll(C, 1, 0)
     T /= np.hypot(*T.T)[:, None]
@@ -184,7 +204,8 @@ def build(cid):
     fixed = {key[("end", s["to"])] for s in WORLD["roads"].get(cid, [])}
 
     # ------------------------------------------------ keep what leads somewhere
-    alive = set(range(len(edges)))
+    # A street that newer buildings now stand on is not a street any more.
+    alive = {i for i, e in enumerate(edges) if len(e) > 5 or walls(built, resample(e[4], 2))[0].sum() < 3}
     mainset = {k for _, k in main}
     while True:
         deg = defaultdict(int)
@@ -245,6 +266,8 @@ def build(cid):
                 q[[0, -1], ax] = ends
         t = np.gradient(q, axis=0)
         t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+        if spec is None:                                       # it stays clear of the walls beside it
+            w = round(float(np.clip(2 * (walls(built, q)[1].min() - .4), 5, w)), 1)
         side = np.column_stack([-t[:, 1], t[:, 0]]) * w / 2
         high = np.maximum.reduce([ground(q), ground(q + side), ground(q - side)])           # the road lies on the highest ground across it
         y = ndimage.gaussian_filter1d(ndimage.maximum_filter1d(np.maximum(high, .6), 5), 5, mode="nearest") + .04

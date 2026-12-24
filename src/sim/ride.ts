@@ -69,6 +69,8 @@ export class Ride {
   private order: number[] = [];
   private pull = 0;
   private lapStart = 0;
+  /** Distance ridden at the last pass of the line, so a part of a lap is not taken for a whole one. */
+  private lapFrom: number | null = null;
   /** False until the start line is crossed again, after leaving the course. */
   private lapWhole = true;
   private segStart = new Map<number, number>();
@@ -119,11 +121,11 @@ export class Ride {
   private advance(r: RiderState, dt: number) {
     if (r.gone) return;
     const p = r.pose;
-    const along = this.env.windX * p.tx + this.env.windZ * p.tz;
-    const across = -this.env.windX * p.tz + this.env.windZ * p.tx;
+    const air = this.course.air(r.s), windX = this.env.windX * air, windZ = this.env.windZ * air, along = windX * p.tx + windZ * p.tz;
+    const across = -windX * p.tz + windZ * p.tx;
     this.near.length = 0;
     if (r.bike.drafts && !r.ttKit) for (const o of this.riders) if (o !== r && !o.gone && Math.abs(this.ahead(r, o)) < 20) this.near.push(o);
-    const target = this.near.length ? draftFor(r.x, r.z, r.v, p.tx, p.tz, this.env.windX, this.env.windZ, this.near) : 0;
+    const target = this.near.length ? draftFor(r.x, r.z, r.v, p.tx, p.tz, windX, windZ, this.near) : 0;
     r.draft += (target - r.draft) * Math.min(1, dt * 4);
     if (r.bike.kind === "tt" || r.ttKit) r.tuck = 1;
     else {
@@ -173,8 +175,8 @@ export class Ride {
 
   /** Where the wake of a rider `gap` metres ahead has drifted to, limited to a sensible echelon step. */
   private wakeOffset(r: RiderState, gap: number) {
-    const p = r.pose, across = -this.env.windX * p.tz + this.env.windZ * p.tx;
-    const along = this.env.windX * p.tx + this.env.windZ * p.tz;
+    const p = r.pose, air = this.course.air(r.s), across = (-this.env.windX * p.tz + this.env.windZ * p.tx) * air;
+    const along = (this.env.windX * p.tx + this.env.windZ * p.tz) * air;
     return Math.max(-0.8, Math.min(0.8, (gap * across) / Math.max(4, r.v - along)));
   }
 
@@ -207,6 +209,8 @@ export class Ride {
         r.power += (Math.max(0, Math.min(max, want)) - r.power) * Math.min(1, dt * 3);
         r.lateralGoal = rotating || gap < 1.2 ? lead.lateral + 1.1 : lead.lateral + this.wakeOffset(r, gap);
       }
+      // On open roads the group turns where the player turns, so nobody rides off: they ease up when they are well ahead.
+      if (this.course.length === Infinity) { const gap = r.s - this.player.s; r.cap = gap > 30 ? Math.max(0, this.player.v + (60 - gap) * 0.15) : undefined; if (r.cap !== undefined && r.cap < 1) r.power = 0; }
       r.cadence = r.power > 5 ? cadence : 0;
     });
   }
@@ -221,6 +225,7 @@ export class Ride {
   }
 
   private checkLines(a: number, b: number, dt: number) {
+    this.lapFrom ??= a; const ridden = b;
     const way = this.course.trace(a, b); if (!way) { this.segStart.clear(); this.lapWhole = false; return; }
     let L: number; [a, b, L] = way;
     const crossed = (at: number) => { const k = Math.floor((b - at) / L); return k >= 0 && k > Math.floor((a - at) / L); };
@@ -233,6 +238,6 @@ export class Ride {
       }
       if (crossed(start)) this.segStart.set(index, when(start));
     });
-    if (b >= L && Math.floor(b / L) > Math.floor(a / L)) { const t = when(0); if (this.lapWhole) this.laps.push(t - this.lapStart); this.lapStart = t; this.lapWhole = true; }
+    if (b >= L && Math.floor(b / L) > Math.floor(a / L)) { const t = when(0); if (this.lapWhole && ridden - this.lapFrom > L * 0.9) this.laps.push(t - this.lapStart); this.lapFrom = ridden; this.lapStart = t; this.lapWhole = true; }
   }
 }

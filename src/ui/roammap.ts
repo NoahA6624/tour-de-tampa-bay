@@ -80,9 +80,11 @@ class Atlas {
     p.setTransform(q, 0, 0, q, -x0 * q, -z0 * q); p.drawImage(files.veg.image as CanvasImageSource, -sx / 2, -sz / 2, sx, sz); p.setTransform(1, 0, 0, 1, 0, 0);
     // Past the edge of the mapped area comes whatever most of that edge is, in darker colors.
     const side = (at: (e: number) => number) => { let wet = 0; for (let e = -20; e <= 20; e++) wet += at(e / 40) > 0 ? -1 : 1; return wet > 0 ? WATER : MEADOW; }, west = side((e) => hts.at(-sx / 2, e * sz)), east = side((e) => hts.at(sx / 2, e * sz)), north = side((e) => hts.at(e * sx, -sz / 2)), south = side((e) => hts.at(e * sx, sz / 2));
+    // A bridge leaves over water, whatever the rest of that edge is.
+    const over = [west, east, north, south]; for (const p of this.net.portals) if (p.kind === "bridge") { const q = p.street, x = q.x[q.n - 1] / sx, z = q.z[q.n - 1] / sz; over[Math.abs(x) > Math.abs(z) ? (x < 0 ? 0 : 1) : z < 0 ? 2 : 3] = WATER; }
     const img = p.getImageData(0, 0, a, b), o = img.data;
     for (let j = 0, i = 0; j < b; j++) for (let c = 0; c < a; c++, i += 4) {
-      const x = x0 + (c + 0.5) / q, z = z0 + (j + 0.5) / q; if (Math.abs(x) > sx / 2 || Math.abs(z) > sz / 2) { const e = x < -sx / 2 ? west : x > sx / 2 ? east : z < 0 ? north : south; for (let f = 0; f < 3; f++) o[i + f] = e[f] * 0.72; continue; }
+      const x = x0 + (c + 0.5) / q, z = z0 + (j + 0.5) / q; if (Math.abs(x) > sx / 2 || Math.abs(z) > sz / 2) { const e = x < -sx / 2 ? over[0] : x > sx / 2 ? over[1] : z < 0 ? over[2] : over[3]; for (let f = 0; f < 3; f++) o[i + f] = e[f] * 0.72; continue; }
       const v = o[i] / 255, up = Math.max(0, Math.min(1, hts.at(x, z) * 3)); for (let e = 0; e < 3; e++) o[i + e] = WATER[e] + (LAND[e] + (GREEN[e] - LAND[e]) * v - WATER[e]) * up;
     }
     p.putImageData(img, 0, 0); g.drawImage(this.rough, 0, 0, a * 2, b * 2);

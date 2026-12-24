@@ -112,6 +112,8 @@ async function main() {
   addEventListener("beforeunload", (e) => { if (unsaved || (!over && rec.samples.length > 60)) e.preventDefault(); });
   const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 
+  /** The courses ridden, in order. */
+  const seen: string[] = [s.course];
   function finish(heading: string) {
     if (over) return; over = true; clearInterval(watching); const stopped = heading === "Ride over", laps = [...ride.laps], segments = [...ride.results];
     const done = s.mode === "race" ? timing!.watch.times.at(-1) : race?.me.finish, t = heading === "Ride over" ? ride.time : done ?? ride.time, gone = Math.max(0, p.s), climbed = ride.elevationGain; let table: Node | null = null;
@@ -127,16 +129,17 @@ async function main() {
     const save = el("button", { className: "go", textContent: "Save ride file" }); save.disabled = rec.samples.length < 2; save.onclick = () => { rec.save(ride); save.textContent = "Saved to Downloads"; };
     // A race stopped early has no result, except to say what that means for a stage.
     const results = table ? [el("h2", { className: "result", textContent: heading }), ...after.slice(1), el("div", { className: "tables" }, el("section", {}, ...(tour ? [el("h2", { textContent: `Stage ${day}: ${stageTitle(stage!)}` })] : []), table), ...after.slice(0, 1))] : after.length ? [el("h2", { className: "result", textContent: heading }), ...after] : null;
-    const kind = s.mode === "free" ? "Free ride" : `${s.mode === "race" ? "Time trial" : crit ? "Criterium" : "Road race"}${stopped ? ", stopped early" : ""}`, title = COURSES.find((c) => c.id === s.course)!.title;
+    const kind = s.mode === "free" ? "Free ride" : `${s.mode === "race" ? "Time trial" : crit ? "Criterium" : "Road race"}${stopped ? ", stopped early" : ""}`, title = [...new Set(seen)].map((id) => COURSES.find((c) => c.id === id)!.title).join(", ");
     const page = report({ name: tour ? `${tour.name}, stage ${day}: ${title}` : title, kind, s, samples: rec.samples, seconds: t, meters: gone, climbed, laps, segments, results, note: "Upload the file at strava.com/upload/select, or in Garmin Connect under Import Data. Strava files it as a Virtual Ride.",
       buttons: [save, ...(tour ? [button("Back to the stage race", () => { location.hash = `race=${tour!.id}`; location.reload(); }, "go")] : []), button("Back to the home screen", () => { location.href = location.pathname; })] });
     document.body.classList.add("over"); ui.append(page.node); page.focus();
   }
 
-  const journey = roam && new Journey(world, ride, roam, s.course, (id) => hud.toast(COURSES.find((c) => c.id === id)!.title, "Welcome to", 5)); follow();
+  const journey = roam && new Journey(world, ride, roam, s.course, (id) => { seen.push(id); hud.toast(COURSES.find((c) => c.id === id)!.title, "Welcome to", 5); }); follow();
 
   let last = performance.now();
   const advance = (dt: number) => {
+    if (hud.roam) hud.roam.still = paused || over || (!begun && !sim && !hub.power);
     const tap = tapped; tapped = 0;   // a tap can begin and end between two frames, so it still counts for one
     const live = hub.power, w = keyboard ? sim + (sprint ? s.ftp * 2 : 0) : live ?? 0;
     if (!begun) {
@@ -152,7 +155,7 @@ async function main() {
       if (timing?.watch.tick(p, ride.time)) { const n = timing.watch.times.length; if (n === timing.checks.length) finish("You finished"); else hud.toast(...timing.call(n - 1), 8); }
       if (race?.finished) finish("You finished");
     }
-    const q = p.pose; hub.update({ gradePct: p.grade * 100, headwindMs: -(ride.env.windX * q.tx + ride.env.windZ * q.tz), cda: p.cda, rho: ride.env.rho, draft: p.draft, totalKg: p.massKg + p.bike.massKg, ease: p.braking });
+    const q = p.pose; hub.update({ gradePct: p.grade * 100, headwindMs: -(ride.env.windX * q.tx + ride.env.windZ * q.tz) * ride.course.air(p.s), cda: p.cda, rho: ride.env.rho, draft: p.draft, totalKg: p.massKg + p.bike.massKg, ease: p.braking });
   };
   const frame = (now: number) => {
     const wall = Math.max(0, (now - last) / 1000), dt = Math.min(wall, 0.25); last = now; advance(dt);
@@ -161,7 +164,7 @@ async function main() {
     hud.update(hub.hr, hub.cadence ?? (keyboard && p.power > 5 ? p.cadence : null)); if (!document.hidden) requestAnimationFrame(frame);
   };
   // The ride carries on in a hidden tab, where the browser stops drawing but still runs timers.
-  setInterval(() => { if (document.hidden) { const now = performance.now(); advance(Math.min((now - last) / 1000, 65)); last = now; } }, 500);
+  setInterval(() => { if (document.hidden) { const now = performance.now(); advance(Math.min((now - last) / 1000, 65)); journey?.tick(now); last = now; } }, 500);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } });
   requestAnimationFrame((t) => { last = t; frame(t); });
   if (import.meta.env.DEV) Object.assign(window, { dbg: { roam, journey, ride, race, timing, world, hub, hud, rec, step: advance, jump: (km: number) => { p.s = km * 1000; follow(); ride.step(0.001); world.setView(world.view); }, draw: () => frame(performance.now()) } });

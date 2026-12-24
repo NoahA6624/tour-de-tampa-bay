@@ -43,8 +43,23 @@ describe("free ride roads", () => {
     expect(tried).toBeGreaterThan(5); expect(worst).toBeLessThan(2500); expect(wrong).toBe(0);
   }, 30000);
   it("sprints and laps only count on the course, ridden the right way", () => {
-    const q = start("prologue", W.prologue.course.length - 300); go(q, 1100); expect(q.ride.laps.length).toBe(1); q.roam.turnBack(q.p.s, q.p.v); go(q, 1600); expect(q.ride.laps.length).toBe(1);
+    const q = start("prologue", W.prologue.course.length - 300); go(q, 1100); expect(q.ride.laps.length).toBe(0); q.roam.turnBack(q.p.s, q.p.v); go(q, 1600); expect(q.ride.laps.length).toBe(0);
   });
+  it.each(IDS)("%s: a lap and its sprints take as long as on the closed course", (id) => {
+    const lap = (open: boolean) => {
+      const q = start(id), { course } = W[id], p = open ? q.p : makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = open ? q.ride : new Ride(course, ENV, p, { cornerBraking: true, segments: true }); p.power = 420; p.lateral = p.lateralGoal = 2; ride.place();
+      for (let i = 0; i < 60000 && ride.laps.length < 1; i++) { ride.step(0.1); if (open) q.roam.follow(p.s); } return { laps: ride.laps, results: ride.results.map((r) => r.segment.name) };
+    }, open = lap(true), closed = lap(false);
+    // In the open the rider keeps to their lane, so tight corners cost a little more than on the racing line.
+    expect(open.laps.length).toBe(1); expect(Math.abs(open.laps[0] / closed.laps[0] - 1)).toBeLessThan(0.1); expect(open.results).toEqual(closed.results);
+  }, 60000);
+  it("a slower rider keeps the say over turns, and the group waits for one who stops", () => {
+    const { roam, ride, p } = start("prologue", 900), mates = [1, 2, 3].map((i) => makeRider(i, `Mate ${i}`, { massKg: 72, heightM: 1.8 }, "tarmac")); ride.addPartners(mates); p.power = 110; let offered = 0, near = 0;
+    const on = (steps: number, each?: () => void) => { for (let i = 0; i < steps; i++) { ride.step(0.1); roam.follow(p.s, Math.max(...ride.riders.map((r) => r.s)), Math.min(...ride.riders.map((r) => r.s))); each?.(); } }, lead = () => Math.max(...mates.map((r) => r.s)) - p.s;
+    on(6000, () => { near = Math.max(near, lead()); const j = roam.next; if (j && j.s - p.s < 150) offered++; }); expect(near).toBeLessThan(90); expect(offered).toBeGreaterThan(300);
+    p.power = 0; on(3000); expect(lead()).toBeLessThan(120); expect(roam.turnBack(p.s, p.v, Math.max(...ride.riders.map((r) => r.s))) - p.s).toBeLessThan(200);
+  }, 30000);
+  it("no wind blows in a tunnel", () => { const q = start("prologue", 900); q.p.power = 420; q.roam.head(W.prologue.net.portals.find((p) => p.to === "north-loop")!); expect(q.roam.air(q.p.s)).toBe(1); go(q, 20000, () => (q.roam.leaving(q.p.s)?.past ?? 0) > 20); expect(q.roam.air(q.p.s)).toBe(0); }, 30000);
   it.each(IDS.flatMap((id) => W[id].net.portals.map((p) => [id, p.to] as const)))("%s to %s: the way there is found, and the road carries on into the other course", (id, to) => {
     const q = start(id, W[id].course.length * 0.3), portal = W[id].net.portals.find((p) => p.to === to)!; q.p.power = 420; q.roam.head(portal);
     expect(go(q, 60000, () => (q.roam.leaving(q.p.s)?.past ?? 0) > 100)).toBe(true);
