@@ -4,6 +4,7 @@ import type { Heights } from "./ground";
 import { at, Shape } from "./instances";
 import { waveNormals } from "./noise";
 import type { Farm } from "./farm";
+import { fitFont } from "./fit";
 import { fitLogo, logo } from "./logos";
 import { boardColor, drawBoard, sponsorsFor } from "./sponsors";
 import { type Prop, propTile } from "./props";
@@ -29,7 +30,7 @@ const OCTAGON = Array.from({ length: 8 }, (_, i) => { const t = ((i + 0.5) * Mat
 function letter(g: CanvasRenderingContext2D, s: Sign, x: number, y: number) {
   if (s.k === 3) {                                         // raised letters on stucco, with an optional line below
     const k = CELL_W / CELL_H / (s.w / s.h); g.fillStyle = s.b; g.fillRect(x, y, CELL_W, CELL_H); g.save(); g.translate(x + CELL_W / 2, y + CELL_H / 2); g.scale(k, 1);
-    const line = (t: string, px0: number, dy: number, font: string) => { let px = px0; do { g.font = font.replace("#", String(px)); px -= 2; } while (px > 12 && g.measureText(t).width > (CELL_W * 0.86) / k); g.fillStyle = "rgba(0,0,0,.28)"; g.fillText(t, 2, dy + 3); g.fillStyle = s.f; g.fillText(t, 0, dy); };
+    const line = (t: string, px0: number, dy: number, font: string) => { fitFont(g, [t], (px) => font.replace("#", String(px)), px0, (CELL_W * 0.86) / k, 12); g.fillStyle = "rgba(0,0,0,.28)"; g.fillText(t, 2, dy + 3); g.fillStyle = s.f; g.fillText(t, 0, dy); };
     line(s.t, s.u ? 74 : 92, s.u ? -26 : 2, "600 #px Georgia, 'Times New Roman', serif"); if (s.u) line(s.u, 34, 44, "500 #px Georgia, 'Times New Roman', serif"); g.restore(); return;
   }
   if (isStop(s)) {
@@ -40,8 +41,7 @@ function letter(g: CanvasRenderingContext2D, s: Sign, x: number, y: number) {
   g.fillStyle = s.b; g.fillRect(x, y, CELL_W, CELL_H); g.strokeStyle = s.f; g.globalAlpha = 0.5; g.lineWidth = 3; g.strokeRect(x + 6, y + 6, CELL_W - 12, CELL_H - 12); g.globalAlpha = 1; g.fillStyle = s.f;
   const words = s.t.split(" "), wide = s.w / s.h > 4.5 || words.length < 2; let lines = [s.t];
   if (!wide) { let best = 1e9; for (let i = 1; i < words.length; i++) { const l = [words.slice(0, i).join(" "), words.slice(i).join(" ")], m = Math.max(l[0].length, l[1].length); if (m < best) { best = m; lines = l; } } }
-  g.save(); g.translate(x + CELL_W / 2, y + CELL_H / 2); g.scale(k, 1); const max = (CELL_W - pad * 4) / k; let px = lines.length > 1 ? 66 : 104;
-  do { g.font = font.replace(/(\d+) /, `$1 ${px}px `); px -= 3; } while (px > 14 && Math.max(...lines.map((l) => g.measureText(l).width)) > max);
+  g.save(); g.translate(x + CELL_W / 2, y + CELL_H / 2); g.scale(k, 1); const max = (CELL_W - pad * 4) / k; fitFont(g, lines, (px) => font.replace(/(\d+) /, `$1 ${px}px `), lines.length > 1 ? 66 : 104, max, 14);
   lines.forEach((l, i) => g.fillText(l, 0, (i - (lines.length - 1) / 2) * 68 + 4)); g.restore();
 }
 
