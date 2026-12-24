@@ -1,3 +1,4 @@
+import { keep } from "./steps";
 import * as THREE from "three";
 import { rng } from "../sim/profiles";
 import type { Heights } from "./ground";
@@ -190,11 +191,15 @@ export const KINDS = 19;
 /** Added to the kind of trees that stand well back from the road: they cast no shadow and get their simple shape sooner. */
 export const BACK = 32;
 
+/** The shapes and the picture of leaves are the same on every course. */
+const shape = keep<THREE.BufferGeometry>(); let leaves: THREE.CanvasTexture | null = null;
+
 /** `shade`: how far off, before scaling the distances below, shadows still fall. */
-export function buildTrees(raw: Int16Array, hts: Heights, shade: number) {
-  const map = atlas(), time = { value: 0 }, kinds: Spot[][] = Array.from({ length: BACK + KINDS }, () => []);
+export function* buildTrees(raw: Int16Array, hts: Heights, shade: number) {
+  const map = (leaves ??= atlas()), time = { value: 0 }, kinds: Spot[][] = Array.from({ length: BACK + KINDS }, () => []);
+  yield;
   for (let i = 0; i < raw.length; i += 4) {
-    const x = raw[i] * hts.course.d.treeUnit, z = raw[i + 1] * hts.course.d.treeUnit, size = raw[i + 2] / 10, tag = raw[i + 3], k = tag % BACK, r = rng(i + 1), y = hts.at(x, z) - 0.05;
+    if (i % 2000 === 0) yield; const x = raw[i] * hts.course.d.treeUnit, z = raw[i + 1] * hts.course.d.treeUnit, size = raw[i + 2] / 10, tag = raw[i + 3], k = tag % BACK, r = rng(i + 1), y = hts.at(x, z) - 0.05;
     const v = 0.78 + r() * 0.44, w = r(), color = new THREE.Color(v * (0.88 + w * 0.3), v, v * (0.82 + r() * 0.2)), H = HEIGHT[k], G = CLUMP[k];
     const h = G ? G[0] + r() * (G[1] - G[0]) : H ? H[0] + r() * r() * 0.4 * (H[1] - H[0]) + r() * 0.6 * (H[1] - H[0]) : k === 7 ? size * (1.0 + r() * 0.45) : k === 10 ? 0.8 + r() * 0.7 : size * (0.9 + r() * 0.35);
     kinds[tag].push({ x, y, z, rot: r() * 6.28, sx: H ? h * (0.9 + r() * 0.2) : k === 10 ? h * 1.3 : size * (k === 7 ? 0.85 : 1), sy: h, color, seed: r() });
@@ -211,29 +216,29 @@ export function buildTrees(raw: Int16Array, hts: Heights, shade: number) {
 #include <opaque_fragment>`);
   };
   const g = new THREE.Group();
-  const set = (k: number, near: THREE.BufferGeometry, far: THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number, shadow = true) => [k, k + BACK].filter((q) => kinds[q].length).map((q) => { const back = q >= BACK, s = new Scatter(kinds[q], near, far, mat, back ? dNear * 0.65 : dNear, back ? dFar * 0.65 : dFar, { shadow: shadow && !back, maxNear, maxFar }); if (s.far && s.dNear > shade) s.far.receiveShadow = false; s.mirrored = !back; return s; });
+  const set = (k: number, near: () => THREE.BufferGeometry, far: () => THREE.BufferGeometry, dNear: number, dFar: number, maxNear: number, maxFar: number, shadow = true) => [k, k + BACK].filter((q) => kinds[q].length).map((q) => { const back = q >= BACK, s = new Scatter(kinds[q], shape(`near${k}`, near), shape(`far${k}`, far), mat, back ? dNear * 0.65 : dNear, back ? dFar * 0.65 : dFar, { shadow: shadow && !back, maxNear, maxFar }); if (s.far && s.dNear > shade) s.far.receiveShadow = false; s.mirrored = !back; return s; });
   const sets: Scatter[] = [];
-  sets.push(
-    ...set(0, oak(208, 0.185, true), oak(32, 0.4, false), 85, 900, 420, 2600),
-    ...set(1, palm(20, 0.36, 0.95, 0.022, 4, false, 0, 0.09), palm(9, 0.36, 0.95, 0.022, 2, false, 0, 0.09), 85, 800, 160, 900),
-    ...set(2, fanPalm(34, 0.1, 0.0125, 8, 12), fanPalm(12, 0.105, 0.0125, 4, 4), 110, 1100, 140, 700),
-    ...set(3, palm(17, 0.24, 0.75, 0.0165, 4, false, 0.12, 0, [1.45, 1.5, 1.6]), palm(9, 0.24, 0.75, 0.0165, 2, false, 0.12, 0, [1.45, 1.5, 1.6]), 100, 900, 140, 500),
-    ...set(4, palm(40, 0.5, 0.8, 0.05, 4, true, 0, 0, [0.85, 0.75, 0.65]), palm(14, 0.52, 0.8, 0.05, 2, false, 0, 0, [0.85, 0.75, 0.65]), 90, 800, 120, 400),
-    ...set(5, pine(26, 0.062, true), pine(16, 0.095, false), 80, 900, 160, 900),
-    ...set(6, mangrove(150, 0.2, 9), mangrove(20, 0.52, 0), 60, 900, 260, 2000),
-    ...set(7, leafy(100, 0.32, true), leafy(20, 0.58, false), 85, 900, 260, 1600),
-    ...set(8, norfolk(15, 7), norfolk(9, 4), 80, 900, 80, 300),
-    ...set(9, fanPalm(32, 0.24, 0.026, 7, 3), fanPalm(13, 0.25, 0.026, 4, 0), 80, 800, 260, 1500),
-    ...set(10, palmetto(17), palmetto(7), 45, 260, 160, 400),
-    ...set(12, oak(200, 0.185, true, 46), oak(32, 0.4, false, 9), 95, 900, 420, 2600),
-    ...set(13, thicket(64, 0.36), thicket(12, 0.66), 50, 300, 520, 1800),
-    ...set(14, palm(22, 0.33, 1.15, 0.016, 4, false, 0.07, 0.02, [1.35, 1.35, 1.35], 0.2), palm(12, 0.33, 1.15, 0.016, 2, false, 0.07, 0.02, [1.35, 1.35, 1.35], 0.22), 90, 800, 260, 1200),
-    ...set(15, crape(true), crape(false), 60, 500, 120, 500),
-    ...set(16, wood(96, 0.27), wood(34, 0.42), 130, 900, 300, 2400, false),
-    ...set(17, pinewood(6, 0.13, 7), pinewood(4, 0.17, 5), 150, 900, 160, 700, false),
-    ...set(18, wood(80, 0.27, BROAD), wood(28, 0.44, BROAD), 150, 900, 200, 1200, false),
-    ...set(11, snag(true), snag(false), 90, 700, 60, 120),
-  );
+  for (const some of [
+    () => set(0, () => oak(208, 0.185, true), () => oak(32, 0.4, false), 85, 900, 420, 2600),
+    () => set(1, () => palm(20, 0.36, 0.95, 0.022, 4, false, 0, 0.09), () => palm(9, 0.36, 0.95, 0.022, 2, false, 0, 0.09), 85, 800, 160, 900),
+    () => set(2, () => fanPalm(34, 0.1, 0.0125, 8, 12), () => fanPalm(12, 0.105, 0.0125, 4, 4), 110, 1100, 140, 700),
+    () => set(3, () => palm(17, 0.24, 0.75, 0.0165, 4, false, 0.12, 0, [1.45, 1.5, 1.6]), () => palm(9, 0.24, 0.75, 0.0165, 2, false, 0.12, 0, [1.45, 1.5, 1.6]), 100, 900, 140, 500),
+    () => set(4, () => palm(40, 0.5, 0.8, 0.05, 4, true, 0, 0, [0.85, 0.75, 0.65]), () => palm(14, 0.52, 0.8, 0.05, 2, false, 0, 0, [0.85, 0.75, 0.65]), 90, 800, 120, 400),
+    () => set(5, () => pine(26, 0.062, true), () => pine(16, 0.095, false), 80, 900, 160, 900),
+    () => set(6, () => mangrove(150, 0.2, 9), () => mangrove(20, 0.52, 0), 60, 900, 260, 2000),
+    () => set(7, () => leafy(100, 0.32, true), () => leafy(20, 0.58, false), 85, 900, 260, 1600),
+    () => set(8, () => norfolk(15, 7), () => norfolk(9, 4), 80, 900, 80, 300),
+    () => set(9, () => fanPalm(32, 0.24, 0.026, 7, 3), () => fanPalm(13, 0.25, 0.026, 4, 0), 80, 800, 260, 1500),
+    () => set(10, () => palmetto(17), () => palmetto(7), 45, 260, 160, 400),
+    () => set(12, () => oak(200, 0.185, true, 46), () => oak(32, 0.4, false, 9), 95, 900, 420, 2600),
+    () => set(13, () => thicket(64, 0.36), () => thicket(12, 0.66), 50, 300, 520, 1800),
+    () => set(14, () => palm(22, 0.33, 1.15, 0.016, 4, false, 0.07, 0.02, [1.35, 1.35, 1.35], 0.2), () => palm(12, 0.33, 1.15, 0.016, 2, false, 0.07, 0.02, [1.35, 1.35, 1.35], 0.22), 90, 800, 260, 1200),
+    () => set(15, () => crape(true), () => crape(false), 60, 500, 120, 500),
+    () => set(16, () => wood(96, 0.27), () => wood(34, 0.42), 130, 900, 300, 2400, false),
+    () => set(17, () => pinewood(6, 0.13, 7), () => pinewood(4, 0.17, 5), 150, 900, 160, 700, false),
+    () => set(18, () => wood(80, 0.27, BROAD), () => wood(28, 0.44, BROAD), 150, 900, 200, 1200, false),
+    () => set(11, () => snag(true), () => snag(false), 90, 700, 60, 120),
+  ]) { sets.push(...some()); yield; }
   sets.forEach((s) => s.addTo(g));
   return { group: g, /** What the water reflects: the woods behind are left out, as the ripples hide them. */ mirrored: sets.filter((s) => s.mirrored).flatMap((s) => s.meshes), tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of sets) s.update(cam, dx, dz, k); } };
 }

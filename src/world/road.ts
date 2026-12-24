@@ -1,3 +1,4 @@
+import { square, type Steps } from "./steps";
 import * as THREE from "three";
 import type { Course, Pose } from "../sim/course";
 import type { SideRoad } from "./ground";
@@ -6,27 +7,28 @@ import { surfacePars, useSurfaces } from "./surfaces";
 
 /** For each station and side: is there a side street here? Kerbs stop and barriers close it off. */
 export const MOUTH = 1, OWN_ROAD = 2, MEDIAN = 3;
-export function mouths(course: Course, roads: SideRoad[]): [Uint8Array, Uint8Array] {
+export function* mouths(course: Course, roads: SideRoad[]): Steps<[Uint8Array, Uint8Array]> {
   const { d, n } = course, hw = d.roadHalfWidth, out: [Uint8Array, Uint8Array] = [new Uint8Array(n), new Uint8Array(n)];
-  const cell = 16, grid = new Map<string, [number, number, number][]>();
-  for (const r of roads) for (let i = 0; i < r.p.length; i += 3) { const k = `${Math.floor(r.p[i] / cell)},${Math.floor(r.p[i + 1] / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push([r.p[i], r.p[i + 1], r.w]); }
+  const cell = 16, grid = new Map<number, [number, number, number][]>();
+  for (const r of roads) for (let i = 0; i < r.p.length; i += 3) { const k = square(Math.floor(r.p[i] / cell), Math.floor(r.p[i + 1] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([r.p[i], r.p[i + 1], r.w]); }
   // The course itself can pass close by a second time: a crossing must stay open, a parallel carriageway gets a median.
-  const own = new Map<string, number[]>(), ownCell = 24;
-  for (let i = 0; i < n; i++) { const k = `${Math.floor(d.x[i] / ownCell)},${Math.floor(d.z[i] / ownCell)}`; (own.get(k) ?? own.set(k, []).get(k)!).push(i); }
+  const own = new Map<number, number[]>(), ownCell = 24;
+  for (let i = 0; i < n; i++) { const k = square(Math.floor(d.x[i] / ownCell), Math.floor(d.z[i] / ownCell)); (own.get(k) ?? own.set(k, []).get(k)!).push(i); }
   const other = (i: number, x: number, z: number, tx: number, tz: number) => {
     let found = 0; const a = Math.floor(x / ownCell), b = Math.floor(z / ownCell);
-    for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (const j of own.get(`${u},${v}`) ?? []) {
+    for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++) for (const j of own.get(square(u, v)) ?? []) {
       const gap = Math.min(Math.abs(i - j), n - Math.abs(i - j)) * d.step; if (gap < 40 || Math.hypot(d.x[j] - x, d.z[j] - z) > hw + 3.2) continue;
       const k = (j + 1) % n, q = Math.hypot(d.x[k] - d.x[j], d.z[k] - d.z[j]) || 1, dot = (tx * (d.x[k] - d.x[j]) + tz * (d.z[k] - d.z[j])) / q; if (Math.abs(dot) < 0.85) return OWN_ROAD; found = MEDIAN;
     }
     return found;
   };
+  yield;
   for (let i = 0; i < n; i++) {
-    const p = course.pose(i * d.step);
+    if (i % 200 === 0) yield; const p = course.pose(i * d.step);
     [-1, 1].forEach((side, s) => {
       const x = p.x - p.tz * side * (hw + 1.5), z = p.z + p.tx * side * (hw + 1.5), a = Math.floor(x / cell), b = Math.floor(z / cell);
       for (let u = a - 1; u <= a + 1; u++) for (let v = b - 1; v <= b + 1; v++)
-        for (const q of grid.get(`${u},${v}`) ?? []) if (Math.hypot(q[0] - x, q[1] - z) < q[2] / 2 + 1.6) out[s][i] = MOUTH;
+        for (const q of grid.get(square(u, v)) ?? []) if (Math.hypot(q[0] - x, q[1] - z) < q[2] / 2 + 1.6) out[s][i] = MOUTH;
       out[s][i] = other(i, p.x - p.tz * side * (hw + 1), p.z + p.tx * side * (hw + 1), p.tx, p.tz) || out[s][i];
     });
   }
