@@ -85,6 +85,40 @@ export function planZones(course: Course, gaps: [Uint8Array, Uint8Array], race: 
 
 const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
 
+const FAN_TONES = /* glsl */ `
+vec3 hairTone(float t) { return t < .28 ? vec3(.012,.009,.007) : t < .52 ? vec3(.045,.022,.011) : t < .7 ? vec3(.11,.055,.025) : t < .84 ? vec3(.36,.22,.09) : vec3(.3,.29,.27); }
+vec3 clothTone(float t) { return t < .2 ? vec3(.02,.05,.13) : t < .4 ? vec3(.62,.62,.6) : t < .55 ? vec3(.5,.03,.03) : t < .7 ? vec3(.02,.2,.22) : t < .85 ? vec3(.03,.03,.035) : vec3(.75,.42,.03); }`;
+/** Paints hair, faces and shirts onto the near spectators, each a little different. It costs no extra shapes. Heights are metres above the ground. */
+const FAN_PAINT = /* glsl */ `
+if (vWho.y > 2.5) {
+  vec3 p = vBody; float kind = floor(vWho.y - 2.5), seed = vWho.z, h1 = fract(seed*13.7), h2 = fract(seed*29.3), h3 = fract(seed*53.1), far = smoothstep(9., 26., length(vViewPosition)); bool arm = vWho.x > 1.; vec3 skin = vec3(.527,.254,.138)*(.42+1.*fract(seed*7.3)), c = diffuseColor.rgb;
+  if (!arm && p.y > 1.5) {
+    bool cap = kind < .5, lady = kind > .5 && kind < 1.5; float age = kind > 1.5 ? .25 : 0., front = smoothstep(-.03, .06, p.z), line = mix(1.575, 1.722 + .006*sin(p.x*70.), front); c = skin;
+    vec3 hair = hairTone(fract(h2 + age)), strands = hair*(.72 + .5*(.5+.5*sin(atan(p.x, p.z+.02)*70. + 3.*sin(p.y*55.)))*(1.-far));
+    float on = max(smoothstep(-.004, .004, p.y - line), lady ? smoothstep(-.012, -.022, p.z) : 0.); c = mix(c, strands, on);
+    if (cap) { float edge = smoothstep(1.694, 1.699, p.y); vec3 cloth = clothTone(h1); cloth *= .86 + .14*smoothstep(.0, .004, abs(p.x)); c = mix(c, p.z > .095 ? cloth*.8 : cloth, edge); }
+    if (p.z > .03 && p.y < 1.70) {
+      vec2 q = vec2(abs(p.x), p.y); float soft = .0012 + .004*far;
+      c *= 1. - .3*(1.-smoothstep(.004, .02, length((q-vec2(.031,1.667))*vec2(.7,1.2))));                              // eye sockets
+      c = mix(c, c*vec3(1.12,.86,.84), .6*(1.-smoothstep(.008, .026, length(q-vec2(.043,1.63)))));                       // cheeks
+      if (!lady && h3 > .62) c = mix(c, hair, .55*smoothstep(1.622, 1.606, p.y + .25*max(0., .03-q.x)));                 // beard
+      float brow = 1.-smoothstep(.0022, .0022+soft, abs(p.y - 1.6885 + .12*abs(q.x-.03))); c = mix(c, hair*.8, brow*step(.014,q.x)*step(q.x,.047)*.85);
+      vec2 e = (q-vec2(.031,1.668))/vec2(.0125,.0058); float eye = 1.-smoothstep(.85, 1.15, length(e)); c = mix(c, vec3(.62,.6,.57), eye); c = mix(c, vec3(.03,.018,.012), eye*(1.-smoothstep(.0042, .0042+soft, length(q-vec2(.031,1.6685))))); c = mix(c, c*.25, (1.-smoothstep(.0, .0025, abs(p.y-1.6735)))*step(.018,q.x)*step(q.x,.045));
+      float grin = seed > .45 ? .0052 : .0018, my = p.y - 1.597 - 4.5*q.x*q.x; c = mix(c, skin*vec3(.95,.5,.48), 1.-smoothstep(grin+.003, grin+.0055, abs(my) + max(0., q.x-.021))); c = mix(c, seed > .45 ? vec3(.68,.66,.62) : skin*.25, 1.-smoothstep(grin*.7, grin*.7+soft, abs(my) + max(0., q.x-.019)));
+      c *= 1. - .45*(1.-smoothstep(.002, .005, length(q-vec2(.0075,1.6115))));                                          // nostrils
+      if (h2 > .5) { float lens = 1.-smoothstep(.9, 1.05, length((q-vec2(.031,1.667))/vec2(.0245,.0145))), bar = step(abs(p.y-1.674), .0028); c = mix(c, vec3(.012,.013,.016)*(1.+3.*smoothstep(1.66,1.68,p.y)), max(lens, bar)); }
+    } else if (h2 > .5 && p.z > -.03 && abs(p.y-1.674) < .003 && p.y < line) c = vec3(.012);
+  } else if (arm ? p.y > 1.2 : p.y > .96) {
+    vec3 with = clothTone(h3); float pick = fract(h1*7.); if (distance(with, c) < .25) with = vec3(.7) - .6*step(.35, dot(c, vec3(.33)));
+    if (pick < .2) c = mix(c, with, smoothstep(.45, .55, fract(p.y*11.))); else if (pick < .36) c = mix(c, with, smoothstep(1.275, 1.28, p.y)); else if (pick < .5) c = mix(c, with, step(abs(p.y-1.2), .035)*(arm ? 0. : 1.));
+    else if (pick < .72 && !arm && p.z > .02) { vec2 q = vec2(p.x, p.y-1.285); float mark = step(length(q), .052) - step(length(q), .04) + step(abs(q.y+q.x*.4), .008)*step(length(q), .04) + step(abs(q.y+.075), .009)*step(abs(q.x), .06); c = mix(c, with, clamp(mark, 0., 1.)); }
+    if (arm) c = mix(c, c*.72, step(p.y, 1.216)); else { float neck = length(p.xz - vec2(0., .01)); c = mix(c, c*.7, step(1.445, p.y)*step(neck, .085)); if (p.y > 1.462 && neck < .07) c = skin; }
+    c *= 1. - .16*(1.-far)*(.5+.5*sin(p.y*46. + p.x*31. + 2.*sin(p.x*23.+seed*40.)))*smoothstep(1.34, 1.05, p.y);
+  } else if (!arm && p.y > .52 && p.y <= .96) { c = mix(c, clothTone(fract(h1*3.3))*.8+.02, step(.4, h3)); c *= 1. - .25*step(abs(p.z), .004)*(1.-far); c *= .9 + .1*sin(p.y*60.+p.x*40.); }
+  else if (!arm && p.y < .16 && p.y > .1) c = mix(c, vec3(.7), step(.5, h1));
+  diffuseColor.rgb = c;
+}`;
+
 function person(detail: boolean): THREE.BufferGeometry {
   // White parts take the shirt colour from the instance; everything else is baked darker or skin.
   const s = new Shape(), sg = detail ? 8 : 5, cyl = (a: number, b: number, h: number) => new THREE.CylinderGeometry(a, b, h, sg, 1);
@@ -134,13 +168,15 @@ export function* buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array,
 
   yield;
   // ---- spectators
-  const fanMat = std({ vertexColors: true, roughness: 0.85 });
+  const fanMat = std({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });   // the armpit of a raised arm shows its inside
   fanMat.onBeforeCompile = (s) => {
     s.uniforms.uTime = time;
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime;")
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime; varying vec3 vBody; varying vec3 vWho;")
       // Only shirts take the instance colour (white parts); keen fans bounce and wave.
-      .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .32 + .95*fract(aInst.x*7.3);")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50.; transformed.y += keen*max(0., sin(ph))*.09; if (uv.x > 1.5) { float up = keen*step(.62, aInst.x); float yy = position.y - 1.395, zz = position.z; float a = up*(2.5+.35*sin(ph*1.7+sign(position.x))); transformed.y = mix(transformed.y, transformed.y - yy + yy*cos(a) + zz*sin(a), up); transformed.z = mix(zz, zz*cos(a) - yy*sin(a), up); } transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
+      .replace("#include <color_vertex>", "vColor = vec4(1.); vColor.rgb = color.rgb; if (min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb; else if (color.r > .3 && color.b < color.r*.6) vColor.rgb *= .42 + 1.*fract(aInst.x*7.3);")
+      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nfloat keen = step(.45, aInst.x), ph = uTime*(6.+aInst.x*4.)+aInst.x*50., up = uv.x > 1.5 ? keen*step(.62, aInst.x) : 0., bend = smoothstep(.0, .17, 1.41 - position.y), swing = up*bend*(2.5+.35*sin(ph*1.7+sign(position.x))); objectNormal.yz = vec2(objectNormal.y*cos(swing) + objectNormal.z*sin(swing), objectNormal.z*cos(swing) - objectNormal.y*sin(swing));")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBody = position; vWho = vec3(uv, aInst.x); transformed.y += keen*max(0., sin(ph))*.09; if (uv.x > 1.5) { float yy = position.y - 1.395, zz = position.z; float a = swing; transformed.x -= up*bend*sign(position.x)*.035; transformed.y += up*(1.-bend)*.02; transformed.y = mix(transformed.y, transformed.y - yy + yy*cos(a) + zz*sin(a), up); transformed.z = mix(zz, zz*cos(a) - yy*sin(a), up); } transformed.x += .03*sin(uTime*1.3+aInst.x*30.)*position.y;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBody; varying vec3 vWho;" + FAN_TONES).replace("#include <color_fragment>", "#include <color_fragment>\n" + FAN_PAINT);
   };
   const crowds: Scatter[] = []; for (const v of [0, 1, 2]) { yield; const body = crowd(`body${v}`, () => spectator(v)); yield; const caster = crowd(`caster${v}`, () => simplify(body, 0.06)); yield; const mid = crowd(`mid${v}`, () => simplify(body, 0.045)); yield; crowds.push(new Scatter(fans.filter((f) => Math.floor(f.seed * 97) % 3 === v), body, person(false), fanMat, 34, 260, { shadow: true, caster, mid: { shape: mid, from: 12 }, maxNear: 90, maxFar: 420 })); }
 
