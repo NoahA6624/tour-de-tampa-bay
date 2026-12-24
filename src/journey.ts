@@ -28,12 +28,14 @@ export class Journey {
   }
 
   private async load(n: Next) {
-    // A pause lets a frame through between steps, and in a hidden tab there are no frames to wait for.
-    const pause = () => new Promise<void>((r) => { if (document.hidden) setTimeout(r, 0); else requestAnimationFrame(() => setTimeout(r, 0)); });
+    // A pause lets a frame through between steps, and in a hidden tab there are no frames to wait for and timers are held back.
+    const pause = () => new Promise<void>((r) => { if (document.hidden) { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); } else requestAnimationFrame(() => setTimeout(r, 0)); });
     try {
       n.files = await loadCourse(n.to, () => {}); if (n.dropped) return; await pause();
       const net = await loadNetwork(n.to, n.files.course); if (!net?.portals.some((p) => p.to === this.id)) throw new Error(`${n.to} has no road back to ${this.id}`);
       n.net = net; if (n.dropped) return; const place = await this.world.build(n.files, net, pause); if (n.dropped) this.world.discard(place); else n.place = place;
+      // Out of sight nothing else asks for the surroundings, and the change should be ready at the next step.
+      const q = net.portals.find((p) => p.to === this.id)!.street, until = performance.now() + 20000; while (document.hidden && !n.dropped && performance.now() < until && !this.world.ready(place, q.x[q.n - 1], q.z[q.n - 1])) await pause();
     } catch (e) { console.error(e); n.failed = true; }
   }
   private drop() { const n = this.next; if (!n) return; n.dropped = true; if (n.place) this.world.discard(n.place); this.next = null; }

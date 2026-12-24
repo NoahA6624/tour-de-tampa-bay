@@ -61,12 +61,12 @@ const range = (a: number, b: number, step: number) => { const out: number[] = []
 
 function tunnel(p: Portal, hts: Heights, noise: THREE.Texture, g: { ground: THREE.Vector4[]; water: THREE.Vector4[] }): Piece[] {
   const q = p.street, hw = q.hw, e = q.n - 1, W = hw + WALK, pieces: Piece[] = [], land = (m: number) => { const f = frame(q, m); return hts.at(f.x, f.z); }, deep = (m: number) => land(m) - frame(q, m).y;
-  let begin = 12; while (begin < p.mouth && deep(begin) < 0.12) begin++;
+  let begin = 8; while (begin < p.mouth && deep(begin) < -0.12) begin++;
   let under = p.mouth; while (under < e && deep(under) < ROOF + 0.35) under++;
   const strip = (list: THREE.Vector4[], a: number, b: number, n: number) => { for (let k = 0; k < n; k++) { const f = frame(q, a + ((b - a) * k) / n), h = frame(q, a + ((b - a) * (k + 1)) / n); list.push(new THREE.Vector4(f.x, f.z, h.x, h.z)); } };
   strip(g.ground, begin, under, 5); strip(g.water, begin, p.mouth + 85, 6);
   const inside = tunnelMaterial(noise, hw, p.mouth - e), verge = vergeMaterial(), top = roadMaterial(noise, 0xa3a19c, { hw, len: 1e7, brick: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)), trail: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) });
-  const add = (a: number, b: number, make: () => THREE.Object3D) => { const f = frame(q, (a + b) / 2); pieces.push({ x: f.x, z: f.z, r: (b - a) / 2 + 12, make }); };
+  const add = (a: number, b: number, make: () => THREE.Object3D) => { const f = frame(q, (a + b) / 2); pieces.push({ x: f.x, z: f.z, r: (b - a) / 2 + 12, link: true, make }); };
   // The road down to the mouth, between walls that hold back the ground.
   add(0, p.mouth, () => {
     const o = new THREE.Group(), road = new Sweep(), v = new Sweep(), ms = range(2, p.mouth + 0.5, 2), fs = ms.map((m) => frame(q, m)); road.add(fs, (i) => ms[i] + 500, () => [-hw, -hw / 2, 0, hw / 2, hw].map((u) => [u, 0.03 * (1 - (u / hw) ** 2) + 0.02, ms.length ? 1 : 0])); for (let i = 0; i < road.at.length; i += 3) road.at[i + 2] = road.at[i + 1] - 500 < 15 ? 0 : 1;
@@ -76,7 +76,7 @@ function tunnel(p: Portal, hts: Heights, noise: THREE.Texture, g: { ground: THRE
     // The mouth: a wall with an arched opening, and the name of where it goes.
     const f = frame(q, p.mouth), hi = ROOF + 1.1, ang = Math.atan2(f.tx, f.tz), wide = W + 7.5, s = new THREE.Shape([new THREE.Vector2(-wide, -1), new THREE.Vector2(-wide, hi - 2.6), new THREE.Vector2(-W - 2, hi), new THREE.Vector2(W + 2, hi), new THREE.Vector2(wide, hi - 2.6), new THREE.Vector2(wide, -1)]); s.holes.push(new THREE.Path([...arch(W).map(([u, y]) => new THREE.Vector2(u, y)), new THREE.Vector2(W, -0.9), new THREE.Vector2(-W, -0.9)]));
     const face = new THREE.ExtrudeGeometry(s, { depth: 0.7, bevelEnabled: false }), wall = new THREE.Mesh(new Shape().add(face, 0xb7b1a3).build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })); wall.position.set(f.x, f.y, f.z); wall.rotation.y = ang; wall.castShadow = wall.receiveShadow = true; o.add(wall);
-    const name = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 0.86), new THREE.MeshStandardMaterial({ map: board(p.sign.toUpperCase(), 1480, 172), roughness: 0.6 })); name.position.set(0, CROWN + 0.95, -0.02); name.rotation.y = Math.PI; wall.add(name);
+    const name = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 0.86), new THREE.MeshStandardMaterial({ map: board(p.sign.toUpperCase(), 1480, 172), roughness: 0.6 })); name.userData.own = true; name.position.set(0, CROWN + 0.95, -0.02); name.rotation.y = Math.PI; wall.add(name);
     const walls = v.mesh(verge); walls.castShadow = true; o.add(walls); return o;
   });
   // A grass bank over the roof until it is deep enough for the ground to close over it.
@@ -97,7 +97,7 @@ const board = (text: string, w: number, h: number, arrow = "") => sign(w, h, (c)
 
 function bridge(p: Portal, hts: Heights, noise: THREE.Texture): Piece[] {
   const q = p.street, hw = q.hw, e = q.n - 1, pieces: Piece[] = [], from = p.mouth - 14, verge = vergeMaterial(), none = () => Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)), top = roadMaterial(noise, 0xa3a19c, { hw, len: 1e7, brick: none(), trail: none() });
-  const add = (a: number, b: number, make: () => THREE.Object3D) => { const f = frame(q, (a + b) / 2); pieces.push({ x: f.x, z: f.z, r: (b - a) / 2 + 12, mirror: true, make }); };
+  const add = (a: number, b: number, make: () => THREE.Object3D) => { const f = frame(q, (a + b) / 2); pieces.push({ x: f.x, z: f.z, r: (b - a) / 2 + 12, mirror: true, link: true, make }); };
   for (const [a, b] of chunks(2, e + BEYOND, 160)) add(a, b, () => {
     const o = new THREE.Group(), road = new Sweep(), ms = range(a, b, a < e ? 2 : 10), fs = ms.map((m) => frame(q, m));
     // Out on the water the surface repeats, the same in both directions, so that the change of world does not show.
@@ -109,8 +109,9 @@ function bridge(p: Portal, hts: Heights, noise: THREE.Texture): Piece[] {
   const lamp = new Shape().add(new THREE.CylinderGeometry(0.08, 0.13, 8.4, 8), 0x9ea4a6, at(0, 4.2, 0)).add(new THREE.BoxGeometry(2.2, 0.09, 0.09), 0x9ea4a6, at(-1.05, 8.4, 0)).add(new THREE.BoxGeometry(0.8, 0.12, 0.32), 0xc6c9c8, at(-2.1, 8.42, 0)).build(), steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 });
   // Columns and lamps stand every 40 m, counted from the end of the map.
   const first = from + ((((e - 20 - from) % 40) + 40) % 40), list = chunks(from, e + BEYOND, 200).map(([a, b]) => { const ms = range(a, b, a < e ? 10 : 20), posts: number[] = []; for (let m = first; m <= e + BEYOND; m += 40) if (m >= a && m < b) { ms.push(m); } ms.sort((x, y) => x - y); const own = ms.filter((m, i) => !i || m - ms[i - 1] > 0.5); own.forEach((m, i) => { const f = frame(q, m); if (Math.abs((((m - first) % 40) + 40) % 40) < 0.01 && f.y - Math.max(hts.at(f.x, f.z), -2) > 3) posts.push(i); }); return { w: hw * 2 + 1.6, p: own.flatMap((m) => { const f = frame(q, m); return [f.x, f.z, f.y]; }), posts }; });
-  pieces.push(...buildViaducts(list, hts));
-  for (const [a, b] of chunks(first, e + BEYOND, 200)) add(a, b, () => { const n = Math.floor((b - a - 0.01) / 40) + 1, o = new THREE.InstancedMesh(lamp.clone(), steel, n); for (let i = 0; i < n; i++) { const f = frame(q, a + i * 40), u = hw + 0.65; o.setMatrixAt(i, at(f.x - f.tz * u, f.y + 0.9, f.z + f.tx * u, 0, Math.atan2(-f.tx, -f.tz) + Math.PI, 0)); } o.castShadow = true; o.frustumCulled = false; return o; });
+  pieces.push(...buildViaducts(list, hts).map((q) => ({ ...q, link: true })));
+  // On both sides, so that they are still there when the bridge is seen from the other course.
+  for (const [a, b] of chunks(first, e + BEYOND, 200)) add(a, b, () => { const n = Math.floor((b - a - 0.01) / 40) + 1, o = new THREE.InstancedMesh(lamp.clone(), steel, n * 2); for (let i = 0; i < n * 2; i++) { const f = frame(q, a + (i >> 1) * 40), k = i % 2 ? -1 : 1, u = (hw + 0.65) * k; o.setMatrixAt(i, at(f.x - f.tz * u, f.y + 0.9, f.z + f.tx * u, 0, Math.atan2(f.tx, f.tz) + (k > 0 ? 0 : Math.PI), 0)); } o.castShadow = true; o.frustumCulled = false; return o; });
   return pieces;
 }
 
@@ -153,19 +154,21 @@ function corner(arms: Arm[], [x, z, y]: [number, number, number], pos: number[],
     const q = list[(i + 1) % list.length]; let open = q.t - p.t; if (open <= 0) open += Math.PI * 2; if (open > 2.6 || open < 0.35) return;
     const h1 = p.a.street.hw, h2 = q.a.street.hw, R = 6, half = open / 2, T = Math.min(14, R / Math.tan(half)), r = T * Math.tan(half), [ax, az, bx, bz] = [p.a.tx, p.a.tz, q.a.tx, q.a.tz], sin = Math.sin(open), a = (h2 + h1 * Math.cos(open)) / sin, cx = x + ax * a - az * h1, cz = z + az * a + ax * h1;
     const mx = Math.cos(p.t + half), mz = Math.sin(p.t + half), D = r / Math.sin(half), ox = cx + mx * D, oz = cz + mz * D, base = pos.length / 3, put = (u: number, v: number) => { pos.push(u, y + 0.045, v); road.push(u - x, v - z, 0); };
-    put(cx - mx * 1.5, cz - mz * 1.5); const N = 8, s0 = Math.atan2(cz + az * T - oz, cx + ax * T - ox), s1 = Math.atan2(cz + bz * T - oz, cx + bx * T - ox); let turn = s1 - s0; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); for (let k = 0; k <= N; k++) { const s = s0 + (turn * k) / N; put(ox + Math.cos(s) * r, oz + Math.sin(s) * r); if (k) idx.push(base, base + k + 1, base + k, base, base + k, base + k + 1); }
+    put(cx - mx * 1.5, cz - mz * 1.5); const N = 8, s0 = Math.atan2(cz + az * T - oz, cx + ax * T - ox), s1 = Math.atan2(cz + bz * T - oz, cx + bx * T - ox); let turn = s1 - s0; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); for (let k = 0; k <= N; k++) { const s = s0 + (turn * k) / N; put(ox + Math.cos(s) * r, oz + Math.sin(s) * r); if (k) idx.push(base, ...(turn < 0 ? [base + k, base + k + 1] : [base + k + 1, base + k])); }
   });
 }
 
 /** The map's streets without those that are drawn as rideable ones. */
 export function spareRoads(roads: SideRoad[], net: Network): SideRoad[] {
   const cell = 8, seen = new Set<string>(); for (const s of net.streets) if (s.from === null) for (let i = 0; i < s.n; i += 2) for (const [a, b] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) seen.add(`${Math.floor((s.x[i] + a) / cell)},${Math.floor((s.z[i] + b) / cell)}`);
-  return roads.filter((r) => { let on = 0; const n = r.p.length / 3; for (let i = 0; i < n; i++) if (seen.has(`${Math.floor(r.p[i * 3] / cell)},${Math.floor(r.p[i * 3 + 1] / cell)}`)) on++; return on < n * 0.85; });
+  const clear = keepClear(net), cut = roads.flatMap((r) => { const out: SideRoad[] = []; let p: number[] = []; const end = () => { if (p.length > 3) out.push({ ...r, p }); p = []; }; for (let i = 0; i < r.p.length; i += 3) if (clear(r.p[i], r.p[i + 1], r.w / 2)) end(); else p.push(r.p[i], r.p[i + 1], r.p[i + 2]); end(); return out; });
+  return cut.filter((r) => { let on = 0; const n = r.p.length / 3; for (let i = 0; i < n; i++) if (seen.has(`${Math.floor(r.p[i * 3] / cell)},${Math.floor(r.p[i * 3 + 1] / cell)}`)) on++; return on < n * 0.85; });
 }
 /** Rideable streets as openings in the kerb of the course, wide enough for the rounded corners. */
 export const openings = (net: Network): SideRoad[] => net.streets.filter((s) => s.from === null).map((s) => ({ w: s.hw * 2 + 9, c: "", p: Array.from({ length: Math.ceil(s.n / 3) }, (_, i) => [s.x[i * 3], s.z[i * 3], s.y[i * 3]]).flat() }));
-/** Says whether a spot is on, or too close to, a road to another course: nothing may grow or stand there. */
-export function keepClear(net: Network): (x: number, z: number, more?: number) => boolean {
+/** Says whether a spot is on, or too close to, a road to another course: nothing may grow or stand there. With `all` the side streets count too. */
+export function keepClear(net: Network, all = false): (x: number, z: number, more?: number) => boolean {
   const cell = 24, grid = new Map<string, [number, number, number][]>(); for (const p of net.portals) { const q = p.street; for (let m = 6; m < q.n; m += 3) { const wide = p.kind === "bridge" ? q.hw + 2.5 : q.hw + (m > p.mouth - 10 && m < p.mouth + 90 ? 11 : 3); if (p.kind === "tunnel" && m > p.mouth + 95) break; const k = `${Math.floor(q.x[m] / cell)},${Math.floor(q.z[m] / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], wide]); } }
+  if (all) for (const q of net.streets) if (q.from === null && !q.portal) for (let m = 0; m < q.n; m += 2) { const k = `${Math.floor(q.x[m] / cell)},${Math.floor(q.z[m] / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], q.hw + 0.5]); }
   return (x, z, more = 0) => { if (!grid.size) return false; const a = Math.floor(x / cell), b = Math.floor(z / cell); for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const [u, v, w] of grid.get(`${i},${j}`) ?? []) if (Math.hypot(u - x, v - z) < w + more) return true; return false; };
 }

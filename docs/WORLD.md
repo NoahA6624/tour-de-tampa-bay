@@ -21,6 +21,8 @@ The links are shortcuts, not real distances.
 - `src/journey.ts` starts loading the next course when the rider enters a tunnel or bridge. The change happens 150 m past the end of the map. Until the next course is ready the tunnel or bridge just carries on.
 - Lamps and joints repeat every 12 m in tunnels and 40 m on bridges, and the change keeps in step with them, so it does not show. Only one course stays in memory.
 
+No wind blows in a tunnel. Riding partners turn where you turn and ease up when they are well ahead of you.
+
 The distance, time and climbing carry on through a crossing. The map position in the ride file jumps from one course to the other.
 
 ## Adding a course

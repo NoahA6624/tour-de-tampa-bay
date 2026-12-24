@@ -57,9 +57,13 @@ export class Roam extends Course {
   name(s: number) { const q = this.at(s); return this.net.nameOf(q.street, q.m); }
   /** The stretch from a to b as course distance, when both are on the course and riding it forwards. */
   override trace(a: number, b: number): [number, number, number] | null {
-    const p = this.at(a), q = this.at(b); if (p.street.from === null || q.street.from === null || q.dir < 0 || p.dir < 0) return null;
-    const m = this.station(a)!, d = this.place.wrap(this.station(b)! - m); return d < 60 ? [m, m + d, this.place.length] : null;
+    const p = this.at(a), q = this.at(b); if (p.street.from === null || q.street.from === null || q.dir < 0 || p.dir < 0) { this.reached = null; return null; }
+    // Where two stretches meet, the course distance can step back a little. It only counts from the furthest point reached.
+    const m = this.reached ?? this.station(a)!, d = this.place.delta(m, this.station(b)!); if (d < -20 || d > 60) { this.reached = null; return null; }
+    const on = Math.max(0, d); this.reached = this.place.wrap(m + on); return [m, m + on, this.place.length];
   }
+  private reached: number | null = null;
+  override air(s: number) { const on = this.leaving(s) ?? this.arriving(s); return on?.portal.kind === "tunnel" ? Math.max(0, Math.min(1, 1 - (on.along - on.portal.mouth + 20) / 40)) : 1; }
 
   /** Lays part of a street, one point a metre, from its metre `a` to `b` and including both. */
   private lay(street: Street, dir: 1 | -1, a: number, b: number) {

@@ -96,12 +96,12 @@ export class World {
    * into and ways out to other courses. It pauses between steps, so a ride can carry on meanwhile.
    */
   async build(files: CourseFiles, net: Network | null, pause: () => Promise<void> = async () => {}): Promise<Place> {
-    const { course, scenery } = files, r = this.renderer, hts = new Heights(files.terrain, course), k = this.q.view, group = new THREE.Group(), clear = net && keepClear(net), holes = net && noHoles(), noise = this.noise;
+    const { course, scenery } = files, r = this.renderer, hts = new Heights(files.terrain, course), k = this.q.view, group = new THREE.Group(), clear = net && keepClear(net), free = net && keepClear(net, true), holes = net && noHoles(), noise = this.noise;
     let roads = cutRoads(files.roads, scenery.cuts), { trees: raw, buildings, water: sea } = files, sc = scenery; const joins = net ? [...roads, ...openings(net)] : roads;
-    if (net && clear) {
-      roads = spareRoads(roads, net); const u = course.d.treeUnit, keep: number[] = []; for (let i = 0; i < raw.length; i += 4) if (!clear(raw[i] * u, raw[i + 1] * u)) keep.push(raw[i], raw[i + 1], raw[i + 2], raw[i + 3]); raw = Int16Array.from(keep);
-      const touches = (p: number[], n: number) => { for (let i = 0; i < p.length; i += n) if (clear(p[i], p[i + 1], 1)) return true; return false; };
-      buildings = buildings.filter((b) => !touches(b.p, 2)); sea = { ...sea, boats: sea.boats.filter((b) => !clear(b[0], b[1], b[2] / 2 + 2)) }; sc = { ...sc, signs: sc.signs?.filter((q) => !clear(q.x, q.z)), fences: sc.fences?.filter((q) => !touches(q.p, 3)), props: sc.props?.filter((q) => !clear(q.x, q.z)) }; await pause();
+    if (net && clear && free) {
+      roads = spareRoads(roads, net); const u = course.d.treeUnit, keep: number[] = []; for (let i = 0; i < raw.length; i += 4) if (!free(raw[i] * u, raw[i + 1] * u)) keep.push(raw[i], raw[i + 1], raw[i + 2], raw[i + 3]); raw = Int16Array.from(keep);
+      const touches = (p: number[], n: number) => { for (let i = 0; i < p.length; i += n) if (clear(p[i], p[i + 1], 1)) return true; return false; }, over = (p: number[]) => { const xs = p.filter((_, i) => i % 2 === 0), zs = p.filter((_, i) => i % 2 === 1), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...zs), d = Math.max(...zs); for (const { street: q, mouth } of net.portals) for (let m = 6; m < Math.min(q.n, mouth + 95); m += 3) { const x = q.x[m], z = q.z[m]; if (x < a || x > b || z < c || z > d) continue; let on = false; for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) if (zs[i] > z !== zs[j] > z && x < ((xs[j] - xs[i]) * (z - zs[i])) / (zs[j] - zs[i]) + xs[i]) on = !on; if (on) return true; } return touches(p, 2); };
+      buildings = buildings.filter((b) => !touches(b.p, 2)); sea = { ...sea, boats: sea.boats.filter((b) => !clear(b[0], b[1], b[2] / 2 + 2)) }; sc = { ...sc, grounds: sc.grounds?.filter((q) => !over(q.p)), signs: sc.signs?.filter((q) => !free(q.x, q.z)), fences: sc.fences?.filter((q) => !touches(q.p, 3)), props: sc.props?.filter((q) => !free(q.x, q.z)) }; await pause();
     }
     const gaps = mouths(course, joins); await pause();
     const water = buildWater(course, hts, this.sky.map, SUN, HAZE, holes); water.light(this.sky.map, this.light); await pause();
@@ -121,20 +121,21 @@ export class World {
   get files() { return this.place.files; }
   /** Puts the rider in a course's surroundings. With a shift the camera moves along, so the change does not show. */
   enter(place: Place, shift?: Shift) {
-    const old = this.place; this.place = place; this.scene.add(place.group); this.setLight(this.light, this.weather);
+    for (const o of this.reveal) o.visible = true; this.reveal = []; const old = this.place; this.place = place; this.scene.add(place.group); this.setLight(this.light, this.weather);
     if (!old || !shift) return; const { cos, sin } = shift, move = (v: THREE.Vector3) => v.set(v.x * cos - v.z * sin + shift.x, v.y + shift.y, v.x * sin + v.z * cos + shift.z), a = Math.atan2(sin, cos); move(this.camera.position); move(this.look); this.heading -= a;
     // Nobody can see out here, so what is new goes to the graphics card a little at a time.
-    this.reveal = [...place.bare, ...place.stream.group.children.filter((o) => { const g = o.userData.near as boolean | undefined; return !g; })]; for (const o of this.reveal) o.visible = false;
-    this.scene.remove(old.group); this.left.push(old);
+    this.scene.remove(old.group); if (document.hidden) { this.retire(old); return; }
+    this.reveal = [...place.bare, ...place.stream.group.children.filter((o) => !o.userData.link)]; for (const o of this.reveal) o.visible = false;
+    this.left.push(old);
   }
   /** Frees a course that was loaded but not needed after all. */
   discard(p: Place) { this.retire(p); }
   private retire(p: Place) {
     p.stream.clear(); p.aerial.free(); p.water.free(); p.files.overview.dispose(); p.files.veg.dispose();
-    p.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (!m.geometry) return; m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); for (const q of [m.material].flat()) q.dispose(); });
+    p.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (!m.geometry) return; m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); for (const q of [m.material].flat() as THREE.MeshStandardMaterial[]) { q.map?.dispose(); q.dispose(); } });
   }
   /** Loads what surrounds a point of a course the rider has not reached yet. True when all of it is there. */
-  ready(p: Place, x: number, z: number) { p.aerial.update(x, z); p.stream.update(x, z, 2.5); return !p.stream.pending; }
+  ready(p: Place, x: number, z: number) { p.aerial.update(x, z); p.stream.update(x, z, document.hidden ? 50 : 2.5); return !p.stream.pending; }
 
   /** Sky, sun, haze, rain and wet roads for new weather. */
   setWeather(w: Weather) { const l = lightFor(w), old = this.sky; (this as { weather: Weather }).weather = w; this.sky = buildSky(this.renderer, l); this.scene.remove(old.background); this.scene.add(this.sky.background); this.setLight(l, w); old.free(); }
@@ -183,7 +184,7 @@ export class World {
   /** Dims the daylight in a tunnel, and brings in sea mist around the middle of a bridge. */
   private passage(way: Roam | null, s: number) {
     const on = way && (way.leaving(s) ?? way.arriving(s)), e = on ? on.portal.street.n - 1 : 0, tunnel = on?.portal.kind === "tunnel", deep = tunnel ? on!.along - on!.portal.mouth : -1, mist = on && !tunnel ? smooth(e - 620, e - 260, on.along) : 0;
-    this.roofed = deep > -4; this.place.water.mesh.visible = deep < 75; this.scene.environmentIntensity = this.light.ambient * (1 - 0.5 * smooth(5, 60, deep)); const fog = this.light.fog + mist * mist * 0.0085; (this.scene.fog as THREE.FogExp2).density = fog; this.place.water.mist(fog);
+    this.roofed = deep > -4; this.rain.mesh.visible = this.weather.rain > 0 && deep <= 0; this.place.water.mesh.visible = deep < 75; this.scene.environmentIntensity = this.light.ambient * (1 - 0.5 * smooth(5, 60, deep)); const fog = this.light.fog + mist * mist * 0.0085; (this.scene.fog as THREE.FogExp2).density = fog; this.place.water.mist(fog);
     for (let k = 0; k < 2 && this.reveal.length; k++) this.reveal.pop()!.visible = true;
     if (!this.reveal.length && this.left.length) this.retire(this.left.pop()!);   // only now, so that the shaders both courses use are not built again
   }

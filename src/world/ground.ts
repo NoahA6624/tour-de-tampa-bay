@@ -46,7 +46,7 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
     m.onBeforeCompile = (s) => {
       useSurfaces(s); s.uniforms.veg = { value: veg }; s.uniforms.noiseMap = { value: noise }; s.uniforms.size = { value: new THREE.Vector2(sx, sz) };
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;");
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D veg, noiseMap; uniform vec2 size;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "") + surfacePars).replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(slope.x, 0., slope.y));").replace("#include <map_fragment>", "#include <map_fragment>\n" + (holes ? holeTest("holes", HOLES.ground, 5.6, "vWorld.xz") : "") + detailFrag); if (holes) s.uniforms.holes = holes.ground;
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D veg, noiseMap; uniform vec2 size;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "") + surfacePars).replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(slope.x, 0., slope.y));").replace("#include <map_fragment>", "#include <map_fragment>\n" + (holes ? holeTest("holes", HOLES.ground, 6.2, "vWorld.xz") : "") + detailFrag); if (holes) s.uniforms.holes = holes.ground;
     };
     m.customProgramCacheKey = () => (holes ? "terrain-open" : "terrain"); mats.set(tile, { map, mat: m });
     return m;
@@ -81,7 +81,7 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
   if (coarse) {
     const m = new THREE.MeshStandardMaterial({ map: overview, roughness: 0.95 });
     // The coarse sheet steps aside wherever the detailed ground is loaded.
-    m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; if (holes) s.uniforms.holes = holes.ground; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D mask;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "")).replace("#include <map_fragment>", (holes ? holeTest("holes", HOLES.ground, 5.6, "vWorld.xz") : "") + "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
+    m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; if (holes) s.uniforms.holes = holes.ground; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D mask;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "")).replace("#include <map_fragment>", (holes ? holeTest("holes", HOLES.ground, 6.2, "vWorld.xz") : "") + "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
     m.customProgramCacheKey = () => (holes ? "coarse-open" : "coarse");
     g.add(new THREE.Mesh(coarse, m));
   }
