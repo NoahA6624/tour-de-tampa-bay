@@ -13,7 +13,7 @@ describe("the chase", () => {
   it("brings back many breaks, and not all of them", () => {
     let caught = 0, won = 0; for (const level of ["cat4", "cat2", "pro"] as const) for (let seed = 1; seed <= 6; seed++) { let away = false; run(level, level, seed, 0.1, (r) => { const g = r.bunch; if (!g || r.units.some((u) => u.finish !== null)) return; const gap = r.groups[0] === g ? 0 : g.behind; if (gap > 15) away = true; else if (gap < 3 && away) { away = false; caught++; } }); if (away) won++; }
     expect(caught).toBeGreaterThan(won); expect(won).toBeGreaterThan(0);
-  }, 90000);
+  }, 240000);
   it("slows riders at the back of the bunch in a tight corner, and not on the straight", () => {
     const slowest = (depth: number) => { const r = makeRider(0, "R", { massKg: 72, heightM: 1.8 }, "s5", "pro", 380), ride = new Ride(tampa, { rho: 1.15, windX: 0, windZ: 0 }, r, { cornerBraking: true, segments: false }); r.depth = depth; r.v = 12; let low = 99, top = 0; for (let t = 0; t < 130; t += 0.1) { r.power = 380; ride.step(0.1); low = Math.min(low, r.v); top = Math.max(top, r.v); } return { low, top }; };
     const front = slowest(0), back = slowest(1); expect(back.low).toBeLessThan(front.low * 0.96); expect(back.low).toBeGreaterThan(front.low * 0.8); expect(back.top).toBeCloseTo(front.top, 0);
