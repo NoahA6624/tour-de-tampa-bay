@@ -93,8 +93,8 @@ async function main() {
     title.textContent = "Parking the team buses"; await new Promise((r) => setTimeout(r, 30)); const area = world.parkTeams(field.map((t) => t.kit), Math.max(...field.map((t) => t.riders.length)));
     if (warm && area.places[0]) { load.remove(); await warmUp(ui, { world, area, course, hub, teams: field, me: p, ftp: s.ftp, trial: s.mode === "race", watts: Number(auto.get("auto")) || 0, kitOf, bikeOf, looks }); }
   }
-  if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, kitOf(q, t), bikeOf(q, t), looks.get(q.r.id));
-  else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit, undefined, looks.get(r.id) ?? i));
+  if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, kitOf(q, t), bikeOf(q, t), looks.get(q.r.id), t.kit);
+  else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit, undefined, looks.get(r.id) ?? i, i ? undefined : s.kit));
   load.remove();
 
   const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0 && !warm, shoot = false, /** Legs are still turning after a warm-up, so the start waits a moment. */ settle = warm ? 10 : 0; const held = new Set<string>(); let tapped = 0;

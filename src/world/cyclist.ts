@@ -3,7 +3,8 @@ import { bikeById, type Bike } from "../sim/bikes";
 import type { RiderState } from "../sim/ride";
 import { BB, crankGeometry, CRANK, decal, frameGeometry, FRONT, partsGeometry, pedalGeometry, R, REAR, wheelGeometry } from "./bikes3d";
 import { join, SHADOW_LAYER, simplify, SKIN_SHADOW } from "./detail";
-import { roadHelmet, shoeGeometry, ttHelmet, V } from "./human";
+import { headgear } from "./helmets";
+import { shoeGeometry, V } from "./human";
 import type { Kit } from "./kits";
 import { bodyMaterial, eyeTexture, RIDER_BONES, riderModel, type RiderBone, type RiderModel } from "./rider";
 
@@ -12,20 +13,6 @@ const once = <T,>(k: string, f: () => T): T => (cache.has(k) ? cache.get(k) : ca
 /** Skin and hair, with the face shape that goes with them. */
 const PEOPLE = [["#cf9676", "#2c1d13", 0], ["#7b4a31", "#0f0c0a", 1], ["#dda68a", "#6b4a2b", 0], ["#c9966c", "#14100e", 2], ["#553322", "#0c0a09", 1], ["#b57b56", "#1a130e", 0], ["#e0b096", "#8a5a30", 0], ["#d1a17a", "#15110f", 2]] as const;
 
-/** TT helmet: gloss shell with a mirrored visor whose edge is drawn per pixel. */
-function ttShell(k: Kit) {
-  const m = new THREE.MeshPhysicalMaterial({ roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05 });
-  m.onBeforeCompile = (s) => {
-    s.uniforms.cA = { value: new THREE.Color(k.base) }; s.uniforms.cB = { value: new THREE.Color(k.accent) };
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest=position;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; uniform vec3 cA,cB; float vis;").replace("#include <map_fragment>", /* glsl */ `
-      vec3 r=vRest; float top=.047-.30*max(0.,.055-r.z), rim=min(top-r.y, r.z-.012+(r.y+.03)*.25), e=fwidth(rim)+.0004; vis=smoothstep(-e,e,rim); float seal=smoothstep(-e,e,rim+.0045)*(1.-vis);
-      float inner=smoothstep(.0,.004,-r.y-.02)*step(length(r.xz*vec2(1.,.8)),.075); float st=smoothstep(.001,-.001,abs(abs(r.x)-.030-.12*max(0.,-r.z))-.0055)*step(.055,r.y);
-      vec3 c=mix(cA,cB,st); c=mix(c,vec3(.02),max(seal,inner)); diffuseColor.rgb=mix(c,vec3(.10,.085,.06),vis);`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor=mix(roughness,.04,vis);").replace("#include <metalnessmap_fragment>", "float metalnessFactor=vis*.88;");
-  };
-  m.customProgramCacheKey = () => "ttshell"; return m;
-}
 const paint = () => once("paint", () => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.30, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06 }));
 const parts = () => once("parts", () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.28 }));
 
@@ -79,8 +66,8 @@ export class Cyclist {
   /** On a stationary trainer: the front wheel rests in a block. */
   parked = false;
 
-  /** `b` is what the bike looks like. */
-  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike) {
+  /** `b` is what the bike looks like. `team` decides the helmet, also when the rider wears a leader's jersey. */
+  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id) {
     this.group.rotation.order = "YXZ"; this.tt = b.kind === "tt"; this.suit = this.tt || !!r.ttKit;
     const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; p.add(o); return o; };
     /** Adds a part with its levels of detail. `shade` is the shape that casts the shadow; null for parts too small to matter. */
@@ -120,17 +107,7 @@ export class Cyclist {
     // Everything on the head moves with the head bone. Helmets and glasses are modelled with the eyes at height zero.
     const head = this.bones.head, eyes = add(m.eyes[face], once("eyes", () => new THREE.MeshPhysicalMaterial({ map: eyeTexture(), roughness: 0.08, clearcoat: 1 })), head); this.extras.push(eyes);
     const gear = this.headGear; gear.position.copy(J.crown).sub(J.head); gear.rotation.x = m.headPitch; head.add(gear); const kitOn = new THREE.Group(); kitOn.position.y = -0.030; gear.add(kitOn);
-    const helmet = this.suit ? detailLevels("tth", ttHelmet) : detailLevels("roadh", roadHelmet), helmetShadow = rough(this.suit ? "tth" : "roadh", helmet[2]!);
-    if (this.suit) part(helmet, ttShell(kit), helmetShadow, kitOn).scale.setScalar(1.04);
-    else {
-      part(helmet, new THREE.MeshPhysicalMaterial({ color: kit.dots || kit.id === "leader" || index % 2 ? kit.base : "#f4f5f4", roughness: 0.32, clearcoat: 0.8, side: THREE.DoubleSide }), helmetShadow, kitOn).scale.set(1.03, 0.95, 1.04);
-      this.extras.push(add(once("liner", () => new THREE.SphereGeometry(1, 20, 10, 0, 7, 0, 1.45).scale(0.084, 0.087, 0.120).translate(0, 0.045, -0.016)), once("eps", () => new THREE.MeshStandardMaterial({ color: "#121316", roughness: 0.95 })), kitOn));
-      const strap = once("strap", () => new THREE.MeshStandardMaterial({ color: "#16181b", roughness: 0.9 })); for (const x of [1, -1]) for (const z of [0.040, -0.050]) this.extras.push(add(once(`strap${x}${z}`, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(x * 0.082, 0.032, z), V(x * 0.081, -0.052, 0.004 + z * 0.12), V(x * 0.056, -0.104, 0.022), V(x * 0.024, -0.128, 0.040), V(0, -0.133, 0.044)]), 18, 0.0034, 5)), strap, kitOn));
-      if (index % 3 !== 1) {
-        const lens = once("lens", () => { const g = new THREE.PlaneGeometry(2, 1, 32, 8), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i), v = p.getY(i) * 2, q = u * 1.12, h = 0.0215 * Math.sqrt(1 - 0.62 * u ** 4) * (v < 0 ? 1 - 0.42 * Math.exp(-((u / 0.16) ** 2)) : 1); p.setXYZ(i, Math.sin(q) * 0.081, 0.004 + v * h, 0.0345 + Math.cos(q) * 0.0745 - v * v * 0.0025); } g.computeVertexNormals(); return g; });
-        this.extras.push(add(lens, once("lensM" + (index % 3), () => new THREE.MeshPhysicalMaterial({ color: ["#1c3550", "#5a2414", "#1b1c20"][index % 3], roughness: 0.05, metalness: 0.75, side: THREE.DoubleSide })), kitOn)); for (const x of [1, -1]) this.extras.push(add(once(`temple${x}`, () => new THREE.TubeGeometry(new THREE.LineCurve3(V(x * 0.0735, 0.008, 0.066), V(x * 0.084, 0.010, -0.015)), 1, 0.0028, 5)), once("temple", () => new THREE.MeshStandardMaterial({ color: "#e9ecec", roughness: 0.3 })), kitOn));
-      }
-    }
+    const helmet = headgear(team, this.suit, index); part(helmet.levels, helmet.material, helmet.shade, kitOn);
     this.pose(0, 0);
   }
 

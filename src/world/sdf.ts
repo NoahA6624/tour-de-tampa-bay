@@ -22,24 +22,28 @@ export const egg = (c: P3, r: P3): Sdf => (x, y, z) => {
   return k1 ? (k0 * (k0 - 1)) / k1 : -Math.min(...r);
 };
 
-/** Surface nets, with a coarse pass that skips empty space, and vertices pulled exactly on to the surface. */
-export function sculpt(f: Sdf, min: P3, max: P3, h: number): THREE.BufferGeometry {
+/**
+ * Surface nets, with a coarse pass that skips empty space, and vertices pulled exactly on to the surface.
+ * `even` is for shapes that are the same on both sides of x = 0: only half is worked out. The box has to be symmetric too, with an even number of blocks of four cells across.
+ */
+export function sculpt(f: Sdf, min: P3, max: P3, h: number, even = false): THREE.BufferGeometry {
   const B = 4, n = [0, 1, 2].map((i) => Math.ceil((max[i] - min[i]) / h / B) * B + 1), [nx, ny, nz] = n, val = new Float32Array(nx * ny * nz).fill(1), at = (i: number, j: number, k: number) => (k * ny + j) * nx + i;
-  const reach = h * B * 2.6;
-  for (let k = 0; k < nz - 1; k += B) for (let j = 0; j < ny - 1; j += B) for (let i = 0; i < nx - 1; i += B) {
+  const reach = h * B * 2.6, half = even ? (nx - 1) / 2 : nx - 1;
+  for (let k = 0; k < nz - 1; k += B) for (let j = 0; j < ny - 1; j += B) for (let i = 0; i < half; i += B) {
     const c = f(min[0] + (i + B / 2) * h, min[1] + (j + B / 2) * h, min[2] + (k + B / 2) * h), skip = Math.abs(c) > reach;
     for (let c3 = k; c3 <= k + B; c3++) for (let b = j; b <= j + B; b++) for (let a = i; a <= i + B; a++) { const q = at(a, b, c3); if (val[q] !== 1) continue; if (!skip) val[q] = f(min[0] + a * h, min[1] + b * h, min[2] + c3 * h); else if (c < 0) val[q] = -0.9; }
   }
+  if (even) for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < half; i++) val[at(nx - 1 - i, j, k)] = val[at(i, j, k)];
   // The edge of the box always counts as outside, so a neck or wrist that leaves it is capped.
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (!i || !j || !k || i === nx - 1 || j === ny - 1 || k === nz - 1) val[at(i, j, k)] = Math.max(val[at(i, j, k)], h * 0.1);
-  const pos: number[] = [], idx: number[] = [], id = new Int32Array(val.length).fill(-1);
+  const pos: number[] = [], idx: number[] = [], id = new Int32Array(val.length).fill(-1), twin: number[] = [];
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     let sx = 0, sy = 0, sz = 0, c = 0; const v = (a: number, b: number, d: number) => val[at(i + a, j + b, k + d)];
     for (let e = 0; e < 12; e++) {
       const ax = e >> 2, u = e & 1, w = (e >> 1) & 1, p = [0, 0, 0], q = [0, 0, 0]; p[(ax + 1) % 3] = q[(ax + 1) % 3] = u; p[(ax + 2) % 3] = q[(ax + 2) % 3] = w; q[ax] = 1;
       const A = v(p[0], p[1], p[2]), D = v(q[0], q[1], q[2]); if (A < 0 === D < 0) continue; p[ax] = A / (A - D); sx += p[0]; sy += p[1]; sz += p[2]; c++;
     }
-    if (!c) continue; id[at(i, j, k)] = pos.length / 3; pos.push(min[0] + (i + sx / c) * h, min[1] + (j + sy / c) * h, min[2] + (k + sz / c) * h);
+    if (!c) continue; id[at(i, j, k)] = pos.length / 3; twin.push(even && i >= half ? id[at(nx - 2 - i, j, k)] : -1); pos.push(min[0] + (i + sx / c) * h, min[1] + (j + sy / c) * h, min[2] + (k + sz / c) * h);
   }
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const a = val[at(i, j, k)] < 0;
@@ -52,6 +56,7 @@ export function sculpt(f: Sdf, min: P3, max: P3, h: number): THREE.BufferGeometr
   }
   const nor = new Float32Array(pos.length), e = h * 0.35;
   for (let pass = 0; pass < 3; pass++) for (let i = 0; i < pos.length; i += 3) {
+    const t = twin[i / 3] * 3; if (t >= 0) { const v = pass < 2 ? pos : nor; v[i] = -v[t]; v[i + 1] = v[t + 1]; v[i + 2] = v[t + 2]; continue; }
     const [x, y, z] = [pos[i], pos[i + 1], pos[i + 2]], gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e), l = Math.hypot(gx, gy, gz) || 1;
     if (pass < 2) { const d = Math.max(-h * 0.5, Math.min(h * 0.5, (f(x, y, z) * 2 * e) / l)); pos[i] -= (gx / l) * d; pos[i + 1] -= (gy / l) * d; pos[i + 2] -= (gz / l) * d; } else { nor[i] = gx / l; nor[i + 1] = gy / l; nor[i + 2] = gz / l; }
   }
