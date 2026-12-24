@@ -1,9 +1,9 @@
-"""Work out which streets can be ridden in a free ride, and how they join the course and the roads to other courses.
+"""Join the roads between courses to the course they leave from, for free rides.
 
     python tools/build_network.py [course ...] [--raw data/raw]      ->  public/courses/<course>/network.json
 
-Streets come from the OpenStreetMap data that tools/fetch_data.py saved. Only streets that lead somewhere are kept: a
-dead end has nothing to ride to. Roads to other courses come from tools/courses/world.json.
+Roads to other courses come from tools/courses/world.json. Side streets are not opened: only when a tunnel starts away
+from the course does the street in between, from the OpenStreetMap data that tools/fetch_data.py saved, become rideable.
 """
 import argparse
 import json
@@ -216,17 +216,32 @@ def build(cid):
         if not dead:
             break
         alive -= set(dead)
-    link = defaultdict(set)                                   # and that can be reached from the course
+    # Free ride links the courses and nothing more: of the streets, only the shortest way from a tunnel to the course stays.
+    arms = defaultdict(list)
     for e in alive:
-        link[edges[e][0]].add(edges[e][1])
-        link[edges[e][1]].add(edges[e][0])
-    seen, todo = set(mainset), list(mainset)
-    while todo:
-        for v in link[todo.pop()]:
-            if v not in seen:
-                seen.add(v)
-                todo.append(v)
-    alive = sorted(e for e in alive if edges[e][0] in seen)
+        if len(edges[e]) == 5:
+            size = float(np.hypot(*np.diff(edges[e][4], axis=0).T).sum())
+            arms[edges[e][0]].append((edges[e][1], e, size))
+            arms[edges[e][1]].append((edges[e][0], e, size))
+    needed = {e for e in alive if len(edges[e]) > 5}
+    for q in portals:
+        start = edges[q["edge"]][0]
+        far, back, todo = {start: 0.0}, {}, {start}
+        while todo:
+            v = min(todo, key=far.get)
+            todo.remove(v)
+            if v in mainset:
+                while v != start:
+                    v, e = back[v]
+                    needed.add(e)
+                break
+            for u, e, size in arms[v]:
+                if far[v] + size < far.get(u, np.inf):
+                    far[u], back[u] = far[v] + size, (v, e)
+                    todo.add(u)
+        else:
+            raise SystemExit(f"{cid}: no street leads from the course to {q['name']}")
+    alive = sorted(needed)
     # Join streets end to end where nothing else meets them.
     deg = defaultdict(list)
     for e in alive:
@@ -249,7 +264,8 @@ def build(cid):
     keep = [e for e in alive if e not in gone]
 
     # ------------------------------------------------ write it down
-    used = sorted({v for e in keep for v in edges[e][:2]})
+    twice = {k for _, k in main if sum(j == k for _, j in main) > 1}          # where the course crosses itself
+    used = sorted({v for e in keep for v in edges[e][:2]} | twice)
     stations = [(i, k) for i, k in sorted(main) if k in used]
     nid = {v: i for i, v in enumerate(used)}
     ymain = {k: Y[i] for i, k in stations}
@@ -297,7 +313,7 @@ def build(cid):
     data = dict(nodes=[[*np.round(P[v], 2).tolist(), round(float(hts[v]), 2)] for v in used], main=[[i, nid[k]] for i, k in stations], streets=streets, edges=rows, portals=portals)
     (out / "network.json").write_text(json.dumps(data, separators=(",", ":")), encoding="utf8")
     km = sum(np.hypot(*np.diff(edges[e][4], axis=0).T).sum() for e in keep) / 1000
-    print(f"{cid}: {len(keep)} streets, {km:.1f} km besides the course, {len(stations)} junctions on it, {len(portals)} roads to other courses, {(out / 'network.json').stat().st_size / 1024:.0f} kB")
+    print(f"{cid}: {len(keep)} streets, {km:.1f} km of streets and links, {len(stations)} junctions on it, {len(portals)} roads to other courses, {(out / 'network.json').stat().st_size / 1024:.0f} kB")
 
 
 def profile(spec, s, y, start):
