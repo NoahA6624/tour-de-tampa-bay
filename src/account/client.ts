@@ -1,5 +1,5 @@
-import { baseOf, differs, merge, type Base, type Curve, type PastRide, type Profile, type Saved } from "./profile";
-import type { Tour } from "../sim/tour";
+import { baseOf, complete, differs, merge, type Base, type Curve, type PastRide, type Profile, type Saved } from "./profile";
+import { sound, type Tour } from "../sim/tour";
 import { store } from "./store";
 
 const RIDER = "totb-rider-1", SETTINGS = "totb-settings-2", TOURS = "totb-stage-races", BESTS = "totb-best-times", BASE = "base", WAITING = "rides", TAKEN = "totb-taken-over", ALL = [RIDER, SETTINGS, TOURS, BESTS, `${TOURS}-damaged`, BASE, WAITING];
@@ -16,15 +16,19 @@ export async function call<T>(path: string, body?: unknown, method = body === un
   if (!r.ok || !data) throw Object.assign(new ServiceError(data?.error ?? "That did not work. Try again.", r.status), { data }); return data as T;
 }
 
-const listed = (t: Tour[]) => (Array.isArray(t) ? t : []);
-/** False when the saved stage races are gone or damaged, which must not pass for deleting them all. */
-const readable = () => Array.isArray(store.json<unknown>(TOURS, null));
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v), object = (k: string) => { const v = store.json<unknown>(k, null); return isObject(v) ? v : null; };
+const isTimes = (v: unknown): v is number[] => Array.isArray(v) && v.length > 0 && v.every((t) => typeof t === "number" && t > 0);
+/** What can be read of this rider's data here. `lost` says that a whole part is missing or damaged, `gaps` that stage races are, so what is absent must not pass for deleted. */
+function found() {
+  const rider = object(RIDER), settings = object(SETTINGS), bests = object(BESTS), all = store.json<unknown>(TOURS, null), tours = (Array.isArray(all) ? all : []).filter((t) => sound(t) && typeof t.id === "string") as Tour[], gaps = !Array.isArray(all) || tours.length < all.length;
+  return { saved: { rider: rider ?? {}, settings: settings ?? {}, tours, bests: Object.fromEntries(Object.entries(bests ?? {}).filter((q): q is [string, number[]] => isTimes(q[1]))) } satisfies Saved, gaps, lost: gaps || !rider || !settings || !bests };
+}
 /** What this browser has saved for whoever is riding now. */
-export const local = (): Saved => ({ rider: store.json(RIDER, {}), settings: store.json(SETTINGS, {}), tours: listed(store.json<Tour[]>(TOURS, [])), bests: store.json(BESTS, {}) });
+export const local = (): Saved => found().saved;
 const put = (q: Saved) => { store.quiet(RIDER, JSON.stringify(q.rider)); store.quiet(SETTINGS, JSON.stringify(q.settings)); store.quiet(TOURS, JSON.stringify(q.tours)); store.quiet(BESTS, JSON.stringify(q.bests)); };
-const base = () => store.json<Base | null>(BASE, null), waiting = () => { const q = store.json<PastRide[]>(WAITING, []); return Array.isArray(q) ? q : []; };
-/** Something here has not reached the login. It is worked out from the data itself, so no tab can clear another's unsent changes. */
-const unsent = () => { const b = base(); return !!b && (!readable() || differs(b, local())); };
+const base = () => { const b = object(BASE); return b && typeof b.rev === "number" && [b.rider, b.settings, b.bests, b.tours].every(isObject) ? (b as unknown as Base) : null; }, waiting = () => { const q = store.json<PastRide[]>(WAITING, []); return Array.isArray(q) ? q : []; };
+/** Something here has not reached the login. It is worked out from the data itself, so no tab can clear another's unsent changes. Data without a note of what the login held counts too: another tab has signed out, or the note is damaged. */
+const unsent = () => { const b = base(), f = found(); return b ? f.lost || differs(b, f.saved) : [RIDER, SETTINGS, TOURS, BESTS].some((k) => store.get(k) !== null); };
 /** Remembers what the login holds. Kept in memory whenever the data itself did not fit, so the two never disagree after a restart. */
 const setBase = (b: Base) => store.quiet(BASE, JSON.stringify(b), store.spilled);
 
@@ -49,11 +53,18 @@ class Account {
     try { await this.load(); } catch (e) { this.problem = (e as Error).message; if (!base()) { store.use(""); this.rider = null; throw e; } }
     void this.sync();
   }
-  private async load() { const before = base()?.rev, p = await call<Profile>("profile"); this.keep(p); this.settle(p, before); }
+  /** A request about the rider who is signed in. The answer is dropped when somebody else has taken over by then, so it never lands among their data. */
+  private async ask<T>(path: string, body?: unknown, method?: string): Promise<T> {
+    const id = this.rider?.id, check = () => { if (this.rider?.id !== id) throw new ServiceError("Somebody else is riding now.", 0); };
+    try { const v = await call<T>(path, body, method); check(); return v; } catch (e) { check(); throw e; }
+  }
+  private async load() { const before = base()?.rev, p = await this.ask<Profile>("profile"); this.keep(p); this.settle(p, before); }
   /** Takes in the login's copy. Everything is read again here, because another tab may have saved something since the question was asked. */
   private settle(p: Profile, before: number | undefined) {
     const b = base(); if (b && b.rev !== before && p.rev < b.rev) return; // another tab has heard newer news
-    if (!b) put(p); else { const mine = local(); if (!readable()) { const raw = store.get(TOURS); if (raw) store.quiet(`${TOURS}-damaged`, raw); mine.tours = p.tours; } put(merge(p.rev < b.rev ? null : b, mine, p)); } setBase(baseOf(p, p.rev));
+    const { saved: mine, gaps } = found(), raw = store.get(TOURS), theirs = { ...p, tours: p.tours.filter(sound) }; let known = b && p.rev >= b.rev ? b : null;
+    if (gaps && raw) store.quiet(`${TOURS}-damaged`, raw); if (gaps && known) known = { ...known, tours: Object.fromEntries(mine.tours.filter((t) => t.id in known!.tours).map((t) => [t.id, known!.tours[t.id]])) };
+    put(merge(known, mine, theirs)); setBase(baseOf(theirs, p.rev));
   }
   private keep(p: Pick<Profile, "curve" | "rides">) { this.curve = p.curve; this.rides = p.rides; }
 
@@ -63,10 +74,15 @@ class Account {
     this.take(await call<Session>("signup", { name, password })); await this.open(); if (!from) return;
     put(from); try { localStorage.setItem(TAKEN, "1"); } catch { /* the box is simply ticked again next time */ } await this.sync();
   }
-  async signOut() { await this.sync(); await call("signout", {}); this.leave(!unsent() && !waiting().length); }
+  async signOut() { await this.sync(); await call("signout", {}); this.leave(); }
   async remove(password: string) { const q = await call<{ note?: string }>("delete", { password }); this.leave(true); return q.note ?? ""; }
   /** Back to the browser's own data. Changes that never reached the login stay here for the next time this rider signs in. */
-  private leave(clean: boolean) { clearTimeout(this.timer); if (clean) for (const k of ALL) store.remove(k); store.use(""); this.rider = null; this.curve = {}; this.rides = []; this.problem = ""; this.strava = { ...this.strava, connected: false, auto: false }; }
+  private leave(deleted = false) {
+    clearTimeout(this.timer); const clean = !unsent() && !waiting().length, was = ALL.map((k) => store.get(k));
+    // The note of what the login held goes first, and nothing goes that another tab has just written. What was damaged stays, in case it can be rescued.
+    if (clean || deleted) { store.remove(BASE); ALL.forEach((k, i) => { if (deleted || (store.get(k) === was[i] && !k.endsWith("-damaged"))) store.remove(k); }); }
+    store.use(""); this.rider = null; this.curve = {}; this.rides = []; this.problem = ""; this.strava = { ...this.strava, connected: false, auto: false };
+  }
   get takenOver() { return localStorage.getItem(TAKEN) === "1"; }
 
   private later(ms: number) { clearTimeout(this.timer); this.timer = setTimeout(() => void this.sync(), ms); }
@@ -76,14 +92,15 @@ class Account {
     return (this.sending = this.send().finally(() => { this.sending = null; }));
   }
   private async send() {
-    clearTimeout(this.timer); if (!this.rider) return; let problem = ""; const attempt = async (f: () => Promise<void>) => { try { await f(); } catch (e) { problem = (e as Error).message; } };
-    await attempt(() => this.sendChanges()); await attempt(() => this.sendRides()); this.problem = problem;
-    if (this.rider && (problem || unsent() || waiting().length)) this.later(problem ? 30000 : 600);
+    clearTimeout(this.timer); if (!this.rider) return; const { id } = this.rider; let problem = ""; const attempt = async (f: () => Promise<void>) => { try { await f(); } catch (e) { problem = (e as Error).message; } };
+    await attempt(() => this.sendChanges()); if (this.rider?.id === id) await attempt(() => this.sendRides()); if (this.rider?.id !== id) return; this.problem = problem;
+    if (problem || unsent() || waiting().length) this.later(problem ? 30000 : 600);
   }
   private async sendChanges() {
     for (let tries = 0; tries < 5 && this.rider && unsent(); tries++) {
-      if (!readable()) { await this.load(); continue; } const { rev } = base()!, sent = local();
-      try { const q = await call<{ rev: number }>("profile", { ...sent, rev }, "PUT"), b = base(); if (!b || b.rev === rev || q.rev > b.rev) setBase(baseOf(sent, q.rev)); }
+      const was = base(), f = found(); if (!was || f.lost) { await this.load(); continue; }
+      const { rev } = was, sent = complete(was, f.saved); if (JSON.stringify(sent) !== JSON.stringify(f.saved)) put(sent);
+      try { const q = await this.ask<{ rev: number }>("profile", { ...sent, rev }, "PUT"), b = base(); if (b && (b.rev === rev || q.rev > b.rev)) setBase(baseOf(sent, q.rev)); }
       catch (e) { const p = (e as { data?: { profile?: Profile } }).data?.profile; if ((e as ServiceError).status !== 409 || !p) throw e; this.settle(p, rev); }
     }
   }
@@ -92,7 +109,7 @@ class Account {
   async finished(ride: PastRide) { if (!this.rider) return; store.quiet(WAITING, JSON.stringify([...waiting(), ride])); await this.sync(); }
   private async sendRides() {
     for (let all = waiting(); this.rider && all.length; all = waiting()) {
-      try { this.keep(await call<Profile>("rides", all[0])); } catch (e) { if ((e as ServiceError).status !== 400) throw e; /* a ride the service cannot read will never get through, so it does not hold up the others */ }
+      try { this.keep(await this.ask<Profile>("rides", all[0])); } catch (e) { if ((e as ServiceError).status !== 400) throw e; /* a ride the service cannot read will never get through, so it does not hold up the others */ }
       store.quiet(WAITING, JSON.stringify(waiting().filter((q) => q.id !== all[0].id)));
     }
   }

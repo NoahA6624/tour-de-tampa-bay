@@ -43,7 +43,7 @@ export class Strava {
     if (r.status !== 200) throw new Refusal(409, /"Application"|client_/i.test(r.text) ? "Strava did not accept the keys in .env. Copy the Client ID and Client Secret again, then restart the game." : "Strava did not accept the connection. Try again.");
     const t = JSON.parse(r.text) as { access_token: string; refresh_token: string; expires_at: number; scope?: string }, scopes = (a.scope ?? t.scope ?? "").split(/[ ,]+/);
     if (!scopes.includes("activity:write")) { await this.revoke(t.refresh_token).catch(() => {}); throw new Refusal(409, "Strava did not get permission to add rides. Connect again and leave the box about uploading activities ticked."); }
-    await this.vault.lock(`${id}/strava`, async () => { const old = await this.vault.read<Tokens>(id, "strava"); await this.vault.write(id, "strava", { access: t.access_token, refresh: t.refresh_token, until: t.expires_at * 1000, auto: old?.auto ?? false } satisfies Tokens); });
+    await this.vault.lock(`${id}/strava`, async () => { const old = (await this.vault.read<Tokens>(id, "strava")) ?? (await this.vault.read<Pick<Tokens, "auto">>(id, "strava-choice")); await this.vault.write(id, "strava", { access: t.access_token, refresh: t.refresh_token, until: t.expires_at * 1000, auto: old?.auto ?? false } satisfies Tokens); await this.vault.erase(id, "strava-choice"); });
   }
 
   private async revoke(token: string) { const k = this.need(), r = await this.form("revoke", { token, token_type_hint: "refresh_token" }, { Authorization: `Basic ${Buffer.from(`${k.id}:${k.secret}`).toString("base64")}` }); return r.status === 200; }
@@ -52,18 +52,21 @@ export class Strava {
     return this.vault.lock(`${id}/strava`, async () => { const t = await this.vault.read<Tokens>(id, "strava"); if (!t) return ""; await this.vault.erase(id, "strava"); const told = await this.revoke(t.refresh).catch(() => false); return told ? "" : "Strava did not answer. The connection is gone from this computer; to end it on their side too, remove the app at strava.com/settings/apps."; });
   }
 
+  /** Strava has ended the connection. The choice about automatic uploads is kept for when the rider connects again. */
+  private async lose(id: string) { const t = await this.vault.read<Tokens>(id, "strava"); if (t) await this.vault.write(id, "strava-choice", { auto: t.auto }); await this.vault.erase(id, "strava"); }
+
   /** A working access token. They last six hours, and each renewal can replace the refresh token, so it is saved at once. */
   private token(id: string, renew = false) {
     return this.vault.lock(`${id}/strava`, async () => {
       const t = await this.vault.read<Tokens>(id, "strava"), k = this.need(); if (!t) throw new Refusal(409, "Connect Strava on the rider page first."); if (!renew && t.until - this.now() > 5 * 60e3) return t.access;
       const r = await this.form("token", { client_id: k.id, client_secret: k.secret, grant_type: "refresh_token", refresh_token: t.refresh });
-      if (r.status === 400 || r.status === 401) { if (!/"Application"|client_/i.test(r.text)) await this.vault.erase(id, "strava"); throw new Refusal(409, LOST); } if (r.status === 429) throw new Refusal(502, BUSY); if (r.status !== 200) throw new Refusal(502, "Strava has a problem right now. Try again later.");
+      if (r.status === 400 || r.status === 401) { if (!/"Application"|client_/i.test(r.text)) await this.lose(id); throw new Refusal(409, LOST); } if (r.status === 429) throw new Refusal(502, BUSY); if (r.status !== 200) throw new Refusal(502, "Strava has a problem right now. Try again later.");
       const n = JSON.parse(r.text) as { access_token: string; refresh_token: string; expires_at: number }; await this.vault.write(id, "strava", { ...t, access: n.access_token, refresh: n.refresh_token, until: n.expires_at * 1000 } satisfies Tokens); return n.access_token;
     });
   }
   private async api(id: string, path: string, init: RequestInit = {}) {
     const go = async (renew: boolean) => this.send(`${this.at.api}${path}`, { ...init, headers: { Authorization: `Bearer ${await this.token(id, renew)}` } }); let r = await go(false); if (r.status === 401) r = await go(true);
-    if (r.status === 401 || r.status === 403) { await this.vault.lock(`${id}/strava`, () => this.vault.erase(id, "strava")); throw new Refusal(409, LOST); } if (r.status === 429) throw new Refusal(502, BUSY); if (r.status >= 500) throw new Refusal(502, "Strava has a problem right now. Try again later."); return r;
+    if (r.status === 401 || r.status === 403) { await this.vault.lock(`${id}/strava`, () => this.lose(id)); throw new Refusal(409, LOST); } if (r.status === 429) throw new Refusal(502, BUSY); if (r.status >= 500) throw new Refusal(502, "Strava has a problem right now. Try again later."); return r;
   }
 
   job(id: string, ride: number) { return this.jobs.get(`${id}/${ride}`); }

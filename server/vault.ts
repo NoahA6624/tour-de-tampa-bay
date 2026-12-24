@@ -6,7 +6,7 @@ import { emptyProfile } from "../src/account/profile.ts";
 /** Something the rider can be told in plain words. */
 export class Refusal extends Error { readonly status: number; readonly more: object; constructor(status: number, text: string, more: object = {}) { super(text); this.status = status; this.more = more; } }
 interface Login { id: string; name: string; salt: string; hash: string; sessions: { hash: string; until: number }[] }
-type File = "login" | "profile" | "strava";
+type File = "login" | "profile" | "strava" | "strava-choice";
 
 const ID = /^[0-9a-f]{16}$/, DAYS = 60, SCRYPT = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, WRONG = "The name or password is not right.";
 const digest = (t: string) => createHash("sha256").update(t).digest("hex"), pause = (ms: number) => new Promise((r) => setTimeout(r, ms));

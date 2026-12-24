@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { account, local } from "../src/account/client";
 import { baseOf, grow, merge, type Profile, type Saved } from "../src/account/profile";
 import { store } from "../src/account/store";
-import type { Tour } from "../src/sim/tour";
+import { loadTours, saveTour, type Tour } from "../src/sim/tour";
 import { pastRide } from "../src/ui/account";
 import { DEFAULTS, loadSettings, saveSettings } from "../src/ui/settings";
 
-const tour = (id: string, stages: number, name = id) => ({ v: 1, id, name, results: Array.from({ length: stages }, () => ({})) }) as unknown as Tour, saved = (more: Partial<Saved>): Saved => ({ rider: {}, settings: {}, tours: [], bests: {}, ...more });
-const kept = new Map<string, string>(), ID = "00112233445566ff", KEY = "totb-stage-races"; let hold: Record<string, Promise<void>> = {}, full = false, up = true, session = true, profile: Profile, calls: string[] = [];
+const tour = (id: string, stages: number, name = id) => ({ v: 1, id, name, stages: [{}, {}, {}], teams: [], tired: [], results: Array.from({ length: stages }, () => ({ rows: [{}] })) }) as unknown as Tour, saved = (more: Partial<Saved>): Saved => ({ rider: {}, settings: {}, tours: [], bests: {}, ...more });
+const kept = new Map<string, string>(), ID = "00112233445566ff", KEY = "totb-stage-races"; let hold: Record<string, Promise<void>> = {}, full = false, up = true, session = true, rider = "", profile: Profile, calls: string[] = [];
 beforeEach(() => {
-  kept.clear(); hold = {}; full = false; up = true; session = false; calls = []; profile = { v: 1, rev: 1, rider: {}, settings: {}, tours: [], bests: {}, curve: {}, rides: [] }; store.use(""); account.rider = null; account.service = false;
+  kept.clear(); rider = ID; hold = {}; full = false; up = true; session = false; calls = []; profile = { v: 1, rev: 1, rider: {}, settings: {}, tours: [], bests: {}, curve: {}, rides: [] }; store.use(""); account.rider = null; account.service = false;
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { if (full) throw new Error("full"); kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
-  const reply = (v: object, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } }), who = () => ({ rider: session ? { id: ID, name: "Test" } : null, strava: { keys: false, connected: false, auto: false } });
+  const reply = (v: object, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } }), who = () => ({ rider: session ? { id: rider, name: "Test" } : null, strava: { keys: false, connected: false, auto: false } });
   const answer = (path: string, o: RequestInit = {}) => {
     if (path === "rider.local.json") return reply({ ftp: 111 }); if (!up) throw new TypeError("gone"); calls.push(`${o.method} ${path}`); const b = o.body ? JSON.parse(o.body as string) : {};
     if (/sign(up|in)$/.test(path)) { session = true; return reply(who()); } if (path.endsWith("signout")) { session = false; return reply({}); } if (path.endsWith("session")) return reply(who()); if (path.endsWith("rides")) { profile.rides.unshift(b); return reply({ curve: {}, rides: profile.rides }); }
@@ -63,6 +63,19 @@ describe("staying in step", () => {
   it("does not take damaged races for deleted ones", async () => { session = true; profile.tours = [tour("a", 1)]; await account.begin(); kept.set(`totb-login-${ID}/${KEY}`, "[{"); await account.sync(); expect(profile.tours.length).toBe(1); expect(local().tours.length).toBe(1); expect(kept.get(`totb-login-${ID}/${KEY}-damaged`)).toBe("[{"); });
 });
 
+describe("data that is missing or damaged here", () => {
+  const PARTS = [["totb-rider-1", "rider"], ["totb-settings-2", "settings"], ["totb-best-times", "bests"], [KEY, "tours"]] as const, at = (k: string) => `totb-login-${ID}/${k}`;
+  beforeEach(async () => { session = true; Object.assign(profile, { rider: { ftp: 222 }, settings: { bike: "s5" }, bests: { "a/1": [10] }, tours: [tour("a", 1), tour("b", 1)] }); await account.begin(); await account.sync(); });
+  for (const [key, part] of PARTS) it(`leaves the login's ${part} alone`, async () => {
+    const good = JSON.stringify(profile[part]); for (const bad of [null, "{", "5", '"x"', part === "tours" ? "{}" : "[]"]) { if (bad === null) kept.delete(at(key)); else kept.set(at(key), bad); store.set("totb-other", String(bad)); await account.sync(); await account.begin(); await account.sync(); expect(JSON.stringify(profile[part])).toBe(good); expect(kept.get(at(key))).toBe(good); }
+  });
+  it("takes the login's copy of one damaged race and keeps the rest", async () => {
+    const raw = JSON.stringify([{ id: "a" }, tour("b", 2)]); kept.set(at(KEY), raw); await account.begin(); await account.sync(); expect(profile.tours.map((t) => `${t.id}${t.results.length}`).sort()).toEqual(["a1", "b2"]); expect(local().tours.length).toBe(2); expect(kept.get(at(`${KEY}-damaged`))).toBe(raw);
+  });
+  it("does not lose the other races when a stage is saved over a damaged list", async () => { for (const bad of ["[{", null]) { if (bad) kept.set(at(KEY), bad); else kept.delete(at(KEY)); expect(saveTour(tour("b", bad ? 2 : 3))).toBe("saved"); await account.sync(); expect(profile.tours.map((t) => `${t.id}${t.results.length}`).sort()).toEqual(["a1", bad ? "b2" : "b3"]); expect(loadTours().length).toBe(2); } });
+  it("fills in the rest when one choice is saved over damaged settings", async () => { profile.settings = { bike: "s5", kit: "x" }; profile.rev++; await account.begin(); store.set("totb-settings-2", '{"graph":false}'); await account.sync(); expect(profile.settings).toEqual({ bike: "s5", kit: "x", graph: false }); expect(local().settings).toEqual(profile.settings); });
+});
+
 describe("two tabs", () => {
   /** A second tab: its own copy of the code, with the same browser storage. */
   const tab = async () => { vi.resetModules(); const a = await import("../src/account/client"), b = await import("../src/account/store"); return { account: a.account, store: b.store }; }, gate = () => { let open = () => {}; const shut = new Promise<void>((r) => { open = r; }); return { shut, open }; }, stages = () => profile.tours.map((t) => t.results.length);
@@ -74,5 +87,19 @@ describe("two tabs", () => {
   it("keeps a stage saved in one while the other is sending", async () => {
     const one = await tab(); await one.account.begin(); await one.account.sync(); const two = await tab(); await two.account.begin(); await two.account.sync(); const door = gate(); hold["PUT /api/profile"] = door.shut;
     two.store.set("totb-settings-2", '{"graph":false}'); const sending = two.account.sync(); await new Promise((r) => setTimeout(r, 10)); one.store.set(KEY, JSON.stringify([tour("a", 2)])); door.open(); await sending; await one.account.sync(); expect(stages()).toEqual([2]); expect(profile.settings.graph).toBe(false);
+  });
+  it("keeps a stage and a ride finished after the other has signed out", async () => {
+    const one = await tab(); await one.account.begin(); await one.account.sync(); const two = await tab(); await two.account.begin(); await two.account.signOut(); expect([...kept.keys()].some((k) => k.includes(ID))).toBe(false);
+    up = false; one.store.set(KEY, JSON.stringify([tour("a", 2)])); await one.account.finished(past(5)); expect(one.account.problem).not.toBe(""); expect(profile.tours[0].results.length).toBe(1); up = true; session = true;
+    const three = await tab(); await three.account.begin(); await three.account.sync(); expect(stages()).toEqual([2]); expect(profile.rides.map((r) => r.id)).toEqual([5]); expect(JSON.parse(three.store.get(KEY)!)[0].results.length).toBe(2);
+  });
+  it("signs out without deleting what could not be sent", async () => { const one = await tab(); await one.account.begin(); await one.account.sync(); kept.delete(`totb-login-${ID}/base`); hold = {}; const at = `totb-login-${ID}/${KEY}`; one.store.set(KEY, JSON.stringify([tour("a", 2)])); const real = fetch; vi.stubGlobal("fetch", async (p: string, o: RequestInit) => { if (p.endsWith("profile")) throw new TypeError("gone"); return real(p, o); }); await one.account.signOut(); expect(JSON.parse(kept.get(at)!)[0].results.length).toBe(2); });
+  it("never gives one rider's unsent data to the next", async () => {
+    const one = await tab(); await one.account.begin(); await one.account.sync(); const two = await tab(); await two.account.begin(); await two.account.signOut(); const ana = profile, OTHER = "ffeeddccbbaa9988"; up = false; one.store.set(KEY, JSON.stringify([tour("a", 2)])); one.store.set("totb-rider-1", '{"ftp":399}'); await one.account.sync(); up = true;
+    profile = { ...ana, rider: { ftp: 150 }, tours: [tour("z", 1)], rides: [] }; rider = OTHER; const three = await tab(); await three.account.signIn("Other", "password"); await three.account.sync(); expect(profile.rider).toEqual({ ftp: 150 }); expect(profile.tours.map((t) => t.id)).toEqual(["z"]); expect(JSON.parse(three.store.get(KEY)!).length).toBe(1);
+    await three.account.signOut(); profile = ana; rider = ID; const four = await tab(); await four.account.signIn("Test", "password"); await four.account.sync(); expect(stages()).toEqual([2]); expect(profile.rider.ftp).toBe(399);
+  });
+  it("drops an answer that arrives after the rider has gone", async () => {
+    const one = await tab(); await one.account.begin(); await one.account.sync(); const door = gate(); hold["PUT /api/profile"] = door.shut; one.store.set("totb-settings-2", '{"graph":false}'); const sending = one.account.sync(); await new Promise((r) => setTimeout(r, 10)); await one.account.remove("password"); door.open(); await sending; expect([...kept.keys()]).toEqual([]); expect(one.account.problem).toBe("");
   });
 });

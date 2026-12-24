@@ -12,6 +12,8 @@ export const store = {
   get spilled() { return [...memory.keys()].some((k) => k.startsWith(scope) && !k.endsWith("/base")); },
   remove(key: string) { memory.delete(scope + key); localStorage.removeItem(scope + key); },
   json<T>(key: string, other: T): T { try { return JSON.parse(this.get(key) ?? "null") ?? other; } catch { return other; } },
+  /** Drops the note of what the login held. After that nothing missing here counts as deleted. */
+  forget() { if (scope) this.remove("base"); },
   /** Switches to a rider's own keys, or back to the browser's own with an empty id. */
   use(id: string) { scope = id ? `totb-login-${id}/` : ""; },
   get signedIn() { return !!scope; },

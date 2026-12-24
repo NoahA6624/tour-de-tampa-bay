@@ -15,20 +15,20 @@ export const emptyProfile = (): Profile => ({ v: 1, rev: 1, rider: {}, settings:
 
 /** A 64-bit fingerprint, in two halves, with the length. */
 function print(v: unknown) { const t = JSON.stringify(v); let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}.${t.length}`; }
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b), keys = (...all: object[]) => new Set(all.flatMap((q) => Object.keys(q)));
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export const baseOf = (q: Saved, rev: number): Base => ({ rev, rider: q.rider, settings: q.settings, bests: q.bests, tours: Object.fromEntries(q.tours.map((t) => [t.id, print(t)])) });
-/** True when the browser has anything the login does not know of. */
+/** True when the browser has anything the login does not know of. Only a stage race can be deleted; any other value that is missing here is just unknown. */
 export function differs(base: Base, mine: Saved) {
-  const now = baseOf(mine, 0), other = (a: Record<string, unknown>, b: Record<string, unknown>) => [...keys(a, b)].some((k) => !same(a[k], b[k])); return other(base.rider, now.rider) || other(base.settings, now.settings) || other(base.bests, now.bests) || other(base.tours, now.tours);
+  const now = baseOf(mine, 0), other = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(b).some((k) => b[k] != null && !same(a[k], b[k])); return other(base.rider, now.rider) || other(base.settings, now.settings) || other(base.bests, now.bests) || other(base.tours, now.tours) || Object.keys(base.tours).some((id) => !(id in now.tours));
 }
 
 /** The faster of the two for each course. */
 export function mergeBests(a: Saved["bests"], b: Saved["bests"]) {
   const out = { ...a }; for (const [k, t] of Object.entries(b)) if (!out[k]?.length || t.at(-1)! < out[k].at(-1)!) out[k] = t; return out;
 }
-/** Their choices, with only the ones made here since `base` on top. */
+/** Their choices, with only the ones made here since `base` on top. A choice missing here is unknown, not deleted. */
 function fields(base: Record<string, unknown>, mine: Record<string, unknown>, theirs: Record<string, unknown>) {
-  const out = { ...theirs }; for (const k of keys(base, mine)) if (!same(mine[k], base[k])) { if (mine[k] === undefined) delete out[k]; else out[k] = mine[k]; } return out;
+  const out = { ...theirs }; for (const k of Object.keys(mine)) if (mine[k] != null && !same(mine[k], base[k])) out[k] = mine[k]; return out;
 }
 /** A race changed on both sides keeps the longer copy, or the one here on a tie. A race deleted on one side goes, unless the other side has ridden on. */
 function mergeTours(base: Base["tours"], mine: Tour[], theirs: Tour[]) {
@@ -38,5 +38,7 @@ function mergeTours(base: Base["tours"], mine: Tour[], theirs: Tour[]) {
 }
 /** Puts what changed here since `base` together with what the login holds now. Without a base nothing counts as deleted, and what is here wins. */
 export const merge = (base: Base | null, mine: Saved, theirs: Saved): Saved => ({ rider: fields(base?.rider ?? {}, mine.rider, theirs.rider), settings: fields(base?.settings ?? {}, mine.settings, theirs.settings), tours: mergeTours(base?.tours ?? {}, mine.tours, theirs.tours), bests: mergeBests(mine.bests, theirs.bests) });
+/** What is here, with anything missing filled in from what the login last held. */
+export const complete = (base: Base, mine: Saved): Saved => ({ ...merge(base, mine, { ...base, tours: [] }), tours: mine.tours });
 /** The higher value at each duration. */
 export function grow(curve: Curve, best: Curve | null): Curve { const out = { ...curve }; if (best) for (const d of CURVE) if (best[d] > (out[d] ?? 0)) out[d] = best[d]; return out; }
