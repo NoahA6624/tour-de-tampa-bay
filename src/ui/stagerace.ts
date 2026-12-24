@@ -1,3 +1,4 @@
+import { account } from "../account/client";
 import { priorities } from "../sim/jobs";
 import { courseInfo, COURSES } from "../courses";
 import type { DeviceHub } from "../devices/hub";
@@ -60,7 +61,7 @@ export function stageRaces(page: HTMLElement, s: Settings, hub: DeviceHub, o: St
 
   function list() {
     const all = loadTours(); if (!all.length) return build(true);
-    page.replaceChildren(o.top(), el("div", { className: "races" }, ...all.map((t) => el("div", {}, el("div", {}, el("b", { textContent: t.name }), el("small", { textContent: `${LEVEL_NAME[t.ability]}. ${progress(t)}` })), erase(t, list), act(nextStage(t) ? "Continue" : "Open", () => show(t), "main")))), hint("Races are saved in this browser after every stage, so you can spread one over days."), foot(act("Back", o.back), act("New stage race", () => build(false), "go")));
+    page.replaceChildren(o.top(), el("div", { className: "races" }, ...all.map((t) => el("div", {}, el("div", {}, el("b", { textContent: t.name }), el("small", { textContent: `${LEVEL_NAME[t.ability]}. ${progress(t)}` })), erase(t, list), act(nextStage(t) ? "Continue" : "Open", () => show(t), "main")))), hint(`Races are saved ${account.rider ? "with your login" : "in this browser"} after every stage, so you can spread one over days.`), foot(act("Back", o.back), act("New stage race", () => build(false), "go")));
   }
 
   function build(first: boolean) {

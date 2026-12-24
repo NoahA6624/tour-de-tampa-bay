@@ -1,3 +1,4 @@
+import { account } from "../account/client";
 import { COURSES, type CourseInfo } from "../courses";
 import { DeviceHub, type Role } from "../devices/hub";
 import { BIKES } from "../sim/bikes";
@@ -6,6 +7,7 @@ import { loadTours, nextStage, type Tour } from "../sim/tour";
 import { describe, liveWeather, WEATHER_NAME, type Weather, type WeatherChoice } from "../sim/weather";
 import { TEAM_KITS } from "../world/kits";
 import { logo } from "../world/logos";
+import { accountPage } from "./account";
 import { el } from "./dom";
 import { softwareRendering } from "./graphics";
 import routes from "./routes.json";
@@ -60,9 +62,12 @@ export function showMenu(root: HTMLElement, s: Settings, hub: DeviceHub, recover
       return el("div", { className: "sensors" }, err, ...tiles);
     };
 
+    /** Who is riding. Opens the sign-in page or the rider's own page. */
+    const chip = () => { const name = account.rider?.name, b = act("", () => show(login), name ? "chip" : ""); b.append(...(name ? [el("i", { textContent: [...name][0].toUpperCase() })] : []), el("span", { textContent: name ?? "Sign in" })); if (name) b.ariaLabel = `Rider page of ${name}`; return b; };
+    const login = () => accountPage(page, s, { back: () => show(home), edit: () => show(rider) });
     const home = () => {
       page.className = "setup home"; const going = loadTours().find(nextStage), big = (title: string, text: string, f: () => void) => { const b = act("", f, "big"); b.append(el("b", { textContent: title }), el("small", { textContent: text })); return b; };
-      page.replaceChildren(el("header", {}, el("h1", { innerHTML: "Tour of<br>Tampa Bay" }), el("nav", {}, ...(recover ? [act("Save unfinished ride", recover)] : []), act("Rider and bike", () => show(rider)))),
+      page.replaceChildren(el("header", {}, el("h1", { innerHTML: "Tour of<br>Tampa Bay" }), el("nav", {}, ...(recover ? [act("Save unfinished ride", recover)] : []), act("Rider and bike", () => show(rider)), ...(account.service ? [chip()] : []))),
         ...(slow ? [hint("This browser is not using your graphics card, so the ride will be very slow. In Chrome, open chrome://settings/system (in Edge, edge://settings/system), turn on graphics acceleration and relaunch the browser.", "warn")] : []),
         el("main", {}, big("Ride", "Pick a route and go", () => show(ride)), big("Race", going ? `${going.name}: ${progress(going).replace(/^Stage/, "stage")}` : "Road race, criterium, time trial or stage race", () => show(races))), sensors());
     };
@@ -91,7 +96,7 @@ export function showMenu(root: HTMLElement, s: Settings, hub: DeviceHub, recover
     const rider = () => {
       const imp = s.imperial, kinds = { "all-round": "All-round", aero: "Aero", climbing: "Climbing", tt: "Time trial" };
       const kits = el("div", { className: "kits" }, ...TEAM_KITS.map((k) => { const b = el("button", { className: k.id === s.kit ? "on" : "" }), art = el("span", {}); art.style.background = `linear-gradient(135deg,${k.base} 58%,${k.accent} 58%)`; const badge = (src: string) => art.append(el("img", { src, alt: "" })); if (k.emblem) badge(`emblems/${k.emblem}.svg`); else void logo(k.id).then((p) => { if (p) badge(p.src); }); b.ariaPressed = `${k.id === s.kit}`; b.append(art, el("small", { textContent: k.name })); b.onclick = () => { s.kit = k.id; save(); draw(); }; return b; }));
-      page.replaceChildren(head("Rider and bike", "Used for every ride and race. Kept in this browser."),
+      page.replaceChildren(head("Rider and bike", `Used for every ride and race. Kept ${account.rider ? "with your login" : "in this browser"}.`),
         el("div", { className: "cols" }, part("Rider", row("Units", pick("imperial", [[true, "Miles, pounds"], [false, "Kilometres, kilos"]], true)),
           row(`Weight (${imp ? "lb" : "kg"})`, imp ? num(() => s.weightKg * LB, (v) => { s.weightKg = v / LB; }, 80, 330) : num(() => s.weightKg, (v) => { s.weightKg = v; }, 36, 150)),
           row(`Height (${imp ? "in" : "cm"})`, imp ? num(() => s.heightM / INCH, (v) => { s.heightM = v * INCH; }, 54, 84) : num(() => s.heightM * 100, (v) => { s.heightM = v / 100; }, 137, 213)),

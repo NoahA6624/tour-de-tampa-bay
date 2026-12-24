@@ -3,6 +3,8 @@ dist/
 data/raw/
 *.local.json
 .env
+# Riders' logins, profiles and Strava connections
+/accounts/
 *.fit
 __pycache__/
 
