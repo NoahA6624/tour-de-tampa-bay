@@ -68,20 +68,25 @@ export class Scatter {
 
 /** Collects simple shapes into one vertex-coloured geometry. */
 export class Shape {
-  private parts: THREE.BufferGeometry[] = [];
+  private n = 0; private size = 256; private data = { position: new Float32Array(768), normal: new Float32Array(768), uv: new Float32Array(512), color: new Float32Array(768) };
+  /** Copies a part in, moved by `m`. Written straight into one set of arrays, because a hedge has thousands of parts. */
   add(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, m?: THREE.Matrix4) {
-    const x = g.index ? g.toNonIndexed() : g.clone(); if (m) x.applyMatrix4(m);
-    const c = new THREE.Color(color), n = x.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3);
-    x.setAttribute("color", new THREE.BufferAttribute(a, 3)); this.parts.push(x); return this;
+    const { position: p, normal: q, uv } = g.attributes, ix = g.index, count = ix ? ix.count : p.count; tint.set(color);
+    if (this.n + count > this.size) { while (this.n + count > this.size) this.size *= 2; for (const k of ["position", "normal", "uv", "color"] as const) { const old = this.data[k]; (this.data[k] = new Float32Array(this.size * (k === "uv" ? 2 : 3))).set(old); } }
+    const d = this.data, P = p.array, Q = q?.array, U = uv?.array, X = ix?.array, e = (m ?? STILL).elements, t = turn.getNormalMatrix(m ?? STILL).elements, r = tint.r, gr = tint.g, bl = tint.b;
+    for (let i = 0, o = this.n * 3, w = this.n * 2; i < count; i++, o += 3, w += 2) {
+      const j = X ? X[i] : i, k = j * 3, x = P[k], y = P[k + 1], z = P[k + 2];
+      d.position[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; d.position[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; d.position[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      if (Q) { const a = Q[k], b = Q[k + 1], c = Q[k + 2], nx = t[0] * a + t[3] * b + t[6] * c, ny = t[1] * a + t[4] * b + t[7] * c, nz = t[2] * a + t[5] * b + t[8] * c, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; d.normal[o] = nx / l; d.normal[o + 1] = ny / l; d.normal[o + 2] = nz / l; }
+      if (U) { d.uv[w] = U[j * 2]; d.uv[w + 1] = U[j * 2 + 1]; }
+      d.color[o] = r; d.color[o + 1] = gr; d.color[o + 2] = bl;
+    }
+    this.n += count; return this;
   }
   build() {
-    const n = this.parts.reduce((a, p) => a + p.attributes.position.count, 0), g = new THREE.BufferGeometry();
-    for (const [k, s] of [["position", 3], ["normal", 3], ["uv", 2], ["color", 3]] as const) {
-      const out = new Float32Array(n * s); let o = 0;
-      for (const p of this.parts) { const a = p.attributes[k]; if (a) out.set(a.array as Float32Array, o); o += p.attributes.position.count * s; }
-      g.setAttribute(k, new THREE.BufferAttribute(out, s));
-    }
+    const g = new THREE.BufferGeometry(); for (const [k, s] of [["position", 3], ["normal", 3], ["uv", 2], ["color", 3]] as const) g.setAttribute(k, new THREE.BufferAttribute(this.data[k].slice(0, this.n * s), s));
     return g;
   }
 }
+const STILL = new THREE.Matrix4(), turn = new THREE.Matrix3(), tint = new THREE.Color();
 export const at = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));

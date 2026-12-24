@@ -1,3 +1,4 @@
+import { fitFont } from "./fit";
 import { fitLogo, logo } from "./logos";
 
 /** Tampa Bay names on the boards. Real logos appear only on a computer that has them in `public/logos/`. Nobody has endorsed this project. */
@@ -30,7 +31,7 @@ export const sponsorsFor = (city = "St. Petersburg") => ALL.filter((s) => !s.cit
 export const boardColor = (name: string) => { const s = ALL.find((q) => q.name === name); return s && (s.logoBg ?? s.bg); };
 /** Letter a board with the sponsor's name, then with the real logo once that has loaded. */
 export function drawBoard(g: CanvasRenderingContext2D, s: Sponsor, x: number, y: number, w: number, h: number, changed: () => void) {
-  const font = s.font ?? "900 Arial, sans-serif", name = (cx: number, max: number) => { let px = Math.round(h * 0.5); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = s.fg; do { g.font = font.replace(/(\d+) /, `$1 ${px}px `); px -= 2; } while (px > 10 && g.measureText(s.name).width > max); g.fillText(s.name, cx, y + h / 2); };
+  const font = s.font ?? "900 Arial, sans-serif", name = (cx: number, max: number) => { g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = s.fg; fitFont(g, [s.name], (px) => font.replace(/(\d+) /, `$1 ${px}px `), Math.round(h * 0.5), max, 10); g.fillText(s.name, cx, y + h / 2); };
   g.fillStyle = s.bg; g.fillRect(x, y, w, h); name(x + w / 2, w * 0.88);
   void logo(s.name).then((p) => {
     if (!p) return; g.fillStyle = s.logoBg ?? s.bg; g.fillRect(x, y, w, h);
