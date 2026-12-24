@@ -41,6 +41,11 @@ export class Skin {
     const P = this.pos, N = this.nor, e = (i: number, j: number, k: number) => P[j * 3 + k] - P[i * 3 + k], x = e(a, b, 1) * e(a, c, 2) - e(a, b, 2) * e(a, c, 1), y = e(a, b, 2) * e(a, c, 0) - e(a, b, 0) * e(a, c, 2), z = e(a, b, 0) * e(a, c, 1) - e(a, b, 1) * e(a, c, 0); if (x * x + y * y + z * z < 1e-20) return;
     const way = x * (N[a * 3] + N[b * 3] + N[c * 3]) + y * (N[a * 3 + 1] + N[b * 3 + 1] + N[c * 3 + 1]) + z * (N[a * 3 + 2] + N[b * 3 + 2] + N[c * 3 + 2]); if (way < 0) this.idx.push(a, c, b); else this.idx.push(a, b, c);
   }
+  /** A mirror image, on the other side of the bike, of everything from this point and this triangle on. */
+  mirror(from: number, triangle: number) {
+    const by = this.count - from, tris = this.idx.length; for (let i = from, n = this.count; i < n; i++) { const k = i * 3; this.pos.push(-this.pos[k], this.pos[k + 1], this.pos[k + 2]); this.nor.push(-this.nor[k], this.nor[k + 1], this.nor[k + 2]); this.uv.push(this.uv[i * 2], this.uv[i * 2 + 1]); this.inks.push(this.inks[i]); }
+    for (let i = triangle * 3; i < tris; i += 3) this.idx.push(this.idx[i] + by, this.idx[i + 2] + by, this.idx[i + 1] + by);
+  }
   /** A simple shape from three.js. */
   add(g: THREE.BufferGeometry, i: Ink, m?: THREE.Matrix4) {
     const x = m ? g.clone().applyMatrix4(m) : g, P = x.attributes.position, N = x.attributes.normal, base = this.count, p = new THREE.Vector3(), n = new THREE.Vector3(); for (let k = 0; k < P.count; k++) this.vertex(p.fromBufferAttribute(P, k), n.fromBufferAttribute(N, k), i);
@@ -78,10 +83,10 @@ export function repaint(g: THREE.BufferGeometry, p: Palette) { const o = new THR
 export interface Art { key: string; w: number; h: number; draw(g: CanvasRenderingContext2D, w: number, h: number, css: (c: Color) => string): void }
 /** Where every piece of art of a bike sits on its picture. */
 export class Sheet {
-  readonly spots = new Map<string, [number, number, number, number]>(); private scale = 1; private list: Art[];
+  readonly spots = new Map<string, [number, number, number, number]>(); private list: Art[];
   constructor(arts: Art[], readonly size: number, most = 2.4) {
     this.list = [...new Map(arts.map((a) => [a.key, a])).values()].sort((a, b) => b.h - a.h); const size_ = size, pad = 3;
-    for (let k = most; k > 0.05; k *= 0.94) { let x = pad, y = pad, row = 0, fits = true; this.spots.clear(); for (const a of this.list) { const w = Math.ceil(a.w * k), h = Math.ceil(a.h * k); if (w + 2 * pad > size_) { fits = false; break; } if (x + w + pad > size_) { x = pad; y += row + pad; row = 0; } if (y + h + pad > size_) { fits = false; break; } this.spots.set(a.key, [x, y, w, h]); x += w + pad; row = Math.max(row, h); } if (fits) { this.scale = k; break; } }
+    for (let k = most; k > 0.05; k *= 0.94) { let x = pad, y = pad, row = 0, fits = true; this.spots.clear(); for (const a of this.list) { const w = Math.ceil(a.w * k), h = Math.ceil(a.h * k); if (w + 2 * pad > size_) { fits = false; break; } if (x + w + pad > size_) { x = pad; y += row + pad; row = 0; } if (y + h + pad > size_) { fits = false; break; } this.spots.set(a.key, [x, y, w, h]); x += w + pad; row = Math.max(row, h); } if (fits) break; }
   }
   /** Place on the picture for shares across and up a piece of art. */
   uv(key: string, u: number, v: number): [number, number] { const [x, y, w, h] = this.spots.get(key)!, s = this.size; return [(x + 0.5 + u * (w - 1)) / s, 1 - (y + 0.5 + (1 - v) * (h - 1)) / s]; }

@@ -4,7 +4,7 @@ import type { P3 } from "../sdf";
 import { simplify } from "../detail";
 import { BB, Frame, mm, type P2, type Tube } from "./loft";
 import { bottle, caliper, clamp, computer, crankset, gears, pedal, roadBar, saddle, ttBar, type Bottle, type Contacts, type Drivetrain, type RoadBar, type Saddle, type TTBar } from "./parts";
-import { Sheet, Skin, type Art, type Palette } from "./skin";
+import { Sheet, Skin, type Art, type Ink, type Palette } from "./skin";
 import { buildWheel, TYRE, wheelArt, type Wheel } from "./wheels";
 
 /** Lettering or a sticker on a tube, wrapped onto its skin. */
@@ -12,7 +12,7 @@ export interface Letter {
   on: string; art: Art; /** Middle of the art: share of the tube's length. */ at: number;
   /** Middle of the art across the tube as seen from the side: -0.5 at the back edge, 0.5 at the front edge. */ high?: number;
   /** Which edge of the tube the tops of the letters point to. Default: the back, which is the upper edge of a down tube. */ up?: "back" | "front";
-  /** Default: both sides, and for mirrored tubes the outside. */ side?: "both" | "left" | "right" | "inside";
+  /** Default: both sides, and for mirrored tubes the outside. "front" is for a head badge: it stands upright, facing the road. */ side?: "both" | "left" | "right" | "inside" | "front";
 }
 /**
  * A complete bike. Side views use [forward, up] in mm from the middle of the bottom bracket, so stack and reach from a
@@ -28,16 +28,19 @@ export interface BikeSpec {
   /** Anything else, drawn straight on to the bike: `level` 0 is close by, 2 far away. */ extra?: (s: Skin, level: number) => void;
 }
 /** The place the rider's body was modelled for. A bike may differ a little; the arms and hips follow. */
-export const MODEL = { hood: [198, 640, 600], pad: [78, 682, 440], grip: [43, 725, 712], saddle: [0, 731, -205] } as const satisfies Record<string, P3>;
+export const MODEL = { hood: [198, 640, 600], drop: [208, 514, 569], pad: [112, 672, 455], grip: [43, 725, 712], saddle: [0, 731, -240] } as const satisfies Record<string, P3>;
 /** Height of the axles above the bottom bracket, mm. */
 export const AXLE = Math.round((TYRE - BB) * 1000);
 /** Most triangles per level: close, middle, far. What does not fit is made coarser. A bike is everything that does not turn. */
-export const BUDGET = { bike: [46000, 16000, 5600], wheel: [9000, 1900, 800], crank: [9000, 1600, 420] } as const;
+export const BUDGET = { bike: [46000, 16000, 5600], wheel: [9800, 2500, 800], crank: [9000, 1600, 420] } as const;
 /** Draws per rider for the bike in each level: bike, two wheels and cranks. Pedals only up close. */
 export const DRAWS = [6, 6, 4] as const;
 
 export const axles = (s: BikeSpec) => { const rear = -Math.sqrt(s.chart.chainstay ** 2 - AXLE ** 2); return { rear, front: rear + s.chart.wheelbase }; };
-const cut = (g: THREE.BufferGeometry, most: number) => { for (let cell = 0.002, k = 0; g.index!.count / 3 > most && k < 14; cell *= 1.25, k++) g = Object.assign(simplify(g, cell), { userData: g.userData }); return g; };
+/** Makes a shape coarser until it fits its budget. Lettering keeps its own points, and every point keeps its ink. */
+const cut = (g: THREE.BufferGeometry, most: number) => {
+  let out = g; for (let cell = 0.002; out.index!.count / 3 > most && cell < 0.05; cell *= 1.25) { const uv = g.attributes.uv, inks = g.userData.inks as Ink[], kept: Ink[] = []; out = simplify(g, cell, (i) => (uv.getX(i) >= 0 ? 1 : 0), (i) => kept.push(inks[i])); out.userData.inks = kept; } return out;
+};
 
 export interface Built { /** The part that stands still, by level. */ bike: THREE.BufferGeometry[]; front: THREE.BufferGeometry[]; rear: THREE.BufferGeometry[]; crank: THREE.BufferGeometry[]; pedal: THREE.BufferGeometry[]; sheet: Sheet; axles: { front: number; rear: number }; contacts: Contacts; /** Triangles made before anything was cut to its budget. */ raw: Record<"bike" | "front" | "rear" | "crank", number[]> }
 
@@ -59,10 +62,11 @@ export function buildBike(spec: BikeSpec, colors: Palette): Built {
 /** Lays a piece of art on a tube. */
 function put(s: Skin, f: Frame, l: Letter, sheet: Sheet, level: number) {
   const lofts = f.find(l.on), side = l.side ?? "both", up = l.up === "front" ? 1 : -1, V = THREE.Vector3;
-  for (const t of lofts) for (const left of [true, false]) {
+  if (side === "front") for (const t of lofts) { const nu = level ? 3 : 8, nv = level ? 3 : 10, base = s.count, way = t.tangent[Math.round(l.at * t.n)].y > 0 ? 1 : -1, round = t.around(l.at); for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = i / nu, v = j / nv, at = l.at + ((v - 0.5) * way * l.art.h) / 1000 / t.length, around = ((u - 0.5) * l.art.w) / 1000 / round, { p, n } = f.skin(t, at, around), paint = t.ink(at, around, p); s.vertex(p.addScaledVector(n, level ? 0.0011 : 0.00035), n, paint, ...sheet.uv(l.art.key, u, v)); } for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j; s.face(a, a + nv + 1, a + 1); s.face(a + 1, a + nv + 1, a + nv + 2); } }
+  else for (const t of lofts) for (const left of [true, false]) {
     const middle = lofts.length === 1, outer = t.box.getCenter(new V()).x > 0 === left; if (side === "left" ? !left : side === "right" ? left : middle ? false : side === "inside" ? outer : !outer) continue;
     // Reading direction: with the tops towards `up`, letters run from left to right for whoever stands on that side.
-    const k = Math.round(l.at * t.n), T = t.tangent[k], face = new V(left ? 1 : -1, 0, 0), front = new V(1, 0, 0).cross(T).multiplyScalar(up); const forward = Math.sign(front.cross(face).dot(T)) || 1, len = l.art.w / 1000 / t.length, a0 = t.point(l.at, t.aroundAt(l.at, -0.5, left)), depth = a0.distanceTo(t.point(l.at, t.aroundAt(l.at, 0.5, left))) || 0.01, tall = l.art.h / 1000 / depth, nu = Math.max(4, Math.ceil(l.art.w / (level ? 40 : 12))), nv = level ? 3 : 7, base = s.count, lift = level ? 0.0011 : 0.00035;
+    const k = Math.round(l.at * t.n), T = t.tangent[k], face = new V(left ? 1 : -1, 0, 0), front = t.front[k].clone().multiplyScalar(up); const forward = Math.sign(front.cross(face).dot(T)) || 1, len = l.art.w / 1000 / t.length, a0 = t.point(l.at, t.aroundAt(l.at, -0.5, left)), depth = a0.distanceTo(t.point(l.at, t.aroundAt(l.at, 0.5, left))) || 0.01, tall = l.art.h / 1000 / depth, nu = Math.max(4, Math.ceil(l.art.w / (level ? 40 : 12))), nv = level ? 3 : 7, base = s.count, lift = level ? 0.0011 : 0.00035;
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = i / nu, v = j / nv, at = Math.min(0.999, Math.max(0.001, l.at + (u - 0.5) * len * forward)), around = t.aroundAt(at, Math.max(-0.49, Math.min(0.49, (l.high ?? 0) + (v - 0.5) * tall * up)), left), { p, n } = f.skin(t, at, around); const paint = t.ink(at, around, p); s.vertex(p.addScaledVector(n, lift), n, paint, ...sheet.uv(l.art.key, u, v)); }
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j; s.face(a, a + nv + 1, a + 1); s.face(a + 1, a + nv + 1, a + nv + 2); }
   }
