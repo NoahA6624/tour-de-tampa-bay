@@ -140,7 +140,7 @@ export class Roam extends Course {
       this.lay(b, back, j);
     }
   }
-  /** Metres past the end of the map on a road to another course. */
+  /** Metres past the end of the map on a road to another place. */
   private beyond(s: number, q: Street) { const e = q.n - 1, k = this.X.length - 1, p = s >= this.end ? { x: this.X[k], z: this.Z[k] } : this.pose(s), hx = q.x[e] - q.x[e - 6], hz = q.z[e] - q.z[e - 6]; return Math.max(0, ((p.x - q.x[e]) * hx + (p.z - q.z[e]) * hz) / Math.hypot(hx, hz)); }
   /** Lays the straight past the end of the map, from `far` metres beyond it outwards, or back in to the end. */
   private straight(q: Street, far: number, until: number, dir: 1 | -1) {
@@ -201,11 +201,11 @@ export class Roam extends Course {
     while (at < this.end - 8 && ![-3, -2, -1, 0, 1, 2, 3].every((k) => plain(at - this.base + k))) at++;                    // not in the middle of a junction
     this.around(at); this.extend(first); this.measure(); return at; }
 
-  /** The road to another course the rider is on, with how far they are along it, if they are riding towards the other course. */
+  /** The road to another place the rider is on, with how far they are along it, if they are riding towards that place. */
   leaving(s: number): { portal: Portal; along: number; past: number } | null {
     const q = this.at(s); if (!q.street.portal || q.dir < 0) return null; const past = this.beyond(s, q.street); return { portal: q.street.portal, along: q.m + past, past };
   }
-  /** Metres left of the road from another course that the rider is coming in on, or null. */
+  /** Metres left of the road from another place that the rider is coming in on, or null. */
   arriving(s: number): { portal: Portal; along: number } | null { const q = this.at(s); return q.street.portal && q.dir < 0 ? { portal: q.street.portal, along: q.m + this.beyond(s, q.street) } : null; }
 
   /**

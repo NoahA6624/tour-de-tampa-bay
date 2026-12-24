@@ -12,7 +12,7 @@ import { buildViaducts } from "./viaduct";
 
 /** Lamps, joints and columns repeat every so many metres, counted from the end of the map, so two worlds can be swapped unseen. */
 export const MODULE = { tunnel: 12, bridge: 40 };
-/** How far tunnels and bridges carry on past the end of the map, for as long as the next course takes to load. */
+/** How far tunnels and bridges carry on past the end of the map, for as long as the next place takes to load. */
 export const BEYOND = 2600;
 const WALK = 0.9, SPRING = 3, CROWN = 5.3, ROOF = CROWN + 0.6;
 
@@ -181,7 +181,7 @@ export function junctions(net: Network): (x: number, z: number) => boolean {
 }
 /** The other roads that can be ridden as openings in the kerb of a course, wide enough for the rounded corners. */
 export const openings = (net: Network, loop: Loop): SideRoad[] => net.streets.filter((s) => !runOf(s, loop)).map((s) => ({ w: s.hw * 2 + 9, c: "", p: Array.from({ length: Math.ceil(s.n / 3) }, (_, i) => [s.x[i * 3], s.z[i * 3], s.y[i * 3]]).flat() }));
-/** Says whether a spot is on, or too close to, a road to another course: nothing may grow or stand there. With `all` the side streets count too. */
+/** Says whether a spot is on, or too close to, a road to another place: nothing may grow or stand there. With `all` the street that joins one to its course counts too. */
 export function keepClear(net: Network, all = false): (x: number, z: number, more?: number) => boolean {
   const cell = 24, grid = new Map<number, [number, number, number][]>(); for (const p of net.portals) { const q = p.street; for (let m = 6; m < q.n; m += 3) { const wide = p.kind === "bridge" ? q.hw + 2.5 : q.hw + (m > p.mouth - 10 && m < p.mouth + 90 ? 11 : 3); if (p.kind === "tunnel" && m > p.mouth + 95) break; const k = square(Math.floor(q.x[m] / cell), Math.floor(q.z[m] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], wide]); } }
   if (all) for (const q of net.streets) if (!q.on.length && !q.portal) for (let m = 0; m < q.n; m += 2) { const k = square(Math.floor(q.x[m] / cell), Math.floor(q.z[m] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], q.hw + 0.5]); }

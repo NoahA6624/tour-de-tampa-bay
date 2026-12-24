@@ -24,7 +24,7 @@ export const shifted = (j: Junction, by: number) => Math.max(0, Math.min(j.optio
 /** Nothing to decide unless the rider wants to: the course carries on, and nothing else leads anywhere new. */
 export const quiet = (j: Junction) => j.options[j.chosen].course && !j.options.some((o) => o.to || o.other);
 const title = (loop: Loop) => courseInfo(loop.id)?.title ?? loop.course.d.name;
-export const wayName = (o: Option) => (o.to ? `to ${o.to}` : o.name || "Side street");
+export const wayName = (o: Option) => (o.to ? `to ${o.to}` : o.name || "Unnamed road");
 /** The small line under a turn: the road that leads to another place, or the course that goes this way. */
 export const wayNote = (o: Option) => (o.to ? o.name : o.other ? title(o.other) : o.arm.street.on.length ? "course" : "");
 export const distance = (m: number, imperial: boolean) => { const d = Math.max(0, m); return imperial ? `${Math.round((d * 3.281) / 50) * 50} ft` : `${Math.round(d / 10) * 10} m`; };
@@ -38,7 +38,7 @@ export const goalAfter = (goal: Goal, j: Junction, k: number, leads: (o: Option)
 /** Metres to the finish line the way the rider is going, or null off the course. */
 export function toLine(roam: Roam, s: number) { const at = roam.station(s); return at === null ? null : roam.way(s) > 0 ? roam.loop.course.length - at : at; }
 export function streetName(roam: Roam, s: number) {
-  const out = roam.leaving(s), link = out ?? roam.arriving(s); if (!link) return roam.name(s) || "Side street";
+  const out = roam.leaving(s), link = out ?? roam.arriving(s); if (!link) return roam.name(s) || "Unnamed road";
   return out || link.portal.kind === "bridge" ? link.portal.name : "Tunnel";     // coming in, the name would be of where the rider has just been
 }
 
