@@ -44,5 +44,6 @@ export const BIKES: Bike[] = [
   { id: "orca", brand: "Orbea", model: "Orca", kind: "climbing", massKg: 7.0, dCdA: 0.006, wheelInertiaKg: 0.8, drafts: true, frame: "#3c4a57", accent: "#e8743b", rimDepthMm: 45 },
   { id: "orca-aero", brand: "Orbea", model: "Orca Aero", kind: "aero", massKg: 7.4, dCdA: -0.005, wheelInertiaKg: 1.1, drafts: true, frame: "#1d5c63", accent: "#f0efe9", rimDepthMm: 57 },
   { id: "ordu", brand: "Orbea", model: "Ordu", kind: "tt", massKg: 8.3, dCdA: 0, wheelInertiaKg: 1.4, drafts: false, frame: "#23262b", accent: "#e8743b", rimDepthMm: 80 },
+  { id: "plasma-rc", brand: "Scott", model: "Plasma RC TT", kind: "tt", massKg: 8.3, dCdA: -0.001, wheelInertiaKg: 1.4, drafts: false, frame: "#e9edf0", accent: "#1fa3d8", rimDepthMm: 82 },
 ];
 export const bikeById = (id: string): Bike => BIKES.find((b) => b.id === id) ?? BIKES[0];

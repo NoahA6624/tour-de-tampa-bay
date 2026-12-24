@@ -159,10 +159,7 @@ const plasmaSeat = outline([[30, 0], [-20, 135], [-49, 190], [-62, 217], [-92, 2
 const plasmaTop = outline([[-148, 468], [-60, 477], [40, 477], [200, 474], [280, 468], [380, 440]], [[-150, 498], [-60, 499], [40, 499], [200, 499], [280, 499], [380, 497]], [box(28), box(31), box(32), box(34), box(35), box(36)]);
 const plasmaFork = outline([[464, 407], [471, 389], [480, 366], [505, 302], [552, 200], [585, 130], [604, 78], [607, 56]], [[393, 391], [397, 375], [404, 354], [430, 302], [490, 200], [529, 130], [558, 78], [569, 53]], [{ ...foil(29), x: 12, front: 3 }, { ...foil(24), x: 24, front: 3 }, { ...foil(20), x: 29.5 }, { ...foil(17), x: 35 }, { ...foil(13), x: 44 }, { ...foil(12), x: 51 }, { ...foil(12), x: 56 }, { ...foil(12), x: 57 }]);
 const plasmaStay = along([[69, -406, 72], [64, -374, 90], [52, -305, 150], [38, -239, 210], [29, -180, 264], [17, -135, 303], [6, -112, 318]], [{ w: 11, d: 28, back: 3 }, { w: 11, d: 29, back: 3 }, { w: 10, d: 31, back: 3 }, { w: 10, d: 33, back: 3 }, { w: 11, d: 34, back: 3 }, { w: 14, d: 35 }, { w: 15, d: 35 }]);
-/**
- * Plasma RC TT. Not in the catalogue, so the game does not show it. Two things switch it on: this bike moves from
- * SCOTT_EXTRA into SCOTT, and `plasma-rc` gets a line at the end of BIKES in src/sim/bikes.ts.
- */
+/** Plasma RC TT. */
 const PLASMA: BikeSpec = {
   chart: { size: "M/54", stack: 477.5, reach: 412.5, wheelbase: 985, chainstay: 410, drop: 75, head: 72.3, source: "all4cycling.com chart of the Plasma RC TT; the wheelbase measured on Scott's side view" },
   frame: [
@@ -191,6 +188,4 @@ const PLASMA: BikeSpec = {
   bottles: [{ from: [86, 236], to: [200, 362], aero: [48, 82], ink: ink("#17181c", "satin") }],
 };
 
-export const SCOTT: Record<string, BikeSpec> = { "foil-rc": FOIL, "addict-rc": ADDICT };
-/** Finished, but without a line in the catalogue. */
-export const SCOTT_EXTRA: Record<string, BikeSpec> = { "plasma-rc": PLASMA };
+export const SCOTT: Record<string, BikeSpec> = { "foil-rc": FOIL, "addict-rc": ADDICT, "plasma-rc": PLASMA };
