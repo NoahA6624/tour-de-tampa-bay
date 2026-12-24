@@ -13,8 +13,8 @@ const foil = (w: number, more: Partial<Section> = {}) => ({ w, nose: 0.38, back:
 
 // ---------------------------------------------------------------- lettering
 const FACE = "900 100px 'Segoe UI Black', 'Arial Black', sans-serif";
-/** Colnago's ace of clubs: three leaves on a foot. */
-const club: Art = { key: "club", w: 24, h: 32, draw(g, w, h, css) {
+/** Colnago's ace of clubs: three leaves on a foot. Drawn wide, because the sharp nose of the head squeezes it from the front. */
+const club: Art = { key: "club", w: 84, h: 34, draw(g, w, h, css) {
   g.fillStyle = css("ink"); for (const [x, y, a, b] of [[0.5, 0.24, 0.2, 0.23], [0.24, 0.56, 0.2, 0.2], [0.76, 0.56, 0.2, 0.2]]) { g.beginPath(); g.ellipse(x * w, y * h, a * w, b * h, 0, 0, Math.PI * 2); g.fill(); }
   g.beginPath(); g.moveTo(0.46 * w, 0.42 * h); g.lineTo(0.54 * w, 0.42 * h); g.quadraticCurveTo(0.55 * w, 0.86 * h, 0.78 * w, 0.98 * h); g.lineTo(0.22 * w, 0.98 * h); g.quadraticCurveTo(0.45 * w, 0.86 * h, 0.46 * w, 0.42 * h); g.fill();
 } };
