@@ -6,13 +6,13 @@ export const SHADOW_LAYER = 2;
 /** Shadow materials for riders and for repeated objects. Sharing one between both makes three.js set it up again at every switch. */
 export const SKIN_SHADOW = new THREE.MeshDepthMaterial(), COPY_SHADOW = new THREE.MeshDepthMaterial();
 
-/** Merges all points that share a cell of the given size, which removes every detail smaller than that. */
-export function simplify(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
+/** Merges all points that share a cell of the given size, which removes every detail smaller than that. Points of different `kind` stay apart; `first` hears which old point each new one started from. */
+export function simplify(g: THREE.BufferGeometry, cell: number, kind?: (i: number) => number, first?: (i: number) => void): THREE.BufferGeometry {
   const names = Object.keys(g.attributes), src = names.map((n) => g.attributes[n] as THREE.BufferAttribute), p = src[names.indexOf("position")];
   const cells = new Map<string, number>(), to = new Uint32Array(p.count), sums = src.map(() => [] as number[]), count: number[] = [];
   for (let i = 0; i < p.count; i++) {
-    const key = `${Math.round(p.getX(i) / cell)},${Math.round(p.getY(i) / cell)},${Math.round(p.getZ(i) / cell)}`;
-    let k = cells.get(key); if (k === undefined) { k = count.length; cells.set(key, k); count.push(0); sums.forEach((s, a) => { for (let c = 0; c < src[a].itemSize; c++) s.push(0); }); }
+    const key = `${Math.round(p.getX(i) / cell)},${Math.round(p.getY(i) / cell)},${Math.round(p.getZ(i) / cell)}${kind ? `,${kind(i)}` : ""}`;
+    let k = cells.get(key); if (k === undefined) { k = count.length; cells.set(key, k); count.push(0); first?.(i); sums.forEach((s, a) => { for (let c = 0; c < src[a].itemSize; c++) s.push(0); }); }
     to[i] = k; count[k]++; src.forEach((a, n) => { for (let c = 0; c < a.itemSize; c++) sums[n][k! * a.itemSize + c] += a.getComponent(i, c); });
   }
   const out = new THREE.BufferGeometry();
