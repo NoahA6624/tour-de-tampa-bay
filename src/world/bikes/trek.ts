@@ -168,16 +168,16 @@ const SPEED: BikeSpec = {
     { name: "top", group: "frame", blend: 20, paint: FRAME, stops: outline([[-96, 440], [-20, 446], [60, 452], [170, 459], [290, 455], [390, 440]], [[-150, 492], [-20, 495], [60, 497], [170, 501], [290, 505], [390, 509]], [low(32, 0), low(33, 0), low(34, 0), low(35, 0), low(37, 0), low(39, 0)]) },
     { name: "seat", group: "frame", blend: 18, clear: { wheel: "rear", gap: 10 }, ends: ["open", "flat"], paint: FRAME, stops: outline([[10, 0], [-10, 140], [-45, 268], [-64, 356], [-92, 460], [-99, 491]], [[-44, 0], [-64, 140], [-97, 248], [-130, 340], [-158, 460], [-165, 491]], [kamm(44), kamm(31), kamm(29), kamm(28), kamm(29), kamm(30)]) },
     // Fills the corner between seat tube and top tube.
-    { name: "gusset", group: "frame", blend: 16, paint: FRAME, stops: outline([[-66, 312], [-52, 374], [-12, 419], [66, 456]], [[-92, 318], [-118, 398], [-66, 470], [50, 482]], [low(20, 0), low(26, 0), low(29, 0), low(26, 0)]) },
+    { name: "gusset", group: "frame", blend: 16, paint: FRAME, stops: outline([[-66, 312], [-52, 374], [-12, 419], [66, 456]], [[-92, 318], [-122, 398], [-92, 468], [50, 482]], [low(20, 0), low(29, 0), low(32, 0), low(26, 0)]) },
     // Low stays that leave the seat tube level and then fold down to the axle.
     { name: "seatstay", group: "frame", blend: 10, mirror: true, ends: ["round", "open"], paint: FRAME, stops: along([[69, -406, 70], [64, -372, 100], [50, -280, 180], [38, -204, 246], [35, -176, 268], [32, -146, 279], [24, -104, 279], [9, -58, 272]], [{ w: 11, d: 28, back: 3 }, { w: 11, d: 25, back: 3 }, { w: 10, d: 25, back: 3 }, { w: 10, d: 27, back: 3 }, { w: 11, d: 28, back: 3 }, { w: 13, d: 27, back: 3 }, { w: 15, d: 24, back: 3 }, { w: 16, d: 20 }]) },
     { name: "chainstay", group: "frame", blend: 13, mirror: true, ends: ["round", "open"], paint: FRAME, stops: along([[69, -418, 68], [67, -384, 62], [52, -270, 46], [35, -120, 18], [26, -30, 2]], [{ w: 12, d: 30 }, { w: 12, d: 34, back: 3, front: 3 }, { w: 13, d: 36, back: 3, front: 3 }, { w: 17, d: 42, back: 3, front: 3 }, { w: 22, d: 50 }]) },
     { name: "fork", group: "fork", blend: 9, mirror: true, ends: ["open", "round"], paint: FRAME, stops: outline([[494, 406], [502, 382], [530, 312], [572, 206], [606, 116], [622, 58]], [[432, 398], [444, 380], [476, 312], [524, 206], [566, 116], [588, 54]], [{ ...kamm(27), x: 11.5, front: 3 }, { ...kamm(21), x: 24 }, { ...kamm(15), x: 33 }, { ...kamm(13), x: 43 }, { ...kamm(12), x: 52 }, { ...kamm(12), x: 57 }]) },
-    { name: "race", paint: INK.matte, stops: along([[457, 399], [455, 410]], [{ w: 33, d: 49, nose: 0.5 }]) },
+    { name: "race", paint: INK.matte, stops: along([[457, 399], [456, 407]], [{ w: 31, d: 46, nose: 0.5 }]) },
     { name: "post", paint: FRAME, ends: ["open", "round"], stops: outline([[-101, 470], [-106, 495], [-131, 600], [-154, 690]], [[-152, 470], [-158, 495], [-182, 600], [-204, 690]], [kamm(21)]) },
     // Stem in the color of the frame, with a dark seam behind it and a rubber lid on top.
     { name: "gap", paint: INK.matte, stops: outline([[376, 490], [452, 488]], [[376, 507], [448, 507]], [low(34, 0)]) },
-    { name: "nose", group: "cockpit", blend: 18, paint: FRAME, ends: ["flat", "open"], stops: outline([[394, 494], [430, 484], [466, 492], [492, 505]], [[380, 512], [424, 518], [462, 522], [488, 523]], [low(36, 0), low(40, 0), low(46, 0), low(110, 0)]) },
+    { name: "nose", group: "cockpit", blend: 18, paint: FRAME, ends: ["flat", "open"], stops: outline([[394, 494], [430, 484], [466, 492], [492, 505]], [[380, 512], [424, 518], [462, 520], [484, 518]], [low(36, 0), low(40, 0), low(44, 0), low(80, 0)]) },
   ],
   letters: [
     { on: "down", art: trek("trek", 366, 55, "ink"), at: 0.56 }, { on: "head", art: shield, at: 0.62, side: "front" }, { on: "chainstay", art: small("sram", "SRAM", 66, 15, "ink", 10), at: 0.34, up: "back" }, { on: "seatstay", art: small("tyres", "PIRELLI", 44, 9), at: 0.8, up: "back" },
