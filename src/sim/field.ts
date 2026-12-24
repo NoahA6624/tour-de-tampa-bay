@@ -44,10 +44,22 @@ export function racerFrom(r: RiderState, team: number, specialty: Specialty, lev
   return { r, team, specialty, energy: new Energy(cp, Math.max(8000, (p1m - cp) * 60 * 1.05), cp + (p5s - cp) * 1.12, r.massKg, ABILITY[level]) };
 }
 
-/** The player as the directors see them, from their threshold and the level's averages. */
+/**
+ * What the player's director expects of them: their threshold, and the level's averages until their own rides say more.
+ * A saved best is only the most the rider has shown so far. A better one than expected always counts. A lower one counts
+ * as far as it looks like a real effort: 5 easy seconds do not make a poor sprinter. The limits are our estimate.
+ */
+export function playerPower(player: Pick<RiderState, "ftp" | "massKg" | "best">, role: Role, level: Level) {
+  const A = ABILITY[level], kg = player.massKg, best = player.best ?? {}, cp = Math.max(player.ftp, 0.95 * (best[1200] ?? 0));
+  const judge = (guess: number, shown = 0, easy: number, hard: number) => (shown >= guess ? shown : guess + (shown - guess) * Math.max(0, Math.min(1, (shown / cp - easy) / (hard - easy))));
+  // Five minutes above threshold show how big the reserve has to be at least.
+  const reserve = cp + (300 / 63) * Math.max(0, Math.min(0.2 * cp, (best[300] ?? 0) - cp));
+  const p1m = Math.max(judge(Math.max(cp * 1.7, cp + (A.p1m - A.cp) * kg), best[60], 1.25, 1.5), reserve);
+  return { cp, p1m, p5s: Math.max(judge(Math.max(cp * 3, A.p5s * kg * (role === "sprinter" ? 1.05 : 0.95)), best[5], 2.2, 3), p1m) };
+}
+/** The player as the directors see them. */
 export function playerRacer(player: RiderState, role: Role, level: Level): Racer {
-  const A = ABILITY[level], fitness = player.ftp, kg = player.massKg;
-  return racerFrom(player, 0, role === "sprinter" ? "sprinter" : role === "leader" ? "gc" : "rouleur", level, Math.max(fitness * 3, A.p5s * kg * (role === "sprinter" ? 1.05 : 0.95)), Math.max(fitness * 1.7, fitness + (A.p1m - A.cp) * kg), fitness);
+  const { p5s, p1m, cp } = playerPower(player, role, level); return racerFrom(player, 0, role === "sprinter" ? "sprinter" : role === "leader" ? "gc" : "rouleur", level, p5s, p1m, cp);
 }
 
 /** The field, forty riders unless told otherwise, spread around the level's averages. The player takes a place in the first team. */

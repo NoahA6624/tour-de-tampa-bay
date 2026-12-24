@@ -7,6 +7,8 @@ export interface RiderState extends RiderSpec {
   id: number; name: string; bike: Bike;
   /** Threshold power, used to judge how hard the rider is working. */
   ftp: number;
+  /** The player's best average watts by seconds, from finished rides. Empty or missing without a login. */
+  best?: Record<string, number>;
   /** Drag area right now, and in the relaxed (or fixed TT) position. */
   cda: number; baseCda: number;
   /** 0 = sitting up, 1 = low racing position. */

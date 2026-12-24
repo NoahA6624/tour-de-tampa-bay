@@ -57,7 +57,7 @@ export function stageRaces(page: HTMLElement, s: Settings, hub: DeviceHub, o: St
   const act = (text: string, f: () => void, cls = "") => { const b = el("button", { textContent: text, className: cls }); b.onclick = f; return b; };
   const head = (title: string, text: string) => el("header", {}, el("h1", { textContent: title }), el("p", { textContent: text })), foot = (...b: HTMLElement[]) => el("div", { className: "start" }, el("span", {}), ...b), hint = (t: string) => el("p", { className: "note", textContent: t });
   const erase = (t: Tour, after: () => void) => { const b = act("Delete", () => { if (b.textContent === "Delete") { b.textContent = "Delete for good"; return; } deleteTour(t.id); after(); }); return b; };
-  const you = () => makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM }, "tarmac-sl8", s.fit, s.ftp);
+  const you = () => Object.assign(makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM }, "tarmac-sl8", s.fit, s.ftp), { best: account.curve });
 
   function list() {
     const all = loadTours(); if (!all.length) return build(true);
