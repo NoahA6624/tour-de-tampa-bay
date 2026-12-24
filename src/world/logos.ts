@@ -24,3 +24,10 @@ export function sponsorArt(id: string): Promise<HTMLCanvasElement | null> {
 }
 /** Too tall to read at the height of a line of lettering, so the name goes beside it. */
 export const isTall = (i: HTMLCanvasElement) => i.width < i.height * 1.6;
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** The logo as a printer would put it on cloth: one ink, and bare cloth wherever the picture shows the color it normally stands on. */
+export function oneInk(art: HTMLCanvasElement, paper: string, ink: string): HTMLCanvasElement {
+  const c = document.createElement("canvas"); c.width = art.width; c.height = art.height; const g = c.getContext("2d", { willReadFrequently: true })!; g.drawImage(art, 0, 0); const p = g.getImageData(0, 0, c.width, c.height), d = p.data, b = rgb(paper), n = rgb(ink); let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let i = 0; i < d.length; i += 4) { const far = Math.hypot(d[i] - b[0], d[i + 1] - b[1], d[i + 2] - b[2]) / 441, a = d[i + 3] * Math.min(1, Math.max(0, (far - 0.12) / 0.26)); [d[i], d[i + 1], d[i + 2]] = n; d[i + 3] = a; if (a > 60) { const q = i / 4, x = q % c.width, y = (q - x) / c.width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+  g.putImageData(p, 0, 0); if (x1 <= x0 || y1 <= y0) return c; const o = document.createElement("canvas"); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext("2d")!.drawImage(c, -x0, -y0); return o;
+}

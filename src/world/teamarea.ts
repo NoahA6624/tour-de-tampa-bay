@@ -9,12 +9,12 @@ import { HEAD } from "./furniture";
 import { Heights, type SideRoad } from "./ground";
 import { at, Shape } from "./instances";
 import { kitById, type Kit } from "./kits";
-import { fitLogo, isTall, sponsorArt } from "./logos";
 import { BUS, clearance, park, TRUCK, type Bay, type Site } from "./paddock";
 import { paint } from "./patterns";
 import { emblem } from "./rider";
 import { cutRoads } from "./road";
-import { contrast, lines, teamBike, type TitleSponsor } from "./teams";
+import { teamBike } from "./teams";
+import { letters, printed, stamp } from "./cloth";
 import type { CourseFiles } from "./world";
 
 /** Where one rider warms up: position, and the way the bike points. */
@@ -73,24 +73,22 @@ const canvas = (w: number, h: number, f: (g: CanvasRenderingContext2D) => void) 
 /** Letters that fit a width. */
 const word = (g: CanvasRenderingContext2D, t: string, x: number, y: number, w: number, px: number, col: string, rim?: string) => { do g.font = HEAD.replace("900 ", `900 ${px--}px `); while (g.measureText(t).width > w && px > 8); g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; if (rim) { g.strokeStyle = rim; g.lineWidth = px * 0.12; g.strokeText(t, x, y); } g.fillStyle = col; g.fillText(t, x, y); };
 
-/** Staff shirt: plain team color with the name and emblem on the chest and the title large on the back. The lowest strip is the shorts. */
-const SPACES = [[256, 0.74, 250, 62], [768, 0.72, 280, 84]];   // for a title sponsor: middle, width and height on chest and back
-/** A logo in a box, with the name beside it when it is too tall to read alone. */
-const sign = (g: CanvasRenderingContext2D, i: HTMLCanvasElement, q: TitleSponsor, x: number, y: number, w: number, h: number) => { const mark = isTall(i) ? Math.min(w * 0.36, (h * i.width) / i.height) : 0; fitLogo(g, i, mark ? x + (mark - w) / 2 : x, y, mark || w, h); if (mark) { const t = lines(q.name); t.forEach((l, n) => word(g, l, x + mark / 2 + 2, y + (n - (t.length - 1) / 2) * h * 0.5, w - mark - 6, t.length > 1 ? h * 0.48 : h * 0.8, q.colors[1])); } };
-/** Height of the second sponsor on the back, just above the hem. */
-const LOW = 0.31;
+/** Staff shirt: plain team color with the sponsors printed on it, the emblem on the chest and between the names on the back. The lowest strip is the shorts. */
 const shirts = new Map<string, THREE.CanvasTexture>();
 function shirt(id: string, shorts: string) {
-  const key = `${id}/${shorts}`, made = shirts.get(key); if (made) return made; const team = !id.startsWith("#"), k = team ? kitById(id) : null, { big, small, sponsor, second } = k ? titles(k) : { big: "", small: "", sponsor: undefined, second: undefined };
-  const c = canvas(k ? 1024 : 64, k ? 512 : 64, (g) => {
-    const W = g.canvas.width, H = g.canvas.height, Y = (v: number) => (1 - v) * H; g.fillStyle = k ? k.base : id; g.fillRect(0, 0, W, H); if (!k) { const n = parseInt(id.slice(1), 16) % 5; if (n < 2) { g.fillStyle = n ? "rgba(255,255,255,.75)" : "rgba(10,20,40,.5)"; for (let y = 6; y < 58; y += 12) g.fillRect(0, y, W, 5); } }
-    else { g.fillStyle = k.accent; for (const x of [0, 512, 1024]) { g.fillRect(x - 46, 0, 92, H * 0.9); g.fillStyle = k.trim ?? k.accent; g.fillRect(x - 52, 0, 6, H * 0.9); g.fillRect(x + 46, 0, 6, H * 0.9); g.fillStyle = k.accent; } if (sponsor) { for (const [x, y, w, h] of SPACES) { g.fillStyle = sponsor.colors[0]; g.fillRect(x - w / 2, Y(y) - h / 2, w, h); word(g, big, x, Y(y), w - 20, h * 0.8, sponsor.colors[1]); } } else { word(g, k.short, 256, Y(0.74), 250, 52, k.text, k.edge); word(g, big, 768, Y(0.74), 290, 74, k.text, k.edge); } word(g, sponsor ? k.short : small || k.short, 768, Y(0.6), 250, 34, contrast(k.id, k.base)); }
-    if (second) { g.fillStyle = second.colors[0]; g.fillRect(768 - 105, Y(LOW) - 22, 210, 44); word(g, second.name.toUpperCase(), 768, Y(LOW), 196, 34, second.colors[1]); }
-    g.fillStyle = shorts; g.fillRect(0, Y(0.075), W, H);
-  }), t = textured(c); shirts.set(key, t);
-  if (k) void emblem(k).then((i) => { if (i) { const g = c.getContext("2d")!; g.drawImage(i, 256 - 46, 512 * 0.36, 92, 112); g.drawImage(i, 768 - 40, 512 * 0.445, 80, 98); t.needsUpdate = true; } });
-  if (sponsor?.logo) void sponsorArt(sponsor.logo).then((i) => { if (i) { const g = c.getContext("2d")!; for (const [x, y, w, h] of SPACES) { g.fillStyle = sponsor.colors[0]; g.fillRect(x - w / 2, (1 - y) * 512 - h / 2, w, h); sign(g, i, sponsor, x, (1 - y) * 512, w - 14, h - 8); } t.needsUpdate = true; } });
-  if (second?.logo) void sponsorArt(second.logo).then((i) => { if (i) { const g = c.getContext("2d")!; g.fillStyle = second.colors[0]; g.fillRect(768 - 105, (1 - LOW) * 512 - 22, 210, 44); sign(g, i, second, 768, (1 - LOW) * 512, 198, 40); t.needsUpdate = true; } }); return t;
+  const key = `${id}/${shorts}`, made = shirts.get(key); if (made) return made; const k = id.startsWith("#") ? null : kitById(id), { sponsor, second } = k ? titles(k) : { sponsor: undefined, second: undefined }, ink = k?.ink ?? "#ffffff", c = document.createElement("canvas"); c.width = k ? 1024 : 64; c.height = k ? 512 : 64;
+  const g = c.getContext("2d")!, t = textured(c), W = c.width, H = c.height, Y = (v: number) => (1 - v) * H; shirts.set(key, t);
+  const draw = (a: HTMLCanvasElement | null, b: HTMLCanvasElement | null, mark: HTMLCanvasElement | null) => {
+    g.fillStyle = k ? k.base : id; g.fillRect(0, 0, W, H);
+    if (!k) { const n = parseInt(id.slice(1), 16) % 5; if (n < 2) { g.fillStyle = n ? "rgba(255,255,255,.75)" : "rgba(10,20,40,.5)"; for (let y = 6; y < 58; y += 12) g.fillRect(0, y, W, 5); } }
+    else {
+      g.fillStyle = k.low ?? k.accent; for (const x of [0, 512, 1024]) g.fillRect(x - 40, 0, 80, H * 0.9);
+      for (const [x, y, w, h] of [[256, 0.68, 200, 44], [768, 0.72, 236, 74]]) if (sponsor) stamp(g, sponsor, a, x, Y(y), w, h, ink); else letters(g, k.short, x, Y(y), w, h * 0.8, ink);
+      if (second) stamp(g, second, b, 768, Y(0.33), 176, 38, ink); letters(g, k.short, 768, Y(0.86), 150, 17, ink); if (mark) { g.drawImage(mark, 330 - 26, Y(0.835) - 22, 52, 44); g.drawImage(mark, 768 - 48, Y(0.515) - 38, 96, 76); }
+    }
+    g.fillStyle = shorts; g.fillRect(0, Y(0.075), W, H); t.needsUpdate = true;
+  };
+  draw(null, null, null); if (k) void Promise.all([printed(sponsor, ink), printed(second, ink), emblem(k)]).then(([a, b, m]) => draw(a, b, m)); return t;
 }
 /** A tall flag in the team's pattern. */
 function flag(k: Kit) {

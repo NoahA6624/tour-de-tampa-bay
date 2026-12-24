@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import type { Kit } from "./kits";
-import { fitLogo, isTall, logo, picture, sponsorArt } from "./logos";
+import { letters, printed, stamp } from "./cloth";
+import { fitLogo, logo, picture } from "./logos";
 import { paint, paintSleeve } from "./patterns";
-import { teamInfo, lines } from "./teams";
+import { teamInfo } from "./teams";
 
 /** The rider's body: MakeHuman's CC0 mesh, posed and dressed by tools/build_rider.py. */
 export const RIDER_BONES = ["pelvis", "waist", "chest", "neck", "head", "clavL", "clavR", "thighL", "thighR", "shinL", "shinR", "footL", "footR", "upperL", "upperR", "foreL", "foreR", "handL", "handR"] as const;
@@ -32,6 +33,12 @@ export async function loadRiders() {
 export const riderModel = (p: Pose) => models[p]!;
 export const eyeTexture = () => eyeMap!;
 
+/** Side panels, pocket seams and the zip. */
+function finish(g: CanvasRenderingContext2D, Y: (v: number) => number) {
+  g.fillStyle = "rgba(0,0,0,.16)"; for (const x of [238, 762]) g.fillRect(x, Y(0.72), 24, 512);
+  g.strokeStyle = "rgba(0,0,0,.38)"; g.lineWidth = 1.6; for (const x of [380, 468, 556, 644]) { g.beginPath(); g.moveTo(x, Y(0.1)); g.lineTo(x, Y(0.3)); g.stroke(); } g.beginPath(); g.moveTo(380, Y(0.3)); g.quadraticCurveTo(512, Y(0.285), 644, Y(0.3)); g.stroke();
+  for (const x of [1, 1022]) { g.fillStyle = "rgba(15,15,15,.75)"; g.fillRect(x - 1.5, 0, 3, 512); }
+}
 /** Jersey print wrapped around the torso: u = 0.5 is the middle of the back, v = 0 the waist and 1 the collar. */
 const prints = new Map<string, THREE.CanvasTexture>();
 function jersey(k: Kit): THREE.CanvasTexture {
@@ -49,25 +56,18 @@ function jersey(k: Kit): THREE.CanvasTexture {
   // The print bunches up towards the spine and the zip, so what sits there is drawn half as wide again.
   const wide = (x: number, y: number, draw: () => void) => { g.save(); g.translate(x, y); g.scale(1.55, 1); draw(); g.restore(); };
   if (k.pattern) {
-    g.lineJoin = "round"; const team = teamInfo(k.id), s = team?.sponsor, two = team?.second, make = (team?.bike ?? "").toUpperCase(), rim = k.edge ?? k.base;
-    // The bike maker is lettered on the chest, back and low on both sides. A title sponsor takes the largest place and the town moves up.
-    const main = (x: number, v: number, w: number, px: number) => { if (!s) { wide(x, Y(v), () => word(k.short, 0, 0, w, px, k.text, k.edge)); return; } wide(x, Y(v + 0.075), () => word(k.short, 0, 0, w, px * 0.55, k.text, rim)); board(x, v, w, px); };
-    const board = (x: number, v: number, w: number, px: number, art?: HTMLCanvasElement, q = s!) => wide(x, Y(v), () => {
-      const h = px * 1.24, mark = art && isTall(art) ? Math.min(w * 0.36, (h * 0.94 * art.width) / art.height) : 0, t = lines(q.name); g.fillStyle = q.colors[0]; g.beginPath(); g.roundRect(-w / 2 - 8, -h / 2, w + 16, h, 6); g.fill();
-      if (art) fitLogo(g, art, mark ? (mark - w) / 2 : 0, 0, mark || w, h * 0.94);
-      if (!art || mark) t.forEach((l, n) => word(l, mark ? mark / 2 + 2 : 0, 1 + (n - (t.length - 1) / 2) * px * 0.56, w - (mark ? mark + 4 : 0), t.length > 1 ? px * 0.56 : px, q.colors[1]));
-    });
-    const places: [number, number, number, number][] = [[0, 0.745, 150, 32], [1024, 0.745, 150, 32], [512, 0.735, 178, 42]]; for (const p of places) main(...p);
-    for (const [x, v, w, px] of [[0, 0.665, 120, 15], [1024, 0.665, 120, 15], [512, 0.65, 130, 18], [205, 0.33, 118, 21], [819, 0.33, 118, 21]]) wide(x, Y(v), () => word(make, 0, 0, w, px, k.text, rim));
-    // The second sponsor sits low on the back beside the race number, on the stomach and under the arms.
-    const small: [number, number, number, number][] = [[573, 0.2, 101, 40], [0, 0.27, 120, 32], [1024, 0.27, 120, 32], [205, 0.24, 104, 28], [819, 0.24, 104, 28]]; if (two) { for (const [x, v, w, px] of small) board(x, v, w, px, undefined, two); if (two.logo) void sponsorArt(two.logo).then((art) => { if (art) { for (const [x, v, w, px] of small) board(x, v, w, px, art, two); t.needsUpdate = true; } }); }
-    if (s?.logo) void sponsorArt(s.logo).then((art) => { if (art) { for (const [x, v, w, px] of places) board(x, v, w, px, art); t.needsUpdate = true; } });
+    // Everything is printed straight on the cloth in one ink: the title sponsor on chest and back, the second one below the band, the bike maker on the sides and the town at the neck.
+    const team = teamInfo(k.id), s = team?.sponsor, two = team?.second, ink = k.ink ?? "#ffffff", low = k.lowInk ?? "#ffffff", clean = g.getImageData(0, 0, c.width, c.height);
+    const put = (a: HTMLCanvasElement | null, b: HTMLCanvasElement | null) => {
+      g.putImageData(clean, 0, 0); const at = (x: number, v: number, draw: () => void) => wide(x, Y(v), draw);
+      for (const [x, w, h] of [[0, 156, 52], [1024, 156, 52], [512, 176, 66]]) at(x, x === 512 ? 0.715 : 0.75, () => (s ? stamp(g, s, a, 0, 0, w, a && !s.cloth?.beside && a.width < a.height * 2.2 ? h * (x === 512 ? 1.45 : 1.15) : h, ink) : letters(g, k.short, 0, 0, w, 40, ink)));
+      if (two) for (const [x, w, h] of [[0, 136, 38], [1024, 136, 38], [512, 170, 42]]) at(x, 0.342, () => stamp(g, two, b, 0, 0, w, h, low));
+      for (const x of [205, 819]) at(x, 0.3, () => letters(g, (team?.bike ?? "").toUpperCase(), 0, 0, 92, 17, low)); at(512, 0.86, () => letters(g, k.short, 0, 0, 120, 15, k.pattern === "cuban" ? "#ffffff" : ink)); seams(); t.needsUpdate = true;
+    };
+    const seams = () => finish(g, Y); put(null, null); void Promise.all([printed(s, ink), printed(two, low)]).then(([a, b]) => { if (a || b) put(a, b); });
   }
   else { word(k.short, 512, Y(0.555), 230, 50, k.text); word(k.short, 0, Y(0.58), 190, 40, k.text); word(k.short, 1024, Y(0.58), 190, 40, k.text); word("TOUR OF TAMPA BAY", 512, Y(0.44), 180, 17, k.text); }
-  // side panels, pocket seams, zip
-  g.fillStyle = "rgba(0,0,0,.16)"; for (const x of [238, 762]) g.fillRect(x, Y(0.72), 24, 512);
-  g.strokeStyle = "rgba(0,0,0,.38)"; g.lineWidth = 1.6; for (const x of [380, 468, 556, 644]) { g.beginPath(); g.moveTo(x, Y(0.1)); g.lineTo(x, Y(0.3)); g.stroke(); } g.beginPath(); g.moveTo(380, Y(0.3)); g.quadraticCurveTo(512, Y(0.285), 644, Y(0.3)); g.stroke();
-  for (const x of [1, 1022]) { g.fillStyle = "rgba(15,15,15,.75)"; g.fillRect(x - 1.5, 0, 3, 512); }
+  if (!k.pattern) finish(g, Y);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; prints.set(k.id, t);
   return t;
 }
@@ -79,7 +79,7 @@ export async function emblem(k: Kit): Promise<HTMLCanvasElement | null> {
   if (k.emblem) { const m = document.createElement("canvas"); m.width = m.height = 512; const q = m.getContext("2d")!; fitLogo(q, i, 256, 256, size, size); q.globalCompositeOperation = "source-in"; q.fillStyle = "#fff"; q.fillRect(0, 0, 512, 512); for (let a = 0; a < 24; a++) g.drawImage(m, 9 * Math.cos(a / 3.82), 9 * Math.sin(a / 3.82)); }
   fitLogo(g, i, 256, 256, k.emblem ? size : 500, k.emblem ? size : 500); return c;
 }
-/** The emblem, large on the back and chest. */
+/** The emblem: a badge on the band at the back, and a small one on the chest. */
 const crests = new Map<string, THREE.CanvasTexture>();
 function crest(k: Kit) {
   const made = crests.get(k.id); if (made) return made;
@@ -121,7 +121,7 @@ export function bodyMaterial(k: Kit, look: BodyLook, noise: THREE.Texture) {
         else if(arm>.02){ col=team>.5?texture2D(sleeve,vec2(arm*.5,.5)).rgb:cBase; float band=EDGE(arm,cuff-.07)*(1.-EDGE(arm,cuff)); if(team<.5) col=mix(col,cAcc,band); isSkin=EDGE(arm,cuff); HEM(arm,cuff,.014); HEM(arm,.05,.03);
           float gl=glove*EDGE(arm,1.97); col=mix(col,vec3(.028,.03,.034),gl); isSkin*=1.-gl; if(glove>.5) HEM(arm,1.97,.02); }
         else { float a=atan(vWrap.x,vWrap.y)*.15915494; vec2 uvj=vec2(.5-a,tor), dx=dFdx(uvj), dy=dFdy(uvj); dx.x-=floor(dx.x+.5); dy.x-=floor(dy.x+.5);
-          col=textureGrad(print,uvj,dx,dy).rgb; vec2 nk=vec2(15.06,8.83), nb=(uvj-vec2(.4297,.205))*nk+.5; if(all(greaterThan(nb,vec2(0.)))&&all(lessThan(nb,vec2(1.)))) col=textureGrad(bib,nb,dx*nk,dy*nk).rgb; if(team>.5){ vec2 kn=vec2(2.63,2.33); for(int i=0;i<2;i++){ vec2 q=uvj-vec2(i==0?.5:0.,i==0?.485:.52); q.x-=floor(q.x+.5); if(i==0) q.x*=1.+1.3*q.y;  /* the back narrows to the waist, so round badges stay round */ vec2 b=q*kn*(i==0?1.:1.15)+.5; if(all(greaterThan(b,vec2(0.)))&&all(lessThan(b,vec2(1.)))){ vec4 d=textureGrad(crest,b,dx*kn,dy*kn); col=mix(col,d.rgb/max(d.a,.01),d.a); } } } float sh=1.-EDGE(tor,.105); col=mix(col,cShort,sh); HEM(tor,.105,.010);
+          col=textureGrad(print,uvj,dx,dy).rgb; vec2 nk=vec2(15.06,8.83), nb=(uvj-vec2(.4297,.205))*nk+.5; if(all(greaterThan(nb,vec2(0.)))&&all(lessThan(nb,vec2(1.)))) col=textureGrad(bib,nb,dx*nk,dy*nk).rgb; if(team>.5){ vec2 kn=vec2(2.63,2.33); for(int i=0;i<2;i++){ vec2 q=uvj-vec2(i==0?.5:.072,i==0?.487:.875); q.x-=floor(q.x+.5); if(i==0) q.x*=1.+1.3*q.y;  /* the back narrows to the waist, so round badges stay round */ float big=i==0?2.35:4.2; vec2 b=q*kn*big+.5; if(all(greaterThan(b,vec2(0.)))&&all(lessThan(b,vec2(1.)))){ vec4 d=textureGrad(crest,b,dx*kn*big,dy*kn*big); col=mix(col,d.rgb/max(d.a,.01),d.a); } } } float sh=1.-EDGE(tor,.105); col=mix(col,cShort,sh); HEM(tor,.105,.010);
           isSkin=EDGE(tor,1.035); col=mix(col,cAcc,EDGE(tor,1.018)*(1.-isSkin)); HEM(tor,1.035,.012); if(head) isSkin=1.; }
         if(bare>.5 && leg<1.6){ isSkin=1.; edge=0.; }
         vec3 sk=cSkin*(.95+.10*n1.r)*(.965+.07*n2.g); float lum=dot(cSkin,vec3(.33));
