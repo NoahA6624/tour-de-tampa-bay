@@ -7,7 +7,7 @@ import { makeRider } from "../src/sim/ride";
 import { createTour, tourField, type Tour } from "../src/sim/tour";
 import { suggest, WARM_UP_SECONDS } from "../src/sim/warmup";
 import { TEAM_KITS } from "../src/world/kits";
-import { TEAM_INFO, teamBike } from "../src/world/teams";
+import { TEAM_INFO, lines, teamBike } from "../src/world/teams";
 
 const id = "brooksville", course = new Course(JSON.parse(readFileSync(`public/courses/${id}/course.json`, "utf8")) as CourseData);
 const KINDS = ["sprinter", "rouleur", "tt", "puncheur", "gc", "climber"] as const;
@@ -43,5 +43,13 @@ describe("warm-up plan", () => {
   it("builds gently, has three short efforts and ends easy", () => {
     expect(WARM_UP_SECONDS).toBeGreaterThan(480); expect(WARM_UP_SECONDS).toBeLessThan(900); expect(suggest(0, 200)!.watts).toBeLessThan(suggest(230, 200)!.watts);
     let hard = 0, was = false; for (let t = 0; t < WARM_UP_SECONDS; t++) { const on = suggest(t, 200)!.watts > 210; if (on && !was) hard++; was = on; } expect(hard).toBe(3); expect(suggest(WARM_UP_SECONDS - 1, 200)!.watts).toBeLessThan(120); expect(suggest(WARM_UP_SECONDS + 1, 200)).toBeNull();
+  });
+});
+describe("team sponsors", () => {
+  it("gives every team two different sponsors, none of them shared", () => {
+    const names = Object.values(TEAM_INFO).flatMap((t) => [t.sponsor!.name, t.second!.name]); expect(new Set(names).size).toBe(2 * TEAM_KITS.length);
+  });
+  it("breaks long names into two even lines", () => {
+    expect(lines("Jabil")).toEqual(["JABIL"]); expect(lines("Gulfport Merchants Chamber")).toEqual(["GULFPORT", "MERCHANTS CHAMBER"]); for (const t of Object.values(TEAM_INFO)) for (const s of [t.sponsor!, t.second!]) expect(lines(s.name).join(" ")).toBe(s.name.toUpperCase());
   });
 });
