@@ -29,9 +29,9 @@ export function thin(names: string[], trees: Int16Array, course: Course): Int16A
   return Int16Array.from(keep);
 }
 
-/** The places people know the waterfront by, each modelled for itself. */
-export function buildLandmarks(names: string[], list: Building[], course: Course, hts: Heights): Piece[] {
-  const move = mover(course), poly = (p: P2[]) => p.map(move), out: Piece[] = [];
+/** The places people know the waterfront by, each modelled for itself. The first course gives the frame, and nothing stands on any of them. */
+export function buildLandmarks(names: string[], list: Building[], courses: Course[], hts: Heights): Piece[] {
+  const move = mover(courses[0]), poly = (p: P2[]) => p.map(move), out: Piece[] = [];
   const solid = (s: Shape) => { const m = new THREE.Mesh(s.build(), painted()); m.castShadow = m.receiveShadow = true; return m; };
   const add = (name: string, at2: P2, r: number, make: () => THREE.Object3D) => { if (!names.includes(name)) return; const c = move(at2); out.push({ x: c.x, z: c.y, r, own: true, mirror: true, make }); };
   const find = (re: RegExp) => list.find((b) => b.n && re.test(b.n)), outline = (b: Building) => { const v: THREE.Vector2[] = []; for (let i = 0; i < b.p.length; i += 2) v.push(new THREE.Vector2(b.p[i], b.p[i + 1])); return v; };
@@ -105,7 +105,7 @@ export function buildLandmarks(names: string[], list: Building[], course: Course
 
   // ---- Al Lang Stadium, between the two legs of the waterfront course.
   if (names.includes("lightning")) out.push({ x: -35, z: 85, r: 110, own: true, mirror: true, make: () => arena(Math.max(hts.at(-112, 85), hts.at(-30, 164), 1.6), (x, z) => hts.at(x, z)) });
-  add("allang", [-1290, 5840], 95, () => { const c = move([-1290, 5840]), room = course.d.roadHalfWidth + 6; return stadium(move, Math.max(hts.at(c.x, c.y), 1), (x, z) => hts.at(x, z), (x, z) => course.d.x.some((q, k) => Math.hypot(q - x, course.d.z[k] - z) < room)); });
+  add("allang", [-1290, 5840], 95, () => { const c = move([-1290, 5840]), room = courses[0].d.roadHalfWidth + 6; return stadium(move, Math.max(hts.at(c.x, c.y), 1), (x, z) => hts.at(x, z), (x, z) => courses.some(({ d }) => d.x.some((q, k) => Math.hypot(q - x, d.z[k] - z) < room))); });
 
   // ---- Mahaffey Theater: the curved glass lobby facing the bay.
   add("mahaffey", [-1155, 5965], 30, () => { const g = new THREE.Group(), c = move([-1156, 5972]), y = Math.max(hts.at(c.x, c.y), 1), b = new THREE.CylinderGeometry(15, 15, 17, 22, 5), s = new Shape(), m = new THREE.Mesh(b, glass()); m.position.set(c.x, y + 8.5, c.y); m.castShadow = true; g.add(m); for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283; s.add(new THREE.BoxGeometry(0.22, 17.4, 0.22), WHITE, at(c.x + Math.sin(a) * 15.05, y + 8.7, c.y + Math.cos(a) * 15.05)); } s.add(new THREE.CylinderGeometry(16.6, 16.6, 0.8, 28), WHITE, at(c.x, y + 17.4, c.y)); g.add(solid(s)); return g; });

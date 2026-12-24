@@ -1,6 +1,7 @@
 import { square, type Steps } from "./steps";
 import * as THREE from "three";
-import type { Arm, Network, Portal, Street } from "../sim/network";
+import { courseInfo } from "../courses";
+import { runOf, type Arm, type Loop, type Network, type Portal, type Street } from "../sim/network";
 import { fit, sign } from "./furniture";
 import type { Heights, SideRoad } from "./ground";
 import type { Holes } from "./holes";
@@ -11,7 +12,7 @@ import { buildViaducts } from "./viaduct";
 
 /** Lamps, joints and columns repeat every so many metres, counted from the end of the map, so two worlds can be swapped unseen. */
 export const MODULE = { tunnel: 12, bridge: 40 };
-/** How far tunnels and bridges carry on past the end of the map, for as long as the next course takes to load. */
+/** How far tunnels and bridges carry on past the end of the map, for as long as the next place takes to load. */
 export const BEYOND = 2600;
 const WALK = 0.9, SPRING = 3, CROWN = 5.3, ROOF = CROWN + 0.6;
 
@@ -94,7 +95,8 @@ function tunnel(p: Portal, hts: Heights, noise: THREE.Texture, g: { ground: THRE
 /** The curve of the walls and roof, from the left foot over the top to the right one. */
 function arch(W: number): [number, number][] { const out: [number, number][] = [[-W, 0.15], [-W, 2.7], [-W, SPRING]]; for (let k = 1; k < 14; k++) { const a = Math.PI * (1 - k / 14); out.push([Math.cos(a) * W, SPRING + Math.sin(a) * (CROWN - SPRING)]); } return [...out, [W, SPRING], [W, 2.7], [W, 0.15]]; }
 const chunks = (a: number, b: number, size: number) => { const out: [number, number][] = []; for (let m = a; m < b; m += size) out.push([m, Math.min(b, m + size)]); return out; };
-const board = (text: string, w: number, h: number, arrow = "") => sign(w, h, (c) => { c.fillStyle = "#0b5d3b"; c.fillRect(0, 0, w, h); c.strokeStyle = "#f2f4f0"; c.lineWidth = h * 0.035; c.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h - h * 0.1); c.fillStyle = "#f2f4f0"; const room = arrow ? h * 0.95 : 0; fit(c, text, "700 'Helvetica Neue', Arial, sans-serif", w - room - h * 0.5, h * 0.62); c.fillText(text, (w + (arrow === "left" ? room : arrow ? -room : 0)) / 2, h * 0.53); if (arrow) { c.translate(arrow === "left" ? h * 0.62 : w - h * 0.62, h / 2); c.rotate(arrow === "left" ? -Math.PI / 2 : arrow === "right" ? Math.PI / 2 : 0); const a = h * 0.3; c.beginPath(); c.moveTo(0, -a); c.lineTo(a * 0.75, -a * 0.1); c.lineTo(a * 0.25, -a * 0.1); c.lineTo(a * 0.25, a); c.lineTo(-a * 0.25, a); c.lineTo(-a * 0.25, -a * 0.1); c.lineTo(-a * 0.75, -a * 0.1); c.closePath(); c.fill(); } });
+/** `under` is a second, smaller line. */
+const board = (text: string, w: number, h: number, arrow = "", under = "") => sign(w, h, (c) => { c.fillStyle = "#0b5d3b"; c.fillRect(0, 0, w, h); c.strokeStyle = "#f2f4f0"; c.lineWidth = h * 0.035; c.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h - h * 0.1); c.fillStyle = "#f2f4f0"; const room = arrow ? h * 0.95 : 0; fit(c, text, "700 'Helvetica Neue', Arial, sans-serif", w - room - h * 0.5, h * (under ? 0.42 : 0.62)); const mid = (w + (arrow === "left" ? room : arrow ? -room : 0)) / 2; c.fillText(text, mid, h * (under ? 0.35 : 0.53)); if (under) { fit(c, under, "500 'Helvetica Neue', Arial, sans-serif", w - room - h * 0.5, h * 0.27); c.fillText(under, mid, h * 0.72); } if (arrow) { c.translate(arrow === "left" ? h * 0.62 : w - h * 0.62, h / 2); c.rotate(arrow === "left" ? -Math.PI / 2 : arrow === "right" ? Math.PI / 2 : 0); const a = h * 0.3; c.beginPath(); c.moveTo(0, -a); c.lineTo(a * 0.75, -a * 0.1); c.lineTo(a * 0.25, -a * 0.1); c.lineTo(a * 0.25, a); c.lineTo(-a * 0.25, a); c.lineTo(-a * 0.25, -a * 0.1); c.lineTo(-a * 0.75, -a * 0.1); c.closePath(); c.fill(); } });
 
 function bridge(p: Portal, hts: Heights, noise: THREE.Texture): Piece[] {
   const q = p.street, hw = q.hw, e = q.n - 1, pieces: Piece[] = [], from = p.mouth - 14, verge = vergeMaterial(), none = () => Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)), top = roadMaterial(noise, 0xa3a19c, { hw, len: 1e7, brick: none(), trail: none() });
@@ -124,7 +126,7 @@ export function buildLinks(net: Network, hts: Heights, noise: THREE.Texture, ope
   // Streets, in squares of 300 m.
   const plain = roadMaterial(noise, 0x9a9791, null), verge = vergeMaterial(), marked = new Map<number, THREE.Material>(), tiles = new Map<string, Street[]>(), key = (x: number, z: number) => `${Math.floor(x / 300)},${Math.floor(z / 300)}`;
   const lined = (hw: number) => marked.get(hw) ?? marked.set(hw, roadMaterial(noise, 0xa3a19c, { hw, len: 1e7, brick: none(), trail: none() })).get(hw)!;
-  for (const s of net.streets) if (s.from === null && !s.portal) { const k = key(s.x[s.n >> 1], s.z[s.n >> 1]); (tiles.get(k) ?? tiles.set(k, []).get(k)!).push(s); }
+  for (const s of net.streets) if (!s.on.length && !s.portal) { const k = key(s.x[s.n >> 1], s.z[s.n >> 1]); (tiles.get(k) ?? tiles.set(k, []).get(k)!).push(s); }
   for (const list of tiles.values()) {
     let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const s of list) for (let i = 0; i < s.n; i += 8) { a = Math.min(a, s.x[i]); b = Math.max(b, s.x[i]); c = Math.min(c, s.z[i]); d = Math.max(d, s.z[i]); }
     pieces.push({ x: (a + b) / 2, z: (c + d) / 2, r: Math.hypot(b - a, d - c) / 2, make: () => {
@@ -138,14 +140,18 @@ export function buildLinks(net: Network, hts: Heights, noise: THREE.Texture, ope
     } });
   }
   // Rounded corners where roads meet.
-  const corners = new Map<string, number[]>(); net.arms.forEach((arms, n) => { if (arms.length > 2 || arms.some((a) => a.street.from === null)) { const [x, z] = net.data.nodes[n], k = key(x, z); (corners.get(k) ?? corners.set(k, []).get(k)!).push(n); } });
+  const corners = new Map<string, number[]>(); net.arms.forEach((arms, n) => { if (arms.length > 2 || arms.some((a) => !a.street.on.length)) { const [x, z] = net.data.nodes[n], k = key(x, z); (corners.get(k) ?? corners.set(k, []).get(k)!).push(n); } });
   for (const [k, list] of corners) { const [i, j] = k.split(",").map(Number); pieces.push({ x: (i + 0.5) * 300, z: (j + 0.5) * 300, r: 230, make: () => { const pos: number[] = [], road: number[] = [], idx: number[] = []; for (const n of list) corner(net.arms[n], net.data.nodes[n], pos, road, idx); if (!idx.length) return null; const m = new THREE.Mesh(geometry(pos, road, idx), plain); m.receiveShadow = true; return m; } }); }
   // Green signs before the turn, facing the traffic.
   const steel = new THREE.MeshStandardMaterial({ color: 0x9ea4a6, roughness: 0.5, metalness: 0.5 });
-  for (const p of net.portals) { const node = p.street.a, way = net.arms[node].find((a) => a.street === p.street)!; for (const arm of net.arms[node]) {
-    const s = arm.street; if (s === p.street || s.n < 50) continue; const f = frame(s, arm.out ? 34 : s.n - 35), dir = arm.out ? -1 : 1, tx = f.tx * dir, tz = f.tz * dir, turn = Math.atan2(tx * way.tz - tz * way.tx, tx * way.tx + tz * way.tz), arrow = Math.abs(turn) < 0.6 ? "ahead" : turn < 0 ? "left" : "right", u = s.hw + 1.5;
-    pieces.push({ x: f.x, z: f.z, r: 5, own: true, make: () => { const o = new THREE.Group(), w = 1.3 + p.sign.length * 0.17, b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.72, 0.04), [steel, steel, steel, steel, steel, new THREE.MeshStandardMaterial({ map: board(p.sign, Math.round(w * 300), 216, arrow), roughness: 0.5 })]); b.position.y = 2.5; b.castShadow = true; o.add(b); for (const x of [-w * 0.32, w * 0.32]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.9, 6), steel); l.position.set(x, 1.45, 0.05); l.castShadow = true; o.add(l); } o.position.set(f.x - tz * (u + w / 2 - 0.4), Math.max(f.y, hts.at(f.x, f.z)), f.z + tx * (u + w / 2 - 0.4)); o.rotation.y = Math.atan2(tx, tz); return o; } });
-  } }
+  const post = (node: number, way: Arm, text: string, under = "", skip = (_: Street) => false) => { for (const arm of net.arms[node]) {
+    const s = arm.street; if (s === way.street || s.n < 50 || skip(s)) continue; const f = frame(s, arm.out ? 34 : s.n - 35), dir = arm.out ? -1 : 1, tx = f.tx * dir, tz = f.tz * dir, angle = (a: Arm) => Math.atan2(tx * a.tz - tz * a.tx, tx * a.tx + tz * a.tz), turn = angle(way), /** The gentlest way is ahead, as in the turn chooser. */ first = net.arms[node].every((a) => a === arm || Math.abs(angle(a)) >= Math.abs(turn)), arrow = first && Math.abs(turn) < 0.62 ? "ahead" : turn < 0 ? "left" : "right", key = `${node},${s.id},${arm.out}`, up = posted.get(key) ?? 0, h = under ? 1.02 : 0.72; posted.set(key, up + h + 0.06);
+    pieces.push({ x: f.x, z: f.z, r: 5, own: true, make: () => { const o = new THREE.Group(), w = Math.max(1.3 + text.length * 0.17, 1.3 + under.length * 0.11), top = 2.14 + up + h, frame = new Shape().add(new THREE.BoxGeometry(w, h, 0.04), 0xffffff, at(0, top - h / 2, 0)); for (const x of [-w * 0.32, w * 0.32]) frame.add(new THREE.CylinderGeometry(0.03, 0.03, top, 6), 0xffffff, at(x, top / 2, 0.05));
+      const back = new THREE.Mesh(frame.build(), steel), face = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateY(Math.PI), new THREE.MeshStandardMaterial({ map: board(text, Math.round(w * 300), h * 300, arrow, under), roughness: 0.5 })); back.castShadow = true; face.receiveShadow = true; face.position.set(0, top - h / 2, -0.025); o.add(back, face); const u = s.hw + 1.1 + w / 2; o.position.set(f.x - tz * u, Math.max(f.y, hts.at(f.x, f.z)), f.z + tx * u); o.rotation.y = Math.atan2(tx, tz); return o; } });
+  } }, posted = new Map<string, number>();
+  for (const p of net.portals) post(p.street.a, net.arms[p.street.a].find((a) => a.street === p.street)!, p.sign);
+  // Where two courses part, each way out says whose it is, unless the road there belongs to that course alone.
+  if (net.loops.length > 1) net.arms.forEach((arms, node) => { for (const way of arms) { const { on, n } = way.street; if (on.length === 1) post(node, way, net.nameOf(way.street, way.out ? 25 : n - 25), courseInfo(on[0].loop.id)?.title, (s) => !s.on.length || (s.on.length === 1 && s.on[0].loop === on[0].loop)); } });
   return pieces;
 }
 /** Fills the pointed corners between neighbouring roads with a curve a car could follow. */
@@ -162,18 +168,23 @@ function corner(arms: Arm[], [x, z, y]: [number, number, number], pos: number[],
 /** The map's streets without those that are drawn as rideable ones. */
 export function* spareRoads(roads: SideRoad[], net: Network): Steps<SideRoad[]> {
   const cell = 8, seen = new Set<number>(), near = (x: number, z: number) => square(Math.floor(x / cell), Math.floor(z / cell)), clear = keepClear(net), cut: SideRoad[] = [];
-  for (const s of net.streets) if (s.from === null) { for (let i = 0; i < s.n; i += 2) for (const [a, b] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) seen.add(near(s.x[i] + a, s.z[i] + b)); yield; }
+  for (const s of net.streets) if (!s.on.length) { for (let i = 0; i < s.n; i += 2) for (const [a, b] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) seen.add(near(s.x[i] + a, s.z[i] + b)); yield; }
   for (const r of roads) {
     let p: number[] = []; const end = () => { if (p.length > 3) cut.push({ ...r, p }); p = []; };
     for (let i = 0; i < r.p.length; i += 3) if (clear(r.p[i], r.p[i + 1], r.w / 2)) end(); else p.push(r.p[i], r.p[i + 1], r.p[i + 2]); end(); yield;
   }
   return cut.filter((r) => { let on = 0; const n = r.p.length / 3; for (let i = 0; i < n; i++) if (seen.has(near(r.p[i * 3], r.p[i * 3 + 1]))) on++; return on < n * 0.85; });
 }
-/** Rideable streets as openings in the kerb of the course, wide enough for the rounded corners. */
-export const openings = (net: Network): SideRoad[] => net.streets.filter((s) => s.from === null).map((s) => ({ w: s.hw * 2 + 9, c: "", p: Array.from({ length: Math.ceil(s.n / 3) }, (_, i) => [s.x[i * 3], s.z[i * 3], s.y[i * 3]]).flat() }));
-/** Says whether a spot is on, or too close to, a road to another course: nothing may grow or stand there. With `all` the side streets count too. */
+/** Says whether a spot is on the asphalt around a junction, where no grass should grow. */
+export function junctions(net: Network): (x: number, z: number) => boolean {
+  const list = net.data.nodes.flatMap(([x, z], n) => (net.arms[n].length > 2 ? [{ x, z, arms: net.arms[n].map((a) => ({ hw: a.street.hw + 0.4, p: range(0, Math.min(60, a.street.n - 1), 2).map((m) => frame(a.street, a.out ? m : a.street.n - 1 - m)) })) }] : []));
+  return (x, z) => list.some((q) => { const far = Math.hypot(q.x - x, q.z - z); return far < 16 || (far < 62 && q.arms.some(({ hw, p }) => p.some((f) => Math.hypot(f.x - x, f.z - z) < hw))); });
+}
+/** The other roads that can be ridden as openings in the kerb of a course, wide enough for the rounded corners. */
+export const openings = (net: Network, loop: Loop): SideRoad[] => net.streets.filter((s) => !runOf(s, loop)).map((s) => ({ w: s.hw * 2 + 9, c: "", p: Array.from({ length: Math.ceil(s.n / 3) }, (_, i) => [s.x[i * 3], s.z[i * 3], s.y[i * 3]]).flat() }));
+/** Says whether a spot is on, or too close to, a road to another place: nothing may grow or stand there. With `all` the street that joins one to its course counts too. */
 export function keepClear(net: Network, all = false): (x: number, z: number, more?: number) => boolean {
   const cell = 24, grid = new Map<number, [number, number, number][]>(); for (const p of net.portals) { const q = p.street; for (let m = 6; m < q.n; m += 3) { const wide = p.kind === "bridge" ? q.hw + 2.5 : q.hw + (m > p.mouth - 10 && m < p.mouth + 90 ? 11 : 3); if (p.kind === "tunnel" && m > p.mouth + 95) break; const k = square(Math.floor(q.x[m] / cell), Math.floor(q.z[m] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], wide]); } }
-  if (all) for (const q of net.streets) if (q.from === null && !q.portal) for (let m = 0; m < q.n; m += 2) { const k = square(Math.floor(q.x[m] / cell), Math.floor(q.z[m] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], q.hw + 0.5]); }
+  if (all) for (const q of net.streets) if (!q.on.length && !q.portal) for (let m = 0; m < q.n; m += 2) { const k = square(Math.floor(q.x[m] / cell), Math.floor(q.z[m] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], q.hw + 0.5]); }
   return (x, z, more = 0) => { if (!grid.size) return false; const a = Math.floor(x / cell), b = Math.floor(z / cell); for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const [u, v, w] of grid.get(square(i, j)) ?? []) if (Math.hypot(u - x, v - z) < w + more) return true; return false; };
 }

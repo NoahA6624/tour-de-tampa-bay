@@ -10,4 +10,8 @@ export const COURSES: CourseInfo[] = [
   { id: "pinellas-park", title: "Pinellas Park Crit", name: "Stage 3: Pinellas Park Crit (2.1 mi laps)", km: 3.29, up: 0.7, crit: true },
   { id: "brooksville", title: "Brooksville Road Race", name: "Stage 4: Brooksville Road Race (16.6 mi laps)", km: 26.79, up: 10.1, sprints: 1, climbs: 3, laps: { cat5: 1, cat4: 2, cat3: 2, cat2: 3, cat1: 3, pro: 3 } },
 ];
+/** Courses that share streets are one place in a free ride. The first lends the place its frame and most of its files. */
+const PLACES: Record<string, string[]> = { "st-pete": ["north-loop", "prologue"] };
+export const placeOf = (course: string) => Object.keys(PLACES).find((p) => PLACES[p].includes(course)) ?? course;
+export const coursesIn = (place: string) => PLACES[place] ?? [place];
 export const courseInfo = (id: string) => COURSES.find((c) => c.id === id);

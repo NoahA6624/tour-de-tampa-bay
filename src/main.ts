@@ -1,5 +1,5 @@
 import { account } from "./account/client";
-import { COURSES } from "./courses";
+import { COURSES, placeOf } from "./courses";
 import { DeviceHub } from "./devices/hub";
 import { buildField, dress, planAll, playerRacer, type Racer, type Role, type Team } from "./sim/field";
 import { changePlan } from "./sim/jobs";
@@ -66,12 +66,12 @@ async function main() {
   hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
   const bar = el("i"), title = el("h1", { textContent: "Closing the roads" }), load = el("div", { className: "load" }, title, el("div", { className: "bar" }, bar)), show = (part: number) => { bar.style.width = `${part * 100}%`; }; ui.append(load);
   const forecast = s.weather === "live" ? liveWeather().catch(() => null) : Promise.resolve(chosen(s.weather, s.tempC, s.windMs, s.windFrom));
-  let files, world: World, weather: Weather, noForecast = false, net: Awaited<ReturnType<typeof loadNetwork>> = null;
-  try { files = await loadCourse(s.course, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, s.quality, !pointsCount(s), weather); net = s.mode === "free" && !looking ? await loadNetwork(s.course, files.course) : null; world.enter(await world.build(files, net)); const p = files.course.pose(0); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
+  const from = testing && s.mode === "free" ? Number(auto.get("at")) * 1000 || 0 : 0; let files, world: World, weather: Weather, noForecast = false, net: Awaited<ReturnType<typeof loadNetwork>> = null;
+  try { const place = s.mode === "free" && !looking ? placeOf(s.course) : s.course; files = await loadCourse(place, (a, b) => show((a / b) * 0.6)); await new Promise((r) => setTimeout(r, 30)); const w = await forecast; noForecast = !w; weather = w ?? chosen("clear", 24, 0, 0); world = new World(canvas, s.quality, !pointsCount(s), weather); net = s.mode === "free" && !looking ? await loadNetwork(place, files.courses) : null; if (!net && place !== s.course) files = await loadCourse(s.course, () => {}); world.enter(await world.build(files, net)); const p = (net?.loops.find((q) => q.id === s.course)?.course ?? files.course).pose(from); await world.prepare(p.x, p.z, (a) => show(0.6 + a * 0.4)); }
   catch (e) { console.error(e); load.replaceChildren(el("h1", { textContent: "The course did not load" }), el("p", { textContent: `${(e as Error).message}. Reload the page to try again.` })); return; }
 
   // A free ride goes anywhere: its road is laid ahead of the rider. Without a map of the streets it stays on the course.
-  const { course } = files, roam = net && new Roam(course, net, testing ? Number(auto.get("at")) * 1000 || 0 : 0), follow = () => { if (roam) roam.follow(p.s, ...ends(ride)); };
+  const { course } = files, roam = net && new Roam(net, net.loops.find((q) => q.id === s.course)!, from), follow = () => { if (roam) roam.follow(p.s, ...ends(ride)); };
   const ride = makeRide(s, files, weather, roam ?? course), p = ride.player, rec = new Recorder(!testing && !looking), seed = tour ? stageSeed(tour) : Number(auto.get("seed")) || (Date.now() % 1e6) + 1, wears = tour ? jerseys(tour) : new Map<number, string>();
   if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
   let warm = auto.has("warmup"), field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
@@ -146,7 +146,7 @@ async function main() {
     document.body.classList.add("over"); ui.append(page.node); page.focus();
   }
 
-  const journey = roam && new Journey(world, ride, roam, s.course, (id) => { seen.push(id); hud.toast(COURSES.find((c) => c.id === id)!.title, "Welcome to", 5); }); follow();
+  const journey = roam && new Journey(world, ride, roam, placeOf(s.course), (id) => { hud.toast(COURSES.find((c) => c.id === id)!.title, "Welcome to", 5); }); follow();
 
   let last = performance.now();
   const advance = (dt: number) => {
@@ -163,7 +163,7 @@ async function main() {
       const h = Math.min(left, 1 / 30); left -= h;
       // Power readings arrive in steps about once a second; ease between them so speed stays smooth.
       p.power += (w - p.power) * Math.min(1, h * (keyboard ? 3 : 6)); if (w === 0 && p.power < 2) p.power = 0; p.cadence = hub.cadence ?? (p.power > 5 ? Math.min(112, 82 + (p.power / s.ftp) * 8) : 0);
-      ride.step(h); follow(); rec.tick(ride, hub.hr, hub.cadence);
+      ride.step(h); follow(); if (roam?.way(p.s) && seen.at(-1) !== roam.loop.id) seen.push(roam.loop.id); rec.tick(ride, hub.hr, hub.cadence);
       if (timing?.watch.tick(p, ride.time)) { const n = timing.watch.times.length; if (n === timing.checks.length) finish("You finished"); else hud.toast(...timing.call(n - 1), 8); }
       if (race?.finished) finish("You finished");
     }

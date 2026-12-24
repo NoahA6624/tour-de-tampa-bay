@@ -6,7 +6,7 @@ import { bounds, type Piece } from "./stream";
 import { surfacePars, useSurfaces } from "./surfaces";
 
 /** For each station and side: is there a side street here? Kerbs stop and barriers close it off. */
-export const MOUTH = 1, OWN_ROAD = 2, MEDIAN = 3;
+export const MOUTH = 1, OWN_ROAD = 2, MEDIAN = 3, /** Another course has the road here and everything along it. */ SHARED = 4;
 export function* mouths(course: Course, roads: SideRoad[]): Steps<[Uint8Array, Uint8Array]> {
   const { d, n } = course, hw = d.roadHalfWidth, out: [Uint8Array, Uint8Array] = [new Uint8Array(n), new Uint8Array(n)];
   const cell = 16, grid = new Map<number, [number, number, number][]>();
@@ -153,16 +153,17 @@ export function buildRoads(course: Course, roads: SideRoad[], gaps: [Uint8Array,
   const part = (kind: string) => stretches(surfaces.filter((q) => q[2] === kind).map((q) => [q[0], q[1]])), trail = part("trail");
   const top = roadMaterial(noise, 0xa3a19c, { hw, len: open ? 1e7 : d.length, brick: part("brick"), trail });
   const kerb = vergeMaterial();
-  for (let c = 0; c < n; c += CH) { const mid = Math.min(n - 1, c + CH / 2); pieces.push({ x: d.x[mid], z: d.z[mid], r: (CH / 2) * d.step, make: () => {
+  const shared = (i: number) => gaps[0][((i % n) + n) % n] === SHARED, mixed = gaps[0].includes(SHARED), /** Near the end of a road of its own the course slips under the other one, without lines. */ under = (i: number) => { if (mixed) for (let k = -7; k <= 7; k++) if (shared(i + k)) return true; return false; };
+  for (let c = 0; c < n; c += CH) { if (mixed && Array.from({ length: CH + 1 }, (_, i) => c + i).every(shared)) continue; const mid = Math.min(n - 1, c + CH / 2); pieces.push({ x: d.x[mid], z: d.z[mid], r: (CH / 2) * d.step, make: () => {
     const g = new THREE.Group(), poses: Pose[] = []; for (let i = c; i <= Math.min(n, c + CH); i++) poses[i] = course.pose(i * d.step);
     const e = Math.min(n, c + CH), pos: number[] = [], rd: number[] = [], idx: number[] = [];
     const kp: number[] = [], kr: number[] = [], kc: number[] = [], ki: number[] = [];
     for (let i = c; i <= e; i++) {
-      const p = poses[i], k = i % n, cross = gaps[0][k] && gaps[1][k] ? 0 : flow(i * d.step);
+      const p = poses[i], k = i % n, low = under(i), cross = low || (gaps[0][k] && gaps[1][k]) ? 0 : flow(i * d.step);
       for (const u of [-hw, -hw / 2, 0, hw / 2, hw]) {
-        pos.push(p.x - p.tz * u, p.y + 0.03 * (1 - (u / hw) ** 2), p.z + p.tx * u); rd.push(u, i * d.step, cross);
+        pos.push(p.x - p.tz * u, p.y + 0.03 * (1 - (u / hw) ** 2) - (low ? 0.015 : 0), p.z + p.tx * u); rd.push(u, i * d.step, cross);
       }
-      if (i > c) { const a = ((i - c - 1) * 5), b = a + 5; for (let q = 0; q < 4; q++) idx.push(a + q, a + q + 1, b + q, b + q, a + q + 1, b + q + 1); }
+      if (i > c && !shared(i - 1)) { const a = ((i - c - 1) * 5), b = a + 5; for (let q = 0; q < 4; q++) idx.push(a + q, a + q + 1, b + q, b + q, a + q + 1, b + q + 1); }
     }
     const m = new THREE.Mesh(geometry(pos, rd, idx), top); m.receiveShadow = true; g.add(m);
     // Kerb, verge and pavement, broken wherever a street joins.

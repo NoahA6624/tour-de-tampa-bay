@@ -24,7 +24,7 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **If it is very slow** (a few frames a second), the browser is not using your graphics card. Open `chrome://settings/system`, turn on *Use graphics acceleration when available* and relaunch Chrome.
 
-**Riding between courses:** in a free ride, tap the left and right arrows to pick a turn, press U to turn around and M to change the map. *Ride to* leads you to another course through a tunnel or over the Gandy Bridge. See [docs/WORLD.md](docs/WORLD.md).
+**Riding between courses:** in a free ride, tap the left and right arrows to pick a turn where roads meet, press U to turn around and M to change the map. *Ride to* leads you to another course: straight from St. Pete Waterfront onto the North Loop and back, or through a tunnel or over the Gandy Bridge to the others. See [docs/WORLD.md](docs/WORLD.md).
 
 **Ride or race:** the home screen has *Ride*, for a free ride on any route, and *Race*, for a road race, a criterium, a time trial or a stage race. Sensors are paired along the bottom. For a race you choose the number of teams and riders, how strong the others are (*Ability*) and how well the teams work together (*Strategy*). Before the start your director holds a meeting on the team bus, with the course, the plan, everybody's job and the standings. You can change your job there, from domestique to having the team ride for you. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
