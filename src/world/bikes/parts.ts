@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { along, mm, type P2, type Section, type Tube } from "./loft";
+import { along, type Loft, mm, type P2, type Section, type Tube } from "./loft";
 import type { P3 } from "../sdf";
 import { INK, ink, mix, type Ink, type Skin } from "./skin";
 import { pitch } from "./wheels";
@@ -73,12 +73,45 @@ export function saddle(q: Saddle): { tubes: Tube[]; more: (s: Skin, level: numbe
 /** Clamp that joins the rails to the post. */
 export function clamp(s: Skin, z: number, y: number, level: number, i: Ink = INK.dark) { block(s, [0, y, z], [50, 12, 40], i); if (!level) rod(s, [-26, y - 8, z], [26, y - 8, z], 5, 5, i, 10); }
 
-export interface Bottle { from: P2; to: P2; ink?: Ink; cap?: Ink; cage?: Ink; /** Flat aero bottle: width and depth. */ aero?: [number, number] }
+export interface Bottle { from: P2; to: P2; ink?: Ink; cap?: Ink; cage?: Ink; /** Flat aero bottle: width and depth. */ aero?: [number, number]; /** The frame has a cradle of its own for it, so it stays exactly where it was drawn. */ cradle?: boolean; /** Which way the tube is that carries it, forward and up. Set by `seated`. */ toward?: P2 }
+/** Room between a bottle and its tube for the back of the cage, mm. */
+export const CAGE = 5;
+/** Moves a bottle against the tube it belongs to, and turns it along that tube. A brand file only has to say roughly where it goes. */
+export function seated(q: Bottle, tubes: Loft[]): Bottle {
+  const [z0, y0] = q.from, [z1, y1] = q.to, l = Math.hypot(z1 - z0, y1 - y0), half = (q.aero?.[1] ?? 73) / 2 + CAGE, at = (t: number): P2 => [z0 + (z1 - z0) * t, y0 + (y1 - y0) * t], p = V(0, 0, 0), from = (l: Loft) => [0.1, 0.35, 0.6].reduce((n, t) => { const [z, y] = at(t); return n + l.dist(p.set(...mm(0, y, z))); }, 0);
+  const tube = [...tubes].sort((a, b) => from(a) - from(b))[0];
+  /** Where a line through the middle of the bottle along `n` enters and leaves the tube, mm. Below zero: the bottle was drawn inside it. */
+  const cut = (t: number, n: P2) => { const [z, y] = at(t), hit = (s: number) => tube.dist(p.set(...mm(0, y + n[1] * s, z + n[0] * s))) < 0; let s = -110; while (s < 130 && !hit(s)) s++; if (s >= 130) return null; let e = s; while (e < 240 && hit(e)) e++; return [s, e]; };
+  for (const k of [1, -1]) {
+    const n: P2 = [(k * (y1 - y0)) / l, (-k * (z1 - z0)) / l], low = cut(0.08, n), high = cut(0.55, n); if (!low || !high || low[0] + low[1] + high[0] + high[1] < 0) continue; const a = low[0], b = high[0];
+    // Straight through both ends of the cage, then out again as far as a curved tube needs.
+    const move = (t: number) => a + ((b - a) * (t - 0.08)) / 0.47 - half; let out = 0; for (let t = 0; t <= 1; t += 0.1) { const g = cut(t, n); if (g) out = Math.max(out, move(t) - (g[0] - half)); }
+    const put = (t: number): P2 => { const [z, y] = at(t), m = move(t) - out; return [z + n[0] * m, y + n[1] * m]; }, A = put(0), B = put(1), L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    return { ...q, from: A, to: [A[0] + ((B[0] - A[0]) * l) / L, A[1] + ((B[1] - A[1]) * l) / L], toward: [(k * (B[1] - A[1])) / L, (-k * (B[0] - A[0])) / L] };
+  }
+  return q;
+}
+/** Shortest way between the middles of two bottles, mm. */
+export const between = (a: Bottle, b: Bottle) => { const at = (q: Bottle, t: number): P2 => [q.from[0] + (q.to[0] - q.from[0]) * t, q.from[1] + (q.to[1] - q.from[1]) * t]; let d = 1e9; for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) { const p = at(a, i / 20), q = at(b, j / 20); d = Math.min(d, Math.hypot(p[0] - q[0], p[1] - q[1])); } return d; };
+/** Smallest space between the skin of a bottle and the frame, mm. Below zero they are in each other. */
+export const clear = (q: Bottle, frame: Loft[]) => {
+  const [z0, y0] = q.from, l = Math.hypot(q.to[0] - z0, q.to[1] - y0), z = (q.to[0] - z0) / l, y = (q.to[1] - y0) / l, w = (q.aero?.[0] ?? 73) / 2, r = (q.aero?.[1] ?? 73) / 2, p = V(0, 0, 0); let d = 1e9;
+  for (let t = 0.02; t < 0.75; t += 0.08) for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, o = Math.cos(a) * r; p.set(...mm(Math.sin(a) * w, y0 + y * l * t - z * o, z0 + z * l * t + y * o)); for (const f of frame) d = Math.min(d, f.dist(p) / MM); } return d;
+};
+/** Puts all bottles of a bike on their tubes, `carriers`. Each slides up its tube until it is clear of the rest of the frame, and the first, on the down tube, also of the second. */
+export function racked(list: Bottle[], frame: Loft[], carriers: string[]): Bottle[] {
+  const tubes = frame.filter((l) => carriers.includes(l.spec.name)), up = (q: Bottle, free: (q: Bottle) => boolean) => {
+    for (let k = 0; k < 25 && !free(q); k++) { const { from: [a, b], to: [c, d] } = q, l = Math.hypot(c - a, d - b), z = ((c - a) / l) * 4, y = ((d - b) / l) * 4; q = seated({ ...q, from: [a + z, b + y], to: [c + z, d + y] }, tubes); } return q;
+  };
+  const out = list.map((q) => q.cradle ? q : up(seated(q, tubes), (p) => clear(p, frame) > 1)); if (out.length < 2) return out;
+  const room = out.reduce((n, q) => n + (q.aero?.[1] ?? 73) / 2, 4); out[0] = up(out[0], (p) => between(p, out[1]) >= room && clear(p, frame) > 1); return out;
+}
 export function bottle(q: Bottle): Tube[] {
   const a = q.aero, w = a?.[0] ?? 73, d = a?.[1] ?? 73, B = (k: number): Section => ({ w: w * k, d: d * k, ...(a ? { back: 3 } : {}) }), [z0, y0] = q.from, [z1, y1] = q.to, P = (t: number): P2 => [z0 + (z1 - z0) * t, y0 + (y1 - y0) * t], body = q.ink ?? ink("#eef1f1", "satin"), cap = q.cap ?? INK.matte, cage = q.cage ?? INK.raw;
   return [
     { name: "bottle", detail: 0.8, ends: ["flat", "round"], paint: [{ to: 0.735, ink: body }, { to: 0.9, ink: cap }, { to: 1, ink: body }], stops: along([P(0), P(0.03), P(0.34), P(0.4), P(0.46), P(0.68), P(0.74), P(0.8), P(0.88), P(0.905), P(1)], [B(0.93), B(1), B(1), B(0.93), B(1), B(1), B(0.88), B(0.8), B(0.7), B(0.32), B(0.28)]) },
     ...[[0.08, 0.13], [0.42, 0.5]].map(([p, r]): Tube => ({ name: "cage", detail: 0.7, ends: ["flat", "flat"], paint: cage, stops: along([P(p), P(r)], [B(1.06), B(1.06)]) })),
+    ...(q.toward ? [{ name: "cage", detail: 0.7, ends: ["flat", "flat"], paint: cage, stops: along([0.02, 0.58].map((t): P2 => { const [z, y] = P(t), k = (d + CAGE) / 2; return [z + q.toward![0] * k, y + q.toward![1] * k]; }), [{ w: 24, d: CAGE + 5 }]) } satisfies Tube] : []),
   ];
 }
 

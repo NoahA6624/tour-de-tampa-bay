@@ -5,10 +5,11 @@ import { bikeShape } from "./bikes";
 import { MODEL, palette } from "./bikes/build";
 import { paintwork, repaint } from "./bikes/skin";
 import { BB, CRANK, R } from "./bikes3d";
-import { join, SHADOW_LAYER, simplify, SKIN_SHADOW } from "./detail";
+import { join, ORDER, SHADOW_LAYER, simplify, SKIN_SHADOW } from "./detail";
 import { headgear } from "./helmets";
 import type { Steps } from "./steps";
 import { shoeGeometry, V } from "./human";
+import { fuse, fuseColors, Rig, type Limb as Piece } from "./rig";
 import type { Kit } from "./kits";
 import { bodyMaterial, eyeTexture, RIDER_BONES, riderModel, type RiderBone, type RiderModel } from "./rider";
 
@@ -23,7 +24,7 @@ const parts = () => once("parts", () => new THREE.MeshStandardMaterial({ vertexC
 /** Orientation of a limb: along it, and square to the plane it bends in. */
 function frame(dir: THREE.Vector3, side: THREE.Vector3) { const y = dir.clone().normalize(), x = side.clone().addScaledVector(y, -side.dot(y)).normalize(); return new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)); }
 interface Limb { la: number; lb: number; pole: THREE.Vector3; a: THREE.Matrix4; b: THREE.Matrix4 }
-const X = V(1, 0, 0), rad = THREE.MathUtils.degToRad;
+const X = V(1, 0, 0), STILL = new THREE.Matrix4(), rad = THREE.MathUtils.degToRad;
 /**
  * How far away each level of detail starts, and the size of the smallest detail it keeps: about a pixel in Full HD.
  * The big words on frames and rims are wider than that and stay at every level.
@@ -31,8 +32,11 @@ const X = V(1, 0, 0), rad = THREE.MathUtils.degToRad;
 const MID = 7, FAR = 18, MID_CELL = 0.005, FAR_CELL = 0.013, SHADOW_CELL = 0.03;
 /** Riders this far away no longer throw a shadow that lands inside the shadow map. */
 const SHADOW_RANGE = 130;
-/** One moving part of the bike or kit in three levels of detail, with a rough copy that casts its shadow. */
-interface Part { mesh: THREE.Mesh; levels: (THREE.BufferGeometry | null)[]; caster: THREE.Mesh | null }
+/** One thing that is drawn, in three levels of detail. Null: too small to see from there. */
+interface Part { mesh: THREE.Mesh; levels: (THREE.BufferGeometry | null)[] }
+/** What moves besides the body: each has a bone of its own, after those of the rider. */
+const MOVING = ["frame", "front", "rear", "crank", "pedalL", "pedalR", "shoeL", "shoeR"] as const; type Moving = (typeof MOVING)[number];
+const boneOf = (n: Moving) => RIDER_BONES.length + MOVING.indexOf(n);
 const detailLevels = (key: string, make: () => THREE.BufferGeometry) => { const full = once(key, make); return [full, once(`${key}/mid`, () => simplify(full, MID_CELL)), once(`${key}/far`, () => simplify(full, FAR_CELL))]; };
 
 /** Every part of a bike in its levels of detail, painted. A repaint shares the shape of the bike it came from. */
@@ -40,11 +44,17 @@ function bikeLevels(b: Bike) {
   const id = b.shape ?? b.id, made = bikeShape(id), P = palette(b), paint = (k: "bike" | "front" | "rear" | "crank") => (b.shape ? made[k].map((g, i) => once(`${k}${b.id}/${i}`, () => repaint(g, P))) : made[k]);
   return { id, made, bike: paint("bike"), front: paint("front"), rear: paint("rear"), crank: paint("crank") };
 }
+/** The whole bike as one shape per level of detail, with a bone for each part that turns. */
+function rolling(b: Bike) {
+  const q = bikeLevels(b), pieces = (i: number): Piece[] => [{ shape: q.bike[i], bone: boneOf("frame") }, { shape: q.front[i], bone: boneOf("front") }, { shape: q.rear[i], bone: boneOf("rear") }, { shape: q.crank[i], bone: boneOf("crank") }, ...(i < 2 ? [{ shape: q.made.pedal[i], bone: boneOf("pedalL") }, { shape: q.made.pedal[i], bone: boneOf("pedalR") }] : [])];
+  const shape = (i: number) => once(`rolling${q.id}/${i}`, () => fuse(pieces(i), ["position", "normal", "uv", "finish", "color"])); return [0, 1, 2].map((i) => (b.shape ? once(`rolling${b.id}/${i}`, () => fuseColors(pieces(i), shape(i))) : shape(i)));
+}
+const shoes = () => { const l = detailLevels("shoe", shoeGeometry); return l.map((shape, i) => once(`shoes/${i}`, () => fuse([{ shape, bone: boneOf("shoeL") }, { shape, bone: boneOf("shoeR"), flip: true }], ["position", "normal"]))); };
 /** Paint and lettering of a bike. The player's own is looked at from close by all the time, so its lettering is finer. */
 const finish = (b: Bike, fine: boolean) => once(`paint${b.id}${fine}`, () => paintwork(bikeShape(b.shape ?? b.id).sheet.picture(palette(b), fine ? 2048 : 512)));
 /** Makes the bikes and helmets of a field ahead of time, one after another. They are kept, so putting the riders in is quick. */
 export function* stock(field: { bike: Bike; team: string; index: number; trial: boolean; own: boolean }[]): Steps<void> {
-  for (const q of field) { yield; bikeLevels(q.bike); yield; finish(q.bike, q.own); yield; headgear(q.team, q.trial || q.bike.kind === "tt", q.index); }
+  for (const q of field) { yield; bikeLevels(q.bike); yield; rolling(q.bike); yield; finish(q.bike, q.own); yield; headgear(q.team, q.trial || q.bike.kind === "tt", q.index); }
 }
 /** A whole bike standing still, without lettering, in two pieces: everything that does not turn, and the wheels and cranks. */
 export function stillBike(b: Bike) {
@@ -58,8 +68,8 @@ export const sprintRock = (angle: number, drops = 0) => -Math.sin(angle) * (0.06
 
 export class Cyclist {
   readonly group = new THREE.Group();
-  private bits: Part[] = []; private casters: THREE.Mesh[] = []; private level = -1; private bodyShadow!: THREE.SkinnedMesh;
-  private front: THREE.Mesh; private rear: THREE.Mesh; private crank: THREE.Mesh; private pedals: THREE.Mesh[] = []; private shoes: THREE.Mesh[] = [];
+  private bits: Part[] = []; private level = -1; private shadow!: THREE.SkinnedMesh; private rig!: Rig; private turns = 0;
+  private parts = Object.fromEntries(MOVING.map((n) => [n, new THREE.Bone()])) as Record<Moving, THREE.Bone>; /** Carries the helmet, glasses and eyes. */ private head = new THREE.Object3D();
   private bones = {} as Record<RiderBone, THREE.Bone>; private body: THREE.SkinnedMesh; private mat: ReturnType<typeof bodyMaterial>; private model: RiderModel; private face: number; private extras: THREE.Object3D[] = []; private headGear = new THREE.Group();
   private limbs = {} as Record<"legL" | "legR" | "armL" | "armR", Limb>; private hip = V(0, 0, 0);
   private angle = Math.random() * 6; private lean = 0; private low = 0; private stand = 0; private rise = 0; private up = false; private cad = 0; private rock = 0; private drops = 0; private tired = 0; private roll = 0; private look = 0; private t = Math.random() * 99;
@@ -73,16 +83,8 @@ export class Cyclist {
   constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id, trial = false, own = false) {
     this.group.rotation.order = "YXZ"; this.tt = b.kind === "tt"; this.suit = this.tt || trial || !!r.ttKit;
     const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; p.add(o); return o; };
-    /** Adds a part with its levels of detail. `shade` is the shape that casts the shadow; null for parts too small to matter. */
-    const part = (l: (THREE.BufferGeometry | null)[], m: THREE.Material, shade: THREE.BufferGeometry | null, p: THREE.Object3D = this.group) => {
-      const mesh = add(l[0]!, m, p); let caster: THREE.Mesh | null = null;
-      if (shade) { caster = new THREE.Mesh(shade, m); caster.layers.set(SHADOW_LAYER); caster.castShadow = true; mesh.add(caster); this.casters.push(caster); }
-      this.bits.push({ mesh, levels: l, caster }); return mesh;
-    };
-    const rough = (key: string, g: THREE.BufferGeometry) => once(`${key}/shadow`, () => simplify(g, SHADOW_CELL));
-    const { id, made, bike, front, rear, crank } = bikeLevels(b), coat = finish(b, own), G = made.contacts, off = (a: readonly number[], q: readonly number[]) => V(a[0] - q[0], a[1] - q[1], a[2] - q[2]).multiplyScalar(0.001);
-    part(bike, coat, rough("bike" + id, made.bike[2])); this.front = part(front, coat, rough("front" + id, made.front[2])); this.front.position.set(0, R, made.axles.front); this.rear = part(rear, coat, rough("rear" + id, made.rear[2])); this.rear.position.set(0, R, made.axles.rear);
-    this.crank = part(crank, coat, null); this.crank.position.set(0, BB, 0);
+    this.turns = index; const { id, made } = bikeLevels(b), G = made.contacts, off = (a: readonly number[], q: readonly number[]) => V(a[0] - q[0], a[1] - q[1], a[2] - q[2]).multiplyScalar(0.001), P = this.parts;
+    P.front.position.set(0, R, made.axles.front); P.rear.position.set(0, R, made.axles.rear); P.crank.position.set(0, BB, 0);
     // The body was modelled on one bike. Hips and hands move to where this one has its saddle and bars.
     this.seat = off(G.saddle, MODEL.saddle).setX(0); this.reach = G.hood ? off(G.hood, MODEL.hood) : off(G.grip!, MODEL.grip); if (G.hood) this.hooks = off(G.drop!, G.hood).sub(off(MODEL.drop, MODEL.hood)).add(this.hooks);
 
@@ -90,34 +92,38 @@ export class Cyclist {
     this.group.scale.setScalar(Math.min(1.06, Math.max(0.94, r.heightM / 1.8)));
     const [skin, hair, face] = PEOPLE[(index * 5) % PEOPLE.length], m = (this.model = riderModel(this.tt ? "tt" : "road")), J = m.joints; this.face = face;
     this.mat = bodyMaterial(kit, { skin, hair, long: this.suit, gloves: !this.suit && index % 4 !== 3, number: Math.floor(index / 5) * 10 + (index % 5) + 1, build: Math.min(0.009, Math.max(-0.002, (r.massKg / r.heightM ** 2 - 21.8) * 0.0016)), stubble: [0.35, 0.7, 0.15, 0.5][index % 4] }, noise);
-    this.body = new THREE.SkinnedMesh(m.bodies[face], this.mat); this.body.receiveShadow = true;
-    /** Bones are never drawn, so the renderer need not look at them. The head carries the helmet and stays in view. */ const rig = new THREE.Group(); rig.visible = false; this.group.add(rig);
-    const bones = RIDER_BONES.map((n) => { const q = (this.bones[n] = new THREE.Bone()); q.position.copy(J[n]); (n === "head" ? this.group : rig).add(q); return q; });
-    this.group.add(this.body); this.group.updateMatrixWorld(true); this.body.bind(new THREE.Skeleton(bones), this.body.matrixWorld);
+    for (const n of RIDER_BONES) (this.bones[n] = new THREE.Bone()).position.copy(J[n]);
+    const rig = (this.rig = new Rig([...RIDER_BONES.map((n) => this.bones[n]), ...MOVING.map((n) => P[n])], [...RIDER_BONES.map((n) => J[n]), ...MOVING.map(() => V(0, 0, 0))])), reach = new THREE.Sphere(V(0, 0.95, 0.05), 1.25);
     // A fixed sphere around bike and rider: working it out from the moving skin every frame would cost more than it saves.
-    const reach = new THREE.Sphere(V(0, 0.95, 0.05), 1.25), ghost = (this.bodyShadow = new THREE.SkinnedMesh(m.far[face], this.mat)); this.body.boundingSphere = ghost.boundingSphere = reach;
-    ghost.layers.set(SHADOW_LAYER); ghost.castShadow = true; ghost.customDepthMaterial = SKIN_SHADOW; this.group.add(ghost); ghost.bind(this.body.skeleton, this.body.bindMatrix); this.casters.push(ghost);
+    const skinned = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(g, m); o.bindMode = "detached"; o.bind(rig, STILL); o.boundingSphere = reach; o.receiveShadow = true; o.renderOrder = ORDER.rider; o.matrixAutoUpdate = false; this.group.add(o); return o; };
+    /** Adds something that is drawn, with its levels of detail. */
+    const show = (levels: (THREE.BufferGeometry | null)[], mesh: THREE.Mesh) => { this.bits.push({ mesh, levels }); return mesh; };
+    this.body = skinned(m.bodies[face], this.mat); const coat = rolling(b); show(coat, skinned(coat[0], finish(b, own)));
     this.hip.copy(J.thighL).add(J.thighR).multiplyScalar(0.5);
     for (const s of ["L", "R"] as const) for (const [k, p] of [["leg", ["thigh", "shin", "foot"]], ["arm", ["upper", "fore", "hand"]]] as const) {
       const [A, B, C] = p.map((n) => J[`${n}${s}` as RiderBone]), d = C.clone().sub(A).normalize(), pole = B.clone().sub(A); pole.addScaledVector(d, -pole.dot(d)).normalize(); const side = d.clone().cross(pole);
       this.limbs[`${k}${s}`] = { la: A.distanceTo(B), lb: B.distanceTo(C), pole, a: frame(B.clone().sub(A), side).invert(), b: frame(C.clone().sub(B), side).invert() };
     }
-    const shoe = once("shoeM" + (index % 3), () => new THREE.MeshPhysicalMaterial({ color: ["#f3f4f4", "#17181b", "#e9ecec"][index % 3], roughness: 0.28, clearcoat: 0.8, side: THREE.DoubleSide }));
-    for (const x of [1, -1]) { const q = part(detailLevels("shoe", shoeGeometry), shoe, null); q.scale.x = x; this.shoes.push(q); this.pedals.push(part([made.pedal[0], made.pedal[1], null], coat, null)); }
+    const shoe = once("shoeM" + (index % 3), () => new THREE.MeshPhysicalMaterial({ color: ["#f3f4f4", "#17181b", "#e9ecec"][index % 3], roughness: 0.28, clearcoat: 0.8, side: THREE.DoubleSide })), pair = shoes(); show(pair, skinned(pair[0], shoe));
 
     // Everything on the head moves with the head bone. Helmets and glasses are modelled with the eyes at height zero.
-    const head = this.bones.head, eyes = add(m.eyes[face], once("eyes", () => new THREE.MeshPhysicalMaterial({ map: eyeTexture(), roughness: 0.08, clearcoat: 1 })), head); this.extras.push(eyes);
+    const head = this.head, eyes = add(m.eyes[face], once("eyes", () => new THREE.MeshPhysicalMaterial({ map: eyeTexture(), roughness: 0.08, clearcoat: 1 })), head); this.extras.push(eyes); this.group.add(head);
     const gear = this.headGear; gear.position.copy(J.crown).sub(J.head); gear.rotation.x = m.headPitch; head.add(gear); const kitOn = new THREE.Group(); kitOn.position.y = -0.030; gear.add(kitOn);
-    const helmet = headgear(team, this.suit, index); part(helmet.levels, helmet.material, helmet.shade, kitOn);
+    const helmet = headgear(team, this.suit, index); show(helmet.levels, add(helmet.levels[0], helmet.material, kitOn));
+    // Bike, rider and helmet throw one shadow together, from one rough shape.
+    const worn = new THREE.Matrix4().makeTranslation(J.crown.x, J.crown.y, J.crown.z).multiply(new THREE.Matrix4().makeRotationX(m.headPitch)).multiply(new THREE.Matrix4().makeTranslation(0, -0.030, 0)), rough = (k: "bike" | "front" | "rear") => once(`${k}${id}/shadow`, () => simplify(made[k][2], SHADOW_CELL));
+    const dark = once(`shadow/${this.tt}/${face}/${id}/${helmet.shade.uuid}`, () => fuse([{ shape: m.far[face], bone: 0 }, { shape: rough("bike"), bone: boneOf("frame") }, { shape: rough("front"), bone: boneOf("front") }, { shape: rough("rear"), bone: boneOf("rear") }, { shape: helmet.shade, bone: RIDER_BONES.indexOf("head"), at: worn }], ["position"]));
+    this.shadow = skinned(dark, this.mat); this.shadow.layers.set(SHADOW_LAYER); this.shadow.castShadow = true; this.shadow.receiveShadow = false; this.shadow.customDepthMaterial = SKIN_SHADOW;
+    for (const q of [eyes, gear, kitOn, ...kitOn.children]) { q.updateMatrix(); q.matrixAutoUpdate = false; }
     this.pose(0, 0);
   }
 
   /** Head and shoulders are left out when looking through this rider's eyes; the arms, hands and bike stay. */
-  set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.mat.look.armCut.value = 0.03; this.headGear.visible = !on; for (const e of this.extras) if (e.parent === this.bones.head) e.visible = !on; }
+  set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.mat.look.armCut.value = 0.03; this.headGear.visible = !on; for (const e of this.extras) e.visible = !on; }
   /** Where the camera sits for the rider's own view. It leans into corners with the bike but does not rock with it. */
   view(out: THREE.Vector3) { const g = this.group, q = new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotation.x, g.rotation.y, this.lean, "YXZ")); return out.copy(this.eye).multiply(g.scale).applyQuaternion(q).add(g.position); }
   /** Frees what belongs to this rider alone. Shapes stay for the next one. */
-  dispose() { this.group.removeFromParent(); this.body.skeleton.dispose(); this.mat.look.bib.value.dispose(); this.mat.dispose(); }
+  dispose() { this.group.removeFromParent(); this.rig.dispose(); this.mat.look.bib.value.dispose(); this.mat.dispose(); }
   /** Lean into the corner, without the rocking of a sprint. */
   get cornerLean() { return this.lean; }
   private get eye() { return this.tt ? V(0, 1.36, 0.33) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.15 + 0.10 * this.stand); }
@@ -130,15 +136,18 @@ export class Cyclist {
     this.roll += (r.v * dt) / R; this.angle += (this.cad / 60) * Math.PI * 2 * dt; const g = this.group;
     // A little slack at each border, so nobody flickers between two levels.
     const slack = 0.6, was = this.level, level = distance < MID - (was > 0 ? slack : 0) ? 0 : distance < FAR - (was > 1 ? slack : 0) ? 1 : 2;
-    if (level !== was) {
-      this.level = level; this.body.geometry = (level ? this.model.far : this.model.bodies)[this.face];
-      for (const b of this.bits) { const q = b.levels[level]; b.mesh.visible = !!q; if (q) b.mesh.geometry = q; }
-      for (const e of this.extras) e.visible = level < 2 && (e.parent !== this.bones.head || !this.mat.look.hideHead.value);
-    }
-    const shade = distance < SHADOW_RANGE; if (this.bodyShadow.visible !== shade) for (const c of this.casters) c.visible = shade;
+    if (level !== was) this.show(level); this.shadow.visible = distance < SHADOW_RANGE;
     // Out of the saddle the bike tips away from the leg that is pushing: the arm on that side pulls its half of the bars up.
     this.rock = sprintRock(this.angle, this.drops) * this.stand;
-    g.position.set(r.x, r.pose.y + 0.03, r.z); g.rotation.set(-Math.atan(r.grade), Math.atan2(r.pose.tx, r.pose.tz) - ((r.lateralGoal - r.lateral) * 0.03) / (1 + r.v * 0.05), this.lean + this.rock); this.pose(this.angle, dt);
+    g.position.set(r.x, r.pose.y + 0.03, r.z); g.rotation.set(-Math.atan(r.grade), Math.atan2(r.pose.tx, r.pose.tz) - ((r.lateralGoal - r.lateral) * 0.03) / (1 + r.v * 0.05), this.lean + this.rock);
+    // Far off, arms and legs move every other frame. The rider still rolls on in every one.
+    this.owed += dt; if (level === 2 && was === 2 && this.turns++ % 2) return; this.pose(this.angle, this.owed); this.owed = 0;
+  }
+  private owed = 0;
+  /** Switches to a level of detail: 0 close by, 2 far away. */
+  show(level: number) {
+    this.level = level; this.body.geometry = (level ? this.model.far : this.model.bodies)[this.face]; for (const b of this.bits) { const q = b.levels[level]; b.mesh.visible = !!q; if (q) b.mesh.geometry = q; }
+    for (const e of this.extras) e.visible = level < 2 && !this.mat.look.hideHead.value;
   }
 
   private limb(k: keyof Limb | string, from: THREE.Vector3, to: THREE.Vector3, pole: THREE.Vector3, a: THREE.Bone, b: THREE.Bone) {
@@ -147,8 +156,8 @@ export class Cyclist {
     a.position.copy(from); a.quaternion.setFromRotationMatrix(frame(mid.clone().sub(from), side).multiply(L.a)); b.position.copy(mid); b.quaternion.setFromRotationMatrix(frame(to.clone().sub(mid), side).multiply(L.b));
   }
   private pose(q: number, dt: number) {
-    const { low, stand, tired, drops } = this, B = this.bones, J = this.model.joints, tt = this.tt, sway = Math.sin(q);
-    this.rear.rotation.x = this.roll; this.front.rotation.x = this.parked ? 0.3 : this.roll; this.crank.rotation.x = q;
+    const { low, stand, tired, drops, parts: K } = this, B = this.bones, J = this.model.joints, tt = this.tt, sway = Math.sin(q);
+    K.rear.rotation.x = this.roll; K.front.rotation.x = this.parked ? 0.3 : this.roll; K.crank.rotation.x = q;
     // The body is modelled in a mid racing position. Sitting up or getting low turns the pelvis and lets the spine follow.
     const bend = tt ? 0 : this.suit ? 15 : -7 + 19 * low - 3 * stand + 5 * drops, breath = Math.sin(this.t * (1.6 + 1.2 * tired)) * (0.4 + 0.9 * tired), roll = sway * (0.012 + 0.02 * tired) * (1 - 0.5 * stand);
     // Hips, back and head stay nearly upright over the road while the bike rocks beneath them; hands and feet go with the bike.
@@ -158,13 +167,14 @@ export class Cyclist {
     // The head stays level while the back drops; a tired rider lets it hang and nod.
     this.look += ((Math.sin(this.t * 0.21) * Math.sin(this.t * 0.083) > 0.55 && !tt ? 0.35 * Math.sin(this.t * 0.7) : 0) - this.look) * Math.min(1, dt * 2);
     const nod = tired * (10 + 4 * Math.sin(q)); step("neck", "chest", turn(bend * 0.45 + nod * 0.5)); step("head", "neck", new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(nod + bend * 0.12), this.look, tired * 0.05 * sway)).premultiply(upright));
-    for (const [n, x, i] of [["L", 1, 0], ["R", -1, 1]] as const) {
-      const t = q + (x > 0 ? 0 : Math.PI), pedal = V(x * 0.110, BB - Math.cos(t) * CRANK, -Math.sin(t) * CRANK), tip = 0.24 + 0.20 * Math.cos(t + 1.15), fwd = V(0, -Math.sin(tip), Math.cos(tip)), upv = V(0, Math.cos(tip), Math.sin(tip)), shoe = this.shoes[i];
-      this.pedals[i].position.copy(pedal); this.pedals[i].rotation.x = tip * 0.9; shoe.rotation.x = tip; shoe.position.copy(pedal).addScaledVector(fwd, -0.052).addScaledVector(upv, 0.010);
+    for (const [n, x] of [["L", 1], ["R", -1]] as const) {
+      const t = q + (x > 0 ? 0 : Math.PI), pedal = V(x * 0.110, BB - Math.cos(t) * CRANK, -Math.sin(t) * CRANK), tip = 0.24 + 0.20 * Math.cos(t + 1.15), fwd = V(0, -Math.sin(tip), Math.cos(tip)), upv = V(0, Math.cos(tip), Math.sin(tip)), shoe = K[`shoe${n}`], tread = K[`pedal${n}`];
+      tread.position.copy(pedal); tread.rotation.x = tip * 0.9; shoe.rotation.x = tip; shoe.position.copy(pedal).addScaledVector(fwd, -0.052).addScaledVector(upv, 0.010);
       const ankle = shoe.position.clone().addScaledVector(fwd, -0.072).addScaledVector(upv, 0.108), foot = B[`foot${n}`]; foot.position.copy(ankle); foot.quaternion.setFromAxisAngle(X, tip - rad(14));
       this.limb(`leg${n}`, J[`thigh${n}`].clone().sub(this.hip).applyQuaternion(P).add(hip), ankle, V(x * 0.05, 0.35, 1), B[`thigh${n}`], B[`shin${n}`]);
       step(`clav${n}`, "chest", C); const hand = B[`hand${n}`]; hand.position.copy(J[`hand${n}`]).addScaledVector(this.hooks, drops).add(this.reach); hand.position.x += (x - 1) * (this.hooks.x * drops + this.reach.x); hand.quaternion.setFromAxisAngle(X, 0.10 * drops);
       this.limb(`arm${n}`, J[`upper${n}`].clone().sub(J[`clav${n}`]).applyQuaternion(C).add(B[`clav${n}`].position), hand.position, this.limbs[`arm${n}`].pole.clone().add(V(x * 0.25 * low * (tt ? 0 : 1), 0, -0.2 * drops)), B[`upper${n}`], B[`fore${n}`]);
     }
+    this.head.position.copy(B.head.position); this.head.quaternion.copy(B.head.quaternion); this.rig.settle();
   }
 }

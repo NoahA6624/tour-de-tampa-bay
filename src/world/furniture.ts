@@ -5,7 +5,7 @@ import { rng } from "../sim/profiles";
 import type { Heights } from "./ground";
 import { spectator } from "./human";
 import { simplify } from "./detail";
-import { at, Scatter, Shape, type Spot } from "./instances";
+import { at, Scatter, Shape, type Spot, refresh } from "./instances";
 import { MEDIAN, MOUTH } from "./road";
 import type { Light } from "./signs";
 import { drawBoard, sponsorsFor } from "./sponsors";
@@ -221,5 +221,5 @@ export function* buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array,
   if (pi.length) { const q = new THREE.BufferGeometry(); q.setAttribute("position", new THREE.Float32BufferAttribute(planks, 3)); q.setIndex(pi); q.computeVertexNormals(); g.add(new THREE.Mesh(q, std({ color: 0xa79a86, roughness: 0.9, side: THREE.DoubleSide }))); }
 
   const all = [...fences, ...crowds, ...lamps, fleet]; all.forEach((s) => s.addTo(g));
-  return { group: g, pieces, tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of all) s.update(cam, dx, dz, k); } };
+  return { group: g, pieces, tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; refresh(all, cam, dx, dz, k); } };
 }

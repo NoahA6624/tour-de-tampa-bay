@@ -2,8 +2,9 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { BIKES } from "../src/sim/bikes";
 import { bikeShape, BIKE_SPECS } from "../src/world/bikes";
-import { AXLE, axles, BUDGET, MODEL } from "../src/world/bikes/build";
+import { AXLE, axles, BUDGET, CARRIERS, MODEL } from "../src/world/bikes/build";
 import { BB, Frame } from "../src/world/bikes/loft";
+import { between, clear, racked } from "../src/world/bikes/parts";
 import { TYRE } from "../src/world/bikes/wheels";
 
 const triangles = (g: THREE.BufferGeometry) => g.index!.count / 3, V = (left: number, up: number, forward: number) => new THREE.Vector3(left / 1000, up / 1000 + BB, forward / 1000);
@@ -32,6 +33,13 @@ describe.each(BIKES.map((b) => [b.id, b] as const))("%s", (id, bike) => {
   });
   it("shows its chainring from both sides in every level", () => {
     for (const g of made.crank) { const P = g.attributes.position, N = g.attributes.normal, sides = new Set<number>(); for (let i = 0; i < P.count; i++) if (Math.abs(N.getX(i)) > 0.9 && Math.hypot(P.getY(i), P.getZ(i)) > 0.09 && P.getX(i) < -0.03 && P.getX(i) > -0.055) sides.add(Math.sign(N.getX(i))); expect([...sides].sort()).toEqual([-1, 1]); }
+  });
+  if (spec.bottles) it("carries its bottles in their cages: against a tube, not in it, and clear of each other", () => {
+    const { lofts } = new Frame(spec.frame, { ...made.axles, radius: TYRE }), list = racked(spec.bottles!, lofts, CARRIERS);
+    for (const [i, q] of list.entries()) if (!q.cradle) {
+      expect(q.toward, `bottle ${i} found its tube`).toBeDefined(); const room = clear(q, lofts); expect(room, `bottle ${i} in the frame`).toBeGreaterThan(0); expect(room, `bottle ${i} floats`).toBeLessThan(12);
+    }
+    if (list.length > 1) expect(between(list[0], list[1])).toBeGreaterThan(73);
   });
   it("leaves the tyres room to turn", () => {
     const P = made.bike[0].attributes.position; let worst = 1e9, where = "";

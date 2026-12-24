@@ -29,6 +29,7 @@ import { showMenu } from "./ui/menu";
 import { stageTitle, standings } from "./ui/stagerace";
 import { warmUp } from "./ui/warmup";
 import { stock } from "./world/cyclist";
+import { breath } from "./world/detail";
 import { ease } from "./world/steps";
 import type { TeamArea } from "./world/teamarea";
 import { teamBike } from "./world/teams";
@@ -82,7 +83,7 @@ async function main() {
   /** Everyone keeps the same face, helmet and number in the warm-up and in the race. */
   let looks = new Map<number, number>(), hurry = false, parking: Promise<TeamArea> | null = null;
   /** Parks the buses and makes the bikes and helmets: in the background during the team meeting, then as fast as it can. */
-  const park = (teams: Team[]) => { const all = teams.flatMap((t) => t.riders.map((q) => ({ q, t }))); looks = new Map(all.map(({ q }, i) => [q.r.id, i])); const rest = () => new Promise<void>((r) => setTimeout(r, hurry ? 0 : 60)); return (async () => { const area = await ease(world.parkTeams(teams.map((t) => t.kit), Math.max(...teams.map((t) => t.riders.length))), rest, 12); if (s.mode === "road") await ease(stock(all.map(({ q, t }, index) => ({ bike: bikeOf(q, t) ?? q.r.bike, team: t.kit, index, trial: !!q.r.ttKit, own: q.r === p }))), rest, 5); return area; })(); };
+  const park = (teams: Team[]) => { const all = teams.flatMap((t) => t.riders.map((q) => ({ q, t }))); looks = new Map(all.map(({ q }, i) => [q.r.id, i])); const rest = () => (hurry || document.hidden ? breath() : new Promise<void>((r) => setTimeout(r, 60))); return (async () => { const area = await ease(world.parkTeams(teams.map((t) => t.kit), Math.max(...teams.map((t) => t.riders.length))), rest, 12); if (s.mode === "road") await ease(stock(all.map(({ q, t }, index) => ({ bike: bikeOf(q, t) ?? q.r.bike, team: t.kit, index, trial: !!q.r.ttKit, own: q.r === p }))), rest, 5); return area; })(); };
   let warm = auto.has("warmup"), field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
     let teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed, s.teams, s.perTeam); if (!tour) dress(teams, s.kit, seed);
@@ -101,8 +102,8 @@ async function main() {
   // The screen stays on from the warm-up to the end.
   const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
   if (parking) {
-    title.textContent = "Parking the team buses"; const area = await parking;
-    if (warm && area.places[0]) { await warmUp(ui, { world, area, course, hub, teams: field, me: p, ftp: s.ftp, trial: s.mode === "race", watts: Number(auto.get("auto")) || 0, kitOf, bikeOf, looks, opened: () => load.remove() }); }
+    title.textContent = "Parking the team buses"; const area = await parking.catch((e) => { console.error(e); return null; });   // the race can do without the buses
+    if (!area) warm = false; if (warm && area?.places[0]) { await warmUp(ui, { world, area, course, hub, teams: field, me: p, ftp: s.ftp, trial: s.mode === "race", watts: Number(auto.get("auto")) || 0, kitOf, bikeOf, looks, opened: () => load.remove() }); }
   }
   // Dressing a team takes a moment, so the page gets a turn after each one.
   if (race) { title.textContent = "Lining up the riders"; ui.append(load); for (const t of race.teams) { for (const q of t.riders) world.addRider(q.r, kitOf(q, t), bikeOf(q, t), looks.get(q.r.id), t.kit, false, q.r === p); await new Promise((r) => setTimeout(r)); } }

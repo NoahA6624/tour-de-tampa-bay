@@ -11,7 +11,7 @@ import { coursesIn } from "../courses";
 import { Aerial } from "./aerial";
 import { buildBuildings, type Building } from "./buildings";
 import { Cyclist } from "./cyclist";
-import { SHADOW_LAYER } from "./detail";
+import { orderGround, SHADOW_LAYER } from "./detail";
 import { buildFurniture } from "./furniture";
 import { Grass } from "./grass";
 import { buildTerrain, buildWater, Heights, type Fine, type SideRoad } from "./ground";
@@ -125,7 +125,7 @@ export class World {
     if (fine && near) aerial.also = { update: (x, z) => near.update(x, z), free: () => { near.free(); fine.veg.dispose(); } };
     const links = net && holes ? buildLinks(net, hts, noise, holes) : []; await pause(); const land = buildTerrain(course, hts, aerial, files.overview, files.veg, noise, holes, ends, near); await pause();
     const stream = new Stream([...land.pieces, ...links, ...rings.flatMap(({ course: c }, i) => buildRoads(c, i ? [] : roads, gaps[i], noise, i ? files.second!.surfaces : sc.surfaces, i ? [] : sc.oneWay, !!net)), ...houses.pieces, ...furs.flatMap((f) => f.pieces), ...farm.pieces, ...buildScenery(sc, course, hts), ...buildLandmarks(sc.landmarks, buildings, rings.map((q) => q.course), hts)]); await pause();
-    group.add(land.far, water.mesh, houses.skyline, stream.group, trees.group, ...furs.map((f) => f.group), farm.group); const grass: Grass[] = [];
+    orderGround(land.far); group.add(land.far, water.mesh, houses.skyline, stream.group, trees.group, ...furs.map((f) => f.group), farm.group); const grass: Grass[] = [];
     if (this.quality !== "low") { const taken = net ? junctions(net) : () => false; for (const [i, { course: c }] of rings.entries()) { const g = new Grass(c, hts, gaps[i], i ? { veg: fine!.veg, ...fine!.photo } : { veg: files.veg, size: course.d.size, mid: [0, 0] }, taken); grass.push(g); group.add(g.mesh); } }
     // Layer 1 is what the water mirrors.
     for (const g of [houses.skyline, ...trees.mirrored, ...furs.map((f) => f.group)]) g.traverse((o) => o.layers.enable(1));

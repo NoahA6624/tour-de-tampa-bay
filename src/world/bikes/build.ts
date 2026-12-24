@@ -3,7 +3,7 @@ import type { Bike } from "../../sim/bikes";
 import type { P3 } from "../sdf";
 import { simplify } from "../detail";
 import { BB, Frame, mm, type P2, type Tube } from "./loft";
-import { bottle, caliper, clamp, computer, crankset, gears, pedal, roadBar, saddle, ttBar, type Bottle, type Contacts, type Drivetrain, type RoadBar, type Saddle, type TTBar } from "./parts";
+import { bottle, caliper, clamp, computer, crankset, gears, pedal, roadBar, saddle, ttBar, type Bottle, type Contacts, type Drivetrain, type RoadBar, type Saddle, type TTBar, racked } from "./parts";
 import { Sheet, Skin, type Art, type Ink, type Palette } from "./skin";
 import { buildWheel, TYRE, wheelArt, type Wheel } from "./wheels";
 
@@ -42,10 +42,12 @@ const cut = (g: THREE.BufferGeometry, most: number) => {
 
 export interface Built { /** The part that stands still, by level. */ bike: THREE.BufferGeometry[]; front: THREE.BufferGeometry[]; rear: THREE.BufferGeometry[]; crank: THREE.BufferGeometry[]; pedal: THREE.BufferGeometry[]; sheet: Sheet; axles: { front: number; rear: number }; contacts: Contacts; /** Triangles made before anything was cut to its budget. */ raw: Record<"bike" | "front" | "rear" | "crank", number[]> }
 
+/** The tubes that carry bottles. */
+export const CARRIERS = ["down", "seat"];
 /** Models a bike in all levels of detail. */
 export function buildBike(spec: BikeSpec, colors: Palette): Built {
   const ax = axles(spec), Z = { front: ax.front / 1000, rear: ax.rear / 1000, radius: TYRE }, cock = spec.cockpit.kind === "road" ? roadBar(spec.cockpit) : ttBar(spec.cockpit), sit = saddle(spec.saddle), drive = gears(spec.gears, [ax.rear, AXLE]), crank = crankset(spec.gears), letters = spec.letters ?? [];
-  const sheet = new Sheet([...letters.map((l) => l.art), ...wheelArt(spec.wheels.front), ...wheelArt(spec.wheels.rear)], 1024), frame = new Frame(spec.frame, Z), fit = new Frame([...cock.tubes, ...sit.tubes, ...drive.tubes, ...(spec.bottles ?? []).flatMap(bottle)], Z), arms = new Frame(crank.tubes, Z);
+  const sheet = new Sheet([...letters.map((l) => l.art), ...wheelArt(spec.wheels.front), ...wheelArt(spec.wheels.rear)], 1024), frame = new Frame(spec.frame, Z), fit = new Frame([...cock.tubes, ...sit.tubes, ...drive.tubes, ...racked(spec.bottles ?? [], frame.lofts, CARRIERS).flatMap(bottle)], Z), arms = new Frame(crank.tubes, Z);
   const out: Built = { bike: [], front: [], rear: [], crank: [], pedal: [], sheet, axles: { front: Z.front, rear: Z.rear }, contacts: { saddle: [0, spec.saddle.at[1], spec.saddle.at[0]], ...("hood" in cock ? { hood: cock.hood, drop: cock.drop } : { pad: cock.pad, grip: cock.grip }) }, raw: { bike: [], front: [], rear: [], crank: [] } };
   const keep = (k: "bike" | "front" | "rear" | "crank", s: Skin, most: number) => { out.raw[k].push(s.triangles); out[k].push(cut(s.build(colors), most)); };
   for (const level of [0, 1, 2]) {

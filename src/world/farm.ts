@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Heights } from "./ground";
-import { at, Scatter, Shape, type Spot } from "./instances";
+import { at, Scatter, Shape, type Spot, refresh } from "./instances";
 import { bounds, type Piece } from "./stream";
 
 /** `board`: dark planks, `white`: painted planks, `wire`: posts and strands, `wall`: a tall precast wall, `iron`: black
@@ -70,5 +70,5 @@ export function buildFarm(farm: Farm, hts: Heights): { pieces: Piece[]; group: T
   const cattle = (farm.cattle ?? []).map((q, i) => spot(q, i, 0.86 + ((i * 37) % 11) / 45, new THREE.Color(HIDE[(i * 7 + (i >> 2)) % HIDE.length]))), bales = (farm.bales ?? []).map((q, i) => spot(q, i, 1, new THREE.Color(0xb39a5f).multiplyScalar(0.85 + ((i * 29) % 13) / 50)));
   const sets = [...(cattle.length ? [new Scatter(cattle, cow(true), cow(false), mat, 70, 600, { shadow: true, maxNear: 60, maxFar: 160 })] : []), ...(bales.length ? [new Scatter(bales, bale(18), bale(8), mat, 80, 700, { shadow: true, maxNear: 60, maxFar: 160 })] : [])];
   sets.forEach((s) => s.addTo(group));
-  return { group, pieces: (farm.fences ?? []).flatMap((f) => stretches(f).map(([a, b]): Piece => ({ ...bounds([f.p.slice(a, b + 3)], 3), own: true, make: () => fence(f, a, b) }))), tick(cam, dx, dz, k) { for (const s of sets) s.update(cam, dx, dz, k); } };
+  return { group, pieces: (farm.fences ?? []).flatMap((f) => stretches(f).map(([a, b]): Piece => ({ ...bounds([f.p.slice(a, b + 3)], 3), own: true, make: () => fence(f, a, b) }))), tick(cam, dx, dz, k) { refresh(sets, cam, dx, dz, k); } };
 }

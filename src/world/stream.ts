@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { orderGround } from "./detail";
 
 /** Everything within this many metres of the rider, in any direction, is loaded. It is dropped again a little further out. */
 export const NEAR = 800, DROP = 950;
@@ -21,7 +22,7 @@ export interface Piece {
 /** Builds the parts of the course near the rider and frees them once they are behind, so memory use does not grow with the route. */
 export class Stream {
   readonly group = new THREE.Group();
-  private live = new Map<Piece, THREE.Object3D | null>(); private queue: Piece[] = []; private lastX = 1e9; private lastZ = 1e9; private left = 0;
+  private live = new Map<Piece, THREE.Object3D | null>(); private queue: Piece[] = []; private lastX = 1e9; private lastZ = 1e9; private left = 0; private debt = 0;
   constructor(readonly pieces: Piece[]) {}
   private gap = (p: Piece, x: number, z: number) => Math.hypot(p.x - x, p.z - z) - p.r;
 
@@ -31,12 +32,14 @@ export class Stream {
       for (const [p, o] of this.live) if (this.gap(p, x, z) > DROP) this.drop(p, o);
       this.queue = this.pieces.filter((p) => !this.live.has(p) && this.gap(p, x, z) < NEAR).sort((a, b) => this.gap(b, x, z) - this.gap(a, x, z));
     }
-    const end = performance.now() + budgetMs, wait: Piece[] = [];
+    // A big piece takes longer than its share, and the card then has it to take in too. The frames after it are left free to make up for that.
+    if (budgetMs <= 3 && this.debt > 0) { this.debt -= budgetMs; return; }
+    const from = performance.now(), end = from + budgetMs, wait: Piece[] = [];
     while (this.queue.length && performance.now() < end) {
       const p = this.queue.pop()!; if (p.ready && !p.ready()) { wait.push(p); continue; }
-      const o = p.make(); this.live.set(p, o); if (o) { o.userData.link = p.link; o.traverse((q) => { q.updateMatrix(); q.matrixAutoUpdate = false; }); if (p.mirror) o.traverse((q) => q.layers.enable(1)); this.group.add(o); o.updateMatrixWorld(true); } p.shown?.(true);
+      const o = p.make(); this.live.set(p, o); if (o) { orderGround(o); o.userData.link = p.link; o.traverse((q) => { q.updateMatrix(); q.matrixAutoUpdate = false; }); if (p.mirror) o.traverse((q) => q.layers.enable(1)); this.group.add(o); o.updateMatrixWorld(true); } p.shown?.(true);
     }
-    this.queue.push(...wait.reverse()); this.left = this.queue.length;
+    this.queue.push(...wait.reverse()); this.left = this.queue.length; this.debt = Math.min(60, 2 * (performance.now() - from - budgetMs));
   }
   /** Frees everything, for when the rider has left for another place. */
   clear() { this.queue = []; for (const [p, o] of [...this.live]) this.drop(p, o); }
