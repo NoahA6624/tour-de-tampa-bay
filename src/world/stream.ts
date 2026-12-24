@@ -12,6 +12,8 @@ export interface Piece {
   shown?(on: boolean): void;
   /** The piece owns its materials and textures, so they are freed with it. */
   own?: boolean;
+  /** Stays in sight when the rider changes course: the tunnel or bridge they are on. */
+  link?: boolean;
   /** Reflected in the water. */
   mirror?: boolean;
 }
@@ -32,14 +34,16 @@ export class Stream {
     const end = performance.now() + budgetMs, wait: Piece[] = [];
     while (this.queue.length && performance.now() < end) {
       const p = this.queue.pop()!; if (p.ready && !p.ready()) { wait.push(p); continue; }
-      const o = p.make(); this.live.set(p, o); if (o) { o.traverse((q) => { q.updateMatrix(); q.matrixAutoUpdate = false; }); if (p.mirror) o.traverse((q) => q.layers.enable(1)); this.group.add(o); } p.shown?.(true);
+      const o = p.make(); this.live.set(p, o); if (o) { o.userData.link = p.link; o.traverse((q) => { q.updateMatrix(); q.matrixAutoUpdate = false; }); if (p.mirror) o.traverse((q) => q.layers.enable(1)); this.group.add(o); } p.shown?.(true);
     }
     this.queue.push(...wait.reverse()); this.left = this.queue.length;
   }
+  /** Frees everything, for when the rider has left for another course. */
+  clear() { this.queue = []; for (const [p, o] of [...this.live]) this.drop(p, o); }
   private drop(p: Piece, o: THREE.Object3D | null) {
     this.live.delete(p); p.shown?.(false); if (!o) return; this.group.remove(o);
     o.traverse((q) => {
-      const m = q as THREE.Mesh; if (!m.geometry) return; m.geometry.dispose(); if (!p.own) return;
+      const m = q as THREE.Mesh; if (!m.geometry) return; m.geometry.dispose(); if (!p.own && !q.userData.own) return;
       for (const t of [m.material].flat() as THREE.MeshStandardMaterial[]) { t.map?.dispose(); t.dispose(); }
     });
   }
