@@ -167,7 +167,7 @@ export class World {
     const { aerial, stream } = this.place; do { aerial.update(x, z); stream.update(x, z, 40); most = Math.max(most, stream.pending); progress(1 - stream.pending / most); await new Promise((r) => setTimeout(r)); } while (stream.pending && performance.now() < until);
   }
   /** `look` is the bike as it is painted, when that is not the rider's own. `team` is whose helmet it is, when the jersey is a leader's. In a time trial everyone wears the aero suit and helmet, whatever the bike. */
-  addRider(r: RiderState, kit: string, look?: Bike, index = this.riders.size, team = kit, trial = false) { const c = new Cyclist(r, kitById(kit), index, this.noise, look, team, trial); this.riders.set(r, c); this.scene.add(c.group); return c; }
+  addRider(r: RiderState, kit: string, look?: Bike, index = this.riders.size, team = kit, trial = false, own = false) { const c = new Cyclist(r, kitById(kit), index, this.noise, look, team, trial, own); this.riders.set(r, c); this.scene.add(c.group); return c; }
   removeRider(r: RiderState) { this.riders.get(r)?.dispose(); this.riders.delete(r); this.snap = true; }
   /** Buses and trucks near the start of a race. The first team is the player's. */
   parkTeams(kits: string[], size: number) { const a = new TeamArea(this.files, kits, size, this.noise); this.scene.add(a.group); this.place.ticks.push((t) => a.tick(t, this.camera.position, this.q.view)); return a; }

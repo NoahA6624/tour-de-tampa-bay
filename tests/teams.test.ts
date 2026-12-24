@@ -13,9 +13,9 @@ const id = "brooksville", course = new Course(JSON.parse(readFileSync(`public/co
 const KINDS = ["sprinter", "rouleur", "tt", "puncheur", "gc", "climber"] as const;
 
 describe("bikes by team", () => {
-  it("gives every team one maker, and each maker two teams", () => {
+  it("gives every team one maker, and no maker more than two teams", () => {
     expect(Object.keys(TEAM_INFO).sort()).toEqual(TEAM_KITS.map((k) => k.id).sort()); const makers = Object.values(TEAM_INFO).map((t) => t.bike);
-    for (const m of ["Specialized", "Trek", "Scott", "Cervélo", "Canyon"]) expect(makers.filter((x) => x === m)).toHaveLength(2);
+    for (const [m, n] of Object.entries({ Specialized: 2, Trek: 2, Orbea: 1, Scott: 1, Factor: 1, Pinarello: 1, Canyon: 1, Cervélo: 1 })) expect(makers.filter((x) => x === m), m).toHaveLength(n);
   });
   it("puts every rider on the team's make, in team colors, on a time trial bike where there is one", () => {
     for (const k of TEAM_KITS) for (const s of KINDS) {
@@ -23,7 +23,7 @@ describe("bikes by team", () => {
       expect(road.kind).not.toBe("tt"); expect(tt.kind).toBe(BIKES.some((b) => b.brand === make && b.kind === "tt") ? "tt" : "aero");
     }
   });
-  it("suits the model to the rider where the maker has a choice", () => { expect(teamBike("lakewood", "climber")!.shape).toBe("emonda-slr"); expect(teamBike("lakewood", "gc")!.shape).toBe("madone-g8"); expect(teamBike("tarpon", "sprinter")!.shape).toBe("foil-rc"); expect(teamBike("tarpon", "climber")!.shape).toBe("addict-rc"); });
+  it("suits the model to the rider where the maker has a choice", () => { expect(teamBike("lakewood", "climber")!.shape).toBe("emonda-slr"); expect(teamBike("lakewood", "gc")!.shape).toBe("madone-g8"); expect(teamBike("dunedin", "climber")!.shape).toBe("o2-vam"); expect(teamBike("gulfport", "sprinter")!.shape).toBe("orca-aero"); /* The newer of two alike. */ expect(teamBike("stpete", "gc")!.shape).toBe("tarmac-sl9"); expect(teamBike("tarpon", "sprinter")!.shape).toBe("foil-rc"); expect(teamBike("tarpon", "climber")!.shape).toBe("addict-rc"); });
   it("leaves classification jerseys without a bike of their own", () => expect(teamBike("leader", "gc")).toBeUndefined());
   it("does not touch the riders or the bikes they were drawn with", () => {
     const field = () => { const me = makeRider(0, "You", { massKg: 70, heightM: 1.78 }, "tarmac-sl8"), teams = buildField(me, "leader", "cat3", course, 5, 8, 5); dress(teams, "stpete", 5); return teams; }, sum = (t: ReturnType<typeof field>) => t.flatMap((q) => q.riders.map((r) => [q.kit, r.r.name, r.r.bike.id, r.r.massKg, r.r.ftp, r.r.cda]));

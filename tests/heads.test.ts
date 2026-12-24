@@ -74,9 +74,9 @@ describe.each(KINDS)("%s helmets from behind", (kind) => {
 describe("dressed for a time trial", () => {
   beforeAll(getDressed);
   it("everyone wears the aero suit and helmet, also on a road bike", () => {
-    // Tarpon Springs and Skyway ride a maker that has no time trial bike.
-    const road = (id: string) => teamBike(id, "climber", true)!.kind !== "tt"; expect(TEAM_KITS.filter((t) => road(t.id)).length).toBeGreaterThan(0);
-    for (const t of TEAM_KITS) { const c = ride(t.id, 0, { road: road(t.id) }) as unknown as { suit: boolean; headGear: THREE.Group }; expect(c.suit).toBe(true); expect((c.headGear.children[0].children[0] as THREE.Mesh).material).toBe(headgear(t.id, true, 0).material); }
+    // Every team has a time trial bike, but a rider may still turn up on a road bike.
+    for (const t of TEAM_KITS) expect(teamBike(t.id, "climber", true)!.kind, t.id).toBe("tt");
+    for (const t of TEAM_KITS) for (const road of [false, true]) { const c = ride(t.id, 0, { road }) as unknown as { suit: boolean; headGear: THREE.Group }; expect(c.suit).toBe(true); expect((c.headGear.children[0].children[0] as THREE.Mesh).material).toBe(headgear(t.id, true, 0).material); }
   });
   it.each([["the time trial bike", false], ["a road bike", true]] as const)("no helmet touches the body on %s, also with the head turned", (_, road) => {
     const shells = Object.entries(HELMETS).map(([n, b]) => [n, solid(b.trial, true).shell] as const);
