@@ -25,8 +25,8 @@ export const shifted = (j: Junction, by: number) => Math.max(0, Math.min(j.optio
 export const quiet = (j: Junction) => j.options[j.chosen].course && !j.options.some((o) => o.to || o.other);
 const title = (loop: Loop) => courseInfo(loop.id)?.title ?? loop.course.d.name;
 export const wayName = (o: Option) => (o.to ? `to ${o.to}` : o.name || "Unnamed road");
-/** The small line under a turn: the road that leads to another place, or the course that goes this way. */
-export const wayNote = (o: Option) => (o.to ? o.name : o.other ? title(o.other) : o.arm.street.on.length ? "course" : "");
+/** The small line under a turn: the road that leads to another place, or the course that goes this way. `loop` is the one being followed. */
+export const wayNote = (o: Option, loop: Loop) => (o.to ? o.name : o.other ? title(o.other) : o.arm.street.on.length ? title(loop) : "");
 export const distance = (m: number, imperial: boolean) => { const d = Math.max(0, m); return imperial ? `${Math.round((d * 3.281) / 50) * 50} ft` : `${Math.round(d / 10) * 10} m`; };
 /** `one`: there is only one course here, so it needs no name. */
 export const goalName = (g: Goal, one = true) => (g instanceof Loop ? (one ? "Follow the course" : title(g)) : g ? g.sign : "Go straight on");
@@ -50,7 +50,7 @@ export class RoamHud {
   readonly map: RoamMap; private far = el("span", { className: "num" }); private list = el("div", { className: "ways" }); readonly turns = el("div", { className: "panel turns", hidden: true }, el("small", {}, "Next junction in ", this.far), this.list);
   readonly street = el("div", { className: "street" }); private size = button(VIEWS[0], () => this.zoom(), "size"); private back = button("Turn around", () => this.turnBack()); private goals = el("div", { className: "goals", hidden: true }); private open = button("", () => this.menu(!!this.goals.hidden), "goal");
   readonly mapBox: HTMLElement; readonly box = el("div", { className: "panel way" }, el("small", { textContent: "Ride to" }), this.open, this.goals, this.back);
-  private shown: Junction | null = null; private net: Network; private was: { j: Junction; goal: Goal } | null = null; private turned = -Infinity; private press: { by: number; at: number } | null = null;
+  private shown: Junction | null = null; private ways: Option[] | null = null; private net: Network; private was: { j: Junction; goal: Goal } | null = null; private turned = -Infinity; private told: Junction | null = null; private press: { by: number; at: number } | null = null;
   constructor(private readonly ride: Ride, readonly roam: Roam, private readonly imperial: boolean, files: () => MapFiles, private readonly toast: (big: string, small: string, secs?: number) => void) {
     this.net = roam.net; roam.head(roam.loop); this.map = new RoamMap(ride, roam, files); this.size.title = "Change the map view (M)"; this.back.title = "Turn around (U)"; this.mapBox = el("div", { className: "view" }, this.map.node, this.size); this.fill(); this.update();
   }
@@ -59,17 +59,21 @@ export class RoamHud {
   /** Set while the ride is paused or has not begun. */
   still = false;
   /** Turns the whole group round. Pressing again does nothing until the turn is done. */
-  turnBack() {
+  turnBack(spot?: number) {
     const { ride, roam } = this, p = ride.player; if (this.still || p.s < this.turned) return;
-    if (roam.leaving(p.s)) roam.goal = roam.loop;   // turning back on the way to another place means staying here
-    const at = roam.turnBack(p.s, p.v, ends(ride)[0]); this.turned = at + 10; this.toast("Turning around", `In ${distance(at - p.s, this.imperial)}`, 3); this.update();
+    const out = roam.leaving(p.s); if (out && (!roam.goal || roam.goal === out.portal)) roam.goal = roam.loop;   // turning back on the way to another place means staying here
+    const at = roam.turnBack(p.s, p.v, ends(ride)[0], spot); this.turned = at + 10; this.toast("Turning around", `In ${distance(at - p.s, this.imperial)}`, 3); this.update();
   }
   private menu(on: boolean) { this.goals.hidden = !on; this.open.classList.toggle("up", on); }
   private get choices(): Goal[] { const { loops, portals } = this.roam.net; return [...loops, null, ...portals]; }
   private name(g: Goal) { return goalName(g, this.roam.net.loops.length === 1); }
   private fill() { this.goals.replaceChildren(...this.choices.map((g) => button(this.name(g), () => this.go(g)))); }
   /** Heads for somewhere else, turning round first when it is much nearer that way. */
-  private go(g: Goal) { const { roam, ride } = this; roam.head(g); this.was = null; this.menu(false); if (!this.still && !roam.leaving(ride.player.s) && roam.behind(ride.player.s)) this.turnBack(); this.update(); }
+  private go(g: Goal) {
+    const { roam, ride } = this, p = ride.player, on = g === roam.loop && roam.station(p.s) !== null; roam.head(g); this.was = null; this.menu(false);
+    // On the course already: whoever rides it backwards means to.
+    const spot = this.still || on ? null : roam.behind(p.s, p.v, ends(ride)[0]); if (spot !== null) this.turnBack(spot); this.update();
+  }
 
   /** An arrow key going down. True when it is about the turns, and not steering yet. */
   arrow(by: number, at: number) { if (this.turns.hidden || document.body.classList.contains("bare")) return false; this.press = { by, at }; return true; }
@@ -89,8 +93,10 @@ export class RoamHud {
     if (roam.net !== this.net) { this.net = roam.net; roam.head(roam.loop); this.was = null; this.menu(false); this.fill(); }
     const name = streetName(roam, p.s); if (this.street.textContent !== name) this.street.textContent = name;
     const goal = this.name(roam.goal); if (this.open.textContent !== goal) this.open.textContent = goal; this.choices.forEach((g, i) => this.goals.children[i].classList.toggle("on", roam.goal === g)); this.back.disabled = this.still || p.s < this.turned;
-    this.turns.hidden = !on; if (!on) { this.shown = null; this.press = null; return; }
-    if (j !== this.shown) { this.shown = j; this.press = null; this.list.replaceChildren(...j.options.map((o, k) => { const b = button("", () => this.take(k)), note = wayNote(o); b.append(icon(ICON[o.turn]), el("span", { className: "say" }, el("b", { textContent: wayName(o) }), ...(note ? [el("small", { textContent: note })] : []))); return b; })); }
+    if (on && j !== this.told && roam.reverses(j)) { this.told = j; this.toast("Turning around", "Just after the junction", 4); }
+    this.turns.hidden = !on; if (!on) { this.shown = null; this.ways = null; this.press = null; return; }
+    if (j !== this.shown) { this.shown = j; this.press = null; }
+    if (j.options !== this.ways) { this.ways = j.options; this.list.replaceChildren(...j.options.map((o, k) => { const b = button("", () => this.take(k)), note = wayNote(o, roam.loop); b.append(icon(ICON[o.turn]), el("span", { className: "say" }, el("b", { textContent: wayName(o) }), ...(note ? [el("small", { textContent: note })] : []))); return b; })); }
     this.far.textContent = distance(j.s - p.s, this.imperial); this.turns.classList.toggle("calm", quiet(j)); [...this.list.children].forEach((b, k) => { b.classList.toggle("on", k === j.chosen); b.setAttribute("aria-pressed", `${k === j.chosen}`); b.classList.toggle("link", !!(j.options[k].to || j.options[k].other)); });
   }
 }

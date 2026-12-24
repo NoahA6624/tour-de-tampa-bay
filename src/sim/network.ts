@@ -84,16 +84,41 @@ export class Network {
   leads(arm: Arm): Portal | null {
     for (let k = 0; k < 20; k++) { const s = arm.street; if (s.portal) return s.portal; const on = this.arms[arm.out ? s.b : s.a].filter((q) => q.street !== s || q.out === arm.out); if (on.length !== 1) return null; arm = on[0]; } return null;
   }
-  /** For each junction, the arm that starts the shortest way to a portal or to a course, and how far that is. */
-  routeTo(goal: Portal | Loop): { best: (Arm | null)[]; far: Float64Array } {
-    const far = new Float64Array(this.arms.length).fill(Infinity), best: (Arm | null)[] = this.arms.map(() => null), todo = new Set<number>();
-    if (goal instanceof Loop) for (const s of goal.streets) for (const v of [s.a, s.b]) { far[v] = 0; todo.add(v); } else { const a = goal.street.a; far[a] = 0; best[a] = this.arms[a].find((q) => q.street === goal.street)!; todo.add(a); }
-    while (todo.size) {
-      let v = -1; for (const k of todo) if (v < 0 || far[k] < far[v]) v = k; todo.delete(v);
-      for (const arm of this.arms[v]) { const s = arm.street; if (s.portal) continue; const w = arm.out ? s.b : s.a, d = far[v] + s.n; if (d < far[w] - 0.5) { far[w] = d; best[w] = this.arms[w].find((q) => q.street === s && q.out !== arm.out)!; todo.add(w); } }
-    }
-    return { best, far };
+  /**
+   * The ways open to a rider who comes to the end of a street, and how far each turns off. A hairpin is only for joining the
+   * course they are riding to, `join`, the right way round, or for when there is no other way.
+   */
+  ways(street: Street, dir: 1 | -1, join: Loop | null): { arm: Arm; angle: number }[] {
+    const arms = this.arms[dir > 0 ? street.b : street.a], came = arms.find((q) => q.street === street && q.out === dir < 0)!, joins = ({ street: q, out }: Arm) => { const w = join && !runOf(street, join) && runOf(q, join); return !!w && w.rate > 0 === out; };
+    const list = arms.filter((q) => q !== came).map((arm) => { const a = Math.atan2(arm.tz, arm.tx) - Math.atan2(-came.tz, -came.tx); return { arm, angle: Math.atan2(Math.sin(a), Math.cos(a)) }; }), open = list.filter((q) => Math.abs(q.angle) < (joins(q.arm) ? 2.9 : 2.45));
+    return open.length ? open : list;
   }
+}
+
+/** Turning round counts as this many metres, so that it is only done where it saves a good deal. Streets shorter than `ROOM` are too short for it. */
+export const TURN = 200; const ROOM = 60;
+/**
+ * The shortest way to a portal, or onto a course in the direction it is ridden. Nobody can turn sharply back at a junction,
+ * so what is left to ride depends on the direction as well as the place.
+ */
+export class Route {
+  /** By street and direction: metres to go from the end of it, and the way to take there. `back`: turn round once on it. */
+  private readonly far: number[]; private readonly next: { arm: Arm; back: boolean }[] = [];
+  constructor(net: Network, private readonly goal: Portal | Loop) {
+    const join = goal instanceof Loop ? goal : null, ends = net.streets.flatMap((q) => ([1, -1] as const).map((dir) => net.ways(q, dir, join))); this.far = ends.map(() => Infinity);
+    for (let more = true; more; ) {
+      more = false; ends.forEach((ways, k) => { for (const { arm } of ways) for (const back of [false, true]) {
+        const { street: q, out } = arm, dir = out ? 1 : -1; if (back && (q.portal || q.n < ROOM)) continue;
+        const d = back ? TURN + this.left(q, -dir as 1 | -1, 0) : this.left(q, dir, q.n); if (d < this.far[k] - 0.5) { this.far[k] = d; this.next[k] = { arm, back }; more = true; }
+      } });
+    }
+  }
+  /** Whether riding along a street this way is what was asked for. */
+  there(street: Street, dir: 1 | -1) { return this.goal instanceof Loop ? Math.sign(runOf(street, this.goal)?.rate ?? 0) === dir : street === this.goal.street && dir > 0; }
+  /** Metres still to ride for somebody `rest` metres from the end of a street. */
+  left(street: Street, dir: 1 | -1, rest: number) { return this.there(street, dir) ? 0 : rest + this.far[street.id * 2 + (dir > 0 ? 0 : 1)]; }
+  /** What to do at the end of a street, or undefined when the goal cannot be reached from there. */
+  after(street: Street, dir: 1 | -1) { return this.next[street.id * 2 + (dir > 0 ? 0 : 1)]; }
 }
 
 /**

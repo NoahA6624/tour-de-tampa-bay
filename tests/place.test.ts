@@ -27,7 +27,7 @@ describe("St. Petersburg in one piece", { timeout: 30000 }, () => {
     expect(bad).toEqual([]);
   });
   it("keeps the ground just below both roads, and without a step where the finer ground begins", () => {
-    let over = 0, under = 0; for (const { d, n } of [home, guest]) for (let i = 0; i < n; i++) { const g = d.y[i] - hts.at(d.x[i], d.z[i]); if (g < -0.02) over++; if (d === guest.d && g > 0.6) under++; } expect(over).toBe(0); console.log("low ground", under);
+    let over = 0, under = 0; for (const { d, n } of [home, guest]) for (let i = 0; i < n; i++) { const g = d.y[i] - hts.at(d.x[i], d.z[i]); if (g < -0.02) over++; if (d === guest.d && g > 0.6) under++; } expect([over, under]).toEqual([0, 0]);
     const plain = new Heights(hts.cm, home), [x0, z0, x1, z1] = (hts as unknown as { box: number[] }).box; let step = 0; for (let k = 0; k <= 400; k++) { const x = x0 + ((x1 - x0) * k) / 400, z = z0 + ((z1 - z0) * k) / 400; for (const [a, b] of [[x, z0], [x0, z], [x1, z]]) step = Math.max(step, Math.abs(hts.at(a, b) - plain.at(a, b))); } expect(step).toBeLessThan(0.35);
   });
 });

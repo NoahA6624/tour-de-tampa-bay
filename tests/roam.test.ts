@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { coursesIn, placeOf } from "../src/courses";
 import { Course, type CourseData } from "../src/sim/course";
-import { Loop, Network, type NetworkData } from "../src/sim/network";
+import { Loop, Network, type NetworkData, type Portal } from "../src/sim/network";
 import { makeRider, Ride } from "../src/sim/ride";
 import { Roam } from "../src/sim/roam";
 
@@ -12,6 +12,8 @@ const PLACES = [...new Set(IDS.map(placeOf))], NETS: Record<string, Network> = O
 const W = Object.fromEntries(IDS.map((id) => { const net = NETS[placeOf(id)]; return [id, { course: new Course(read(id, "course") as CourseData), net, loop: net.loops.find((q) => q.id === id)! }]; }));
 const ENV = { rho: 1.18, windX: 0, windZ: 0 };
 const start = (id: string, at = 0) => { const roam = new Roam(W[id].net, W[id].loop, at), p = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tarmac"), ride = new Ride(roam, ENV, p, { cornerBraking: true, segments: true }); p.power = 260; p.lateral = p.lateralGoal = 2; roam.head(roam.loop); roam.follow(0); ride.place(); return { roam, ride, p }; };
+/** Asks for the way somewhere, and turns round if that is shorter. */
+const aim = (roam: Roam, goal: Portal | Loop, s: number, v: number) => { roam.head(goal); const at = roam.behind(s, v); if (at !== null) roam.turnBack(s, v, s, at); };
 /** Rides on, and fails on any jump: the rider may not move faster than their speed allows, nor swing round at once. */
 const go = (q: ReturnType<typeof start>, steps: number, each?: () => boolean | void) => {
   let { x, z } = q.p, h = Math.atan2(q.p.pose.tz, q.p.pose.tx), y = q.p.pose.y;
@@ -40,13 +42,13 @@ describe("free ride roads", () => {
       const q = start(id, at), { roam, p } = q, { loop } = W[id]; let off = -1; roam.head(null);
       // Take the first road that leaves the course without going to another place, ride it for a while, then ask for the way back.
       go(q, 9000, () => { const j = roam.next, k = j && off < 0 ? j.options.findIndex((o) => !loop.streets.includes(o.arm.street) && !o.to) : -1; if (roam.along(loop, p.s) !== null) { if (k >= 0) roam.choose(k); return; } if (off < 0) off = p.s; return p.s > off + 60; });
-      if (off < 0) continue; tried++; roam.head(loop); const from = p.s; if (roam.behind(p.s)) roam.turnBack(p.s, p.v); expect(go(q, 20000, () => roam.along(loop, p.s) !== null)).toBe(true); worst = Math.max(worst, p.s - from); go(q, 200); expect(roam.along(loop, p.s)).not.toBeNull(); if (roam.way(p.s, loop) < 0) wrong++;
+      if (off < 0) continue; tried++; const from = p.s; aim(roam, loop, p.s, p.v); expect(go(q, 20000, () => roam.along(loop, p.s) !== null)).toBe(true); worst = Math.max(worst, p.s - from); go(q, 200); expect(roam.along(loop, p.s)).not.toBeNull(); if (roam.way(p.s, loop) < 0) wrong++;
     }
     expect(tried).toBeGreaterThan(5); expect(worst).toBeLessThan(2500); expect(wrong).toBe(0);
   }, 60000);
   it.each([["prologue", "north-loop"], ["north-loop", "prologue"]])("from the start of %s the road leads onto %s and back, with no tunnel and no change of place", (id, to) => {
     const q = start(id), { roam, p } = q, from = W[id].loop, other = W[to].loop, alone = (a: Loop, b: Loop) => () => { expect(roam.leaving(p.s) ?? roam.arriving(p.s)).toBeNull(); return roam.along(a, p.s) !== null && roam.along(b, p.s) === null; };
-    for (const [a, b] of [[other, from], [from, other]]) { roam.head(a); if (roam.behind(p.s)) roam.turnBack(p.s, p.v); expect(roam.loop).toBe(a); expect(go(q, 60000, alone(a, b))).toBe(true); go(q, 200); expect(roam.way(p.s, a)).toBe(1); }
+    for (const [a, b] of [[other, from], [from, other]]) { aim(roam, a, p.s, p.v); expect(roam.loop).toBe(a); expect(go(q, 60000, alone(a, b))).toBe(true); go(q, 200); expect(roam.way(p.s, a)).toBe(1); }
   }, 60000);
   it("the road follows whichever course is chosen, at every junction the two share", () => {
     const seen = new Set<string>(); for (const id of ["prologue", "north-loop"]) { const { loop, net } = W[id]; for (const [i, node] of loop.data.main) {
@@ -55,6 +57,21 @@ describe("free ride roads", () => {
       const k = j.options.findIndex((w) => w.other); if (k < 0) continue; const want = j.options[k].other!; o.roam.choose(k); go(o, 9000, () => o.p.s > j.s + 60); expect(o.roam.along(want, o.p.s)).not.toBeNull();
     } } expect(seen.size).toBe(12);
   }, 60000);
+  it("rides hardly further than it has to, from anywhere and in either direction", () => {
+    for (const net of Object.values(NETS)) for (const goal of [...net.portals, ...net.loops]) {
+      // The shortest way there is, if one could turn round and turn off sharply at will.
+      const far = net.arms.map(() => Infinity); for (const v of goal instanceof Loop ? goal.streets.flatMap((q) => [q.a, q.b]) : [goal.street.a]) far[v] = 0; for (let more = true; more; ) { more = false; for (const q of net.streets) if (!q.portal) for (const [v, w] of [[q.a, q.b], [q.b, q.a]]) if (far[v] + q.n < far[w]) { far[w] = far[v] + q.n; more = true; } }
+      for (const loop of net.loops) for (const back of [false, true]) for (let at = 20; at < loop.course.length; at += Math.max(35, loop.course.length / 200)) {
+        const roam = new Roam(net, loop, at); let s = 0; const on = (to: number) => { while (s < to) roam.follow((s += 4)); }; if (back) on(roam.turnBack(0, 8) + 12);
+        const from = s, q = roam.at(s), least = goal instanceof Loop && goal.streets.includes(q.street) ? 0 : Math.min(q.m + far[q.street.a], q.street.n - q.m + far[q.street.b]); aim(roam, goal, s, 8);
+        while (!(goal instanceof Loop ? roam.way(s, goal) > 0 : roam.leaving(s)?.portal === goal) && s < from + least + 700) on(s + 4); expect(s - from - least, `${loop.id} ${Math.round(at)} ${back ? "backwards" : ""} to ${goal instanceof Loop ? goal.id : goal.to}`).toBeLessThan(650);
+      }
+    }
+  }, 120000);
+  it.each([[1315, "tampa-crit"], [3100, "pinellas-park"]])("turns round just behind a junction where the way to go is too sharp a turn: from km %i to %s", (at, to) => {
+    const q = start("prologue", at), portal = W.prologue.net.portals.find((p) => p.to === to)!; aim(q.roam, portal, 0, 0); let planned = 0, was = q.roam.at(0), turned = 0;
+    expect(go(q, 6000, () => { const j = q.roam.next, now = q.roam.at(q.p.s); if (j && q.roam.reverses(j)) planned = j.s; if (now.street === was.street && now.dir !== was.dir) turned = q.p.s; was = now; return turned > 0; })).toBe(true); expect(planned).toBeGreaterThan(0); expect(turned - planned).toBeLessThan(80); go(q, 300);
+  }, 30000);
   it("counts the other course once the rider is on it and follows none", () => {
     const q = start("prologue", 700); q.roam.head(null); let last: unknown = null; expect(go(q, 9000, () => { const j = q.roam.next; if (j && j !== last) { last = j; const k = j.options.findIndex((o) => o.other); if (k >= 0) q.roam.choose(k); } return q.roam.loop.id === "north-loop"; })).toBe(true); expect(q.roam.station(q.p.s)).not.toBeNull();
   });
@@ -79,7 +96,7 @@ describe("free ride roads", () => {
   }, 30000);
   it("no wind blows in a tunnel", () => { const q = start("prologue", 900); q.p.power = 420; q.roam.head(W.prologue.net.portals.find((p) => p.to === "pinellas-park")!); expect(q.roam.air(q.p.s)).toBe(1); go(q, 20000, () => (q.roam.leaving(q.p.s)?.past ?? 0) > 20); expect(q.roam.air(q.p.s)).toBe(0); }, 30000);
   it.each(IDS.flatMap((id) => W[id].net.portals.map((p) => [id, p.to] as const)))("%s to %s: the way there is found, and the road carries on into the other place", (id, to) => {
-    const q = start(id, W[id].course.length * 0.3), portal = W[id].net.portals.find((p) => p.to === to)!; q.p.power = 420; q.roam.head(portal); if (q.roam.behind(0)) q.roam.turnBack(0, 0);
+    const q = start(id, W[id].course.length * 0.3), portal = W[id].net.portals.find((p) => p.to === to)!; q.p.power = 420; aim(q.roam, portal, 0, 0);
     expect(go(q, 60000, () => (q.roam.leaving(q.p.s)?.past ?? 0) > 100)).toBe(true);
     const other = NETS[to].portals.find((p) => p.to === placeOf(id))!, s = q.p.s, v = q.p.v, side = q.p.lateral; q.roam.cross(s, NETS[to], other, 12, 300); q.ride.place();
     const e = other.street.n - 1; expect(Math.hypot(q.p.x - other.street.x[e], q.p.z - other.street.z[e])).toBeLessThan(330); expect(q.p.pose.y).toBeCloseTo(other.street.y[e], 1); expect(q.roam.arriving(s)!.along).toBeGreaterThan(300); expect([q.p.s, q.p.v, q.p.lateral]).toEqual([s, v, side]);
