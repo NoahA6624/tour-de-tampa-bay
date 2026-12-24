@@ -23,7 +23,7 @@ export function stretches(f: Fence): [number, number][] {
   return out;
 }
 /** Builds a fence from one of its points to another. The last post of a stretch belongs to the next one. */
-function fence(f: Fence, from: number, to: number): THREE.Object3D {
+export function fence(f: Fence, from: number, to: number): THREE.Object3D {
   const s = new Shape(), look = LOOK[f.k], { rails } = look, h = f.h ?? look.h, color = f.c ? new THREE.Color(`#${f.c}`) : new THREE.Color(look.color), p = f.p, green = f.k === "hedge" || f.k === "screen", c = new THREE.Color();
   for (let i = from; i <= to; i += 3) {
     if (i === to && to + 3 < p.length) break;
@@ -37,7 +37,7 @@ function fence(f: Fence, from: number, to: number): THREE.Object3D {
     if (f.k === "guard") for (const [y, d] of [[h - 0.08, 0.1], [h - 0.18, 0.05], [h - 0.28, 0.1]]) s.add(new THREE.BoxGeometry(L + 0.05, 0.11, 0.03), color, m.clone().multiply(at(0, y, d)));
     if (f.k === "iron") for (let u = -L / 2; u < L / 2; u += 0.16) s.add(new THREE.BoxGeometry(0.02, h, 0.02), color, m.clone().multiply(at(u, h / 2, 0)));
     if (green) for (let u = -L / 2 + 0.2, k = i; u < L / 2; u += 0.42, k++) {        // overlapping clumps, so the top and sides are never quite straight
-      const v = (n: number) => ((Math.sin(k * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1, w = h > 1.4 ? 0.62 : 0.46; for (let y = w * 0.7; y < h; y += w * 1.05) for (const side of [-1, 1]) { const r = w * (0.82 + v(y + side) * 0.3); s.add(CLUMP, c.set(color).multiplyScalar((0.62 + (0.5 * y) / h) * (0.85 + v(y * 3 + side) * 0.3)), m.clone().multiply(at(u, Math.min(y, h - w * 0.75), side * w * 0.42, v(1) * 6, v(2) * 6, r, r, r))); }
+      const v = (n: number) => ((Math.sin(k * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1, w = h > 1.4 ? 0.62 : 0.46; for (let y = w * 0.7; y < h; y += w * 1.05) for (const side of [-1, 1]) { const r = w * (0.82 + v(y + side) * 0.3); s.add(CLUMP, c.set(color).multiplyScalar((0.62 + (0.5 * y) / h) * (0.85 + v(y * 3 + side) * 0.3)), m.clone().multiply(at(u, Math.min(y, h - w * 0.75), side * w * 0.42, v(1) * 6, v(2) * 6, 0, r, r, r))); }
     }
     for (const y of rails) s.add(f.k === "wire" ? new THREE.BoxGeometry(L, 0.018, 0.018) : f.k === "iron" ? new THREE.BoxGeometry(L, 0.04, 0.04) : new THREE.BoxGeometry(L, 0.14, 0.035), f.k === "wire" ? 0x8d8f8c : c, m.clone().multiply(at(0, f.k === "iron" ? y * (h / 1.5) : y, f.k === "wire" || f.k === "iron" ? 0 : 0.07)));
   }

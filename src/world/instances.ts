@@ -71,7 +71,7 @@ export class Shape {
   private n = 0; private size = 256; private data = { position: new Float32Array(768), normal: new Float32Array(768), uv: new Float32Array(512), color: new Float32Array(768) };
   /** Copies a part in, moved by `m`. Written straight into one set of arrays, because a hedge has thousands of parts. */
   add(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, m?: THREE.Matrix4) {
-    const { position: p, normal: q, uv } = g.attributes, ix = g.index, count = ix ? ix.count : p.count; tint.set(color);
+    const { position: p, normal: q, uv } = g.attributes, ix = g.index, count = ix ? ix.count : p.count; tint.setRGB(1, 1, 1).set(color);
     if (this.n + count > this.size) { while (this.n + count > this.size) this.size *= 2; for (const k of ["position", "normal", "uv", "color"] as const) { const old = this.data[k]; (this.data[k] = new Float32Array(this.size * (k === "uv" ? 2 : 3))).set(old); } }
     const d = this.data, P = p.array, Q = q?.array, U = uv?.array, X = ix?.array, e = (m ?? STILL).elements, t = turn.getNormalMatrix(m ?? STILL).elements, r = tint.r, gr = tint.g, bl = tint.b;
     for (let i = 0, o = this.n * 3, w = this.n * 2; i < count; i++, o += 3, w += 2) {
