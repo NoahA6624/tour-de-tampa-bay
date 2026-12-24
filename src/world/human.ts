@@ -3,18 +3,6 @@ import { ball, carve, cone, egg, sculpt, smin, type Sdf } from "./sdf";
 
 export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-/** Ventilated road helmet. */
-export function roadHelmet(): THREE.BufferGeometry {
-  const out = egg([0, 0.050, -0.018], [0.094, 0.098, 0.136]), inn = egg([0, 0.040, -0.016], [0.081, 0.086, 0.119]), tail = cone([0, 0.055, -0.10], [0, 0.030, -0.145], 0.05, 0.032);
-  const slots: Sdf[] = []; for (const x of [0, 0.029, 0.057]) for (const s of x ? [1, -1] : [1]) { slots.push(cone([s * x, 0.150 - x * 0.55, 0.045], [s * x * 1.12, 0.080 - x * 0.35, 0.135], 0.0088, 0.0095)); slots.push(cone([s * x * 1.05, 0.142 - x * 0.62, -0.055], [s * x * 1.05, 0.158 - x * 0.62, 0.012], 0.0082, 0.0086)); if (x < 0.05) slots.push(cone([s * (x + 0.012), 0.118 - x * 0.4, -0.112], [s * (x + 0.012), 0.05, -0.18], 0.0085, 0.0095)); }
-  for (const s of [1, -1]) for (const z of [0.045, -0.02, -0.08]) slots.push(cone([s * 0.112, 0.062, z], [s * 0.088, 0.088, z - 0.035], 0.0085, 0.0075));
-  return sculpt((x, y, z) => { let d = carve(smin(out(x, y, z), tail(x, y, z), 0.03), inn(x, y, z), 0.004); d = carve(d, y - 0.022 - 0.16 * Math.max(0, z) - 0.05 * Math.max(0, -z - 0.05) , 0.008) ; for (const s of slots) d = carve(d, s(x, y, z), 0.007); return d; }, [-0.104, 0.0, -0.19], [0.104, 0.162, 0.135], 0.0042);
-}
-/** Aero helmet: smooth bowl over the ears, short truncated tail, wide visor painted in by the shader. */
-export function ttHelmet(): THREE.BufferGeometry {
-  const bowl = egg([0, 0.038, 0.0], [0.099, 0.108, 0.134]), tail = cone([0, 0.052, -0.05], [0, 0.030, -0.215], 0.088, 0.040), cheek = [1, -1].map((x) => egg([x * 0.071, -0.022, -0.002], [0.025, 0.060, 0.078])), inn = egg([0, 0.006, 0.012], [0.080, 0.118, 0.106]), vents = [1, -1].map((x) => cone([x * 0.020, 0.118, 0.112], [x * 0.024, 0.145, 0.055], 0.0055, 0.0065));
-  return sculpt((x, y, z) => { let d = smin(bowl(x, y, z), tail(x, y, z), 0.06); d = smin(d, cheek[x > 0 ? 0 : 1](x, y, z), 0.035); d = carve(d, y + 0.034 + 0.030 * Math.max(0, 1 - Math.abs(z) / 0.09), 0.010); d = carve(d, z + 0.222, 0.008); d = carve(d, inn(x, y, z), 0.004); for (const v of vents) d = carve(d, v(x, y, z), 0.005); return d; }, [-0.112, -0.095, -0.24], [0.112, 0.155, 0.142], 0.0046);
-}
 /** Road shoe, sole at y = 0, toe forwards. */
 export function shoeGeometry(): THREE.BufferGeometry {
   const heel = egg([0, 0.040, -0.085], [0.034, 0.044, 0.042]), mid = cone([0, 0.036, -0.07], [0, 0.034, 0.06], 0.035, 0.037, 1.05), toe = egg([-0.003, 0.028, 0.10], [0.041, 0.029, 0.055]), tongue = cone([0, 0.062, -0.045], [0, 0.048, 0.03], 0.031, 0.029), hole = cone([0, 0.085, -0.062], [0, 0.14, -0.075], 0.026, 0.032), dial = [0.02, 0.062].map((z) => cone([-0.006, 0.071 - z * 0.24, z], [-0.006, 0.079 - z * 0.24, z + 0.002], 0.0085, 0.0085));
