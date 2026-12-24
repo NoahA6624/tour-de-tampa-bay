@@ -32,7 +32,10 @@ export interface RiderState extends RiderSpec {
   braking: boolean;
 }
 export interface RideOptions {
+  /** Riders slow down for bends, as on a real road. Off, everybody takes them at full speed. */
   cornerBraking: boolean;
+  /** The clock stands still while the player does. For free rides; a race clock never waits. */
+  stops?: boolean;
   /** Off where sprint and KOM points do not belong, as in a prologue. */
   segments: boolean;
   /** Finds its own way round slower riders and back to a wheel. On unless switched off; then the bike stays where the rider steers it. */
@@ -115,7 +118,7 @@ export class Ride {
     const before = this.player.s, y0 = this.player.pose.y;
     for (const r of this.riders) this.advance(r, dt);
     this.place();
-    this.time += dt;
+    if (!this.opt.stops || this.player.v > 0.05 || this.player.power > 1) this.time += dt;
     this.elevationGain += Math.max(0, this.player.pose.y - y0);
     this.driver?.after(this.before, dt);
     this.checkLines(before, this.player.s, dt);
@@ -143,7 +146,7 @@ export class Ride {
     const free = this.opt.cornerBraking ? this.course.limit(r.s, r.grip * (this.env.grip ?? 1)) * offLine : Infinity;
     const corner = r.depth && free < WIDE ? free * (1 - SQUEEZE * r.depth * Math.min(1, (WIDE - free) / (WIDE - TIGHT))) : free, limit = Math.min(corner, r.cap ?? Infinity);
     r.braking = r.v > corner - 0.1;
-    r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit, curv: p.curv }, dt);
+    r.v = stepSpeed(r.v, { powerW: r.power, grade: p.grade, cda: r.cda, bike: r.bike, massKg: r.massKg, rho: this.env.rho, along, across, draft: r.draft, limit, curv: this.opt.cornerBraking ? p.curv : 0 }, dt);
     r.s += r.v * dt * this.course.gain(r.s, r.lateral);
     r.grade = p.grade;
     this.steerRider(r, dt);

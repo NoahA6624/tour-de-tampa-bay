@@ -43,7 +43,7 @@ const pointsCount = (s: Settings) => s.mode === "free" || (s.mode === "road" && 
 
 function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>, weather: Weather, on: Course = files.course) {
   const road = s.mode === "road", env = rideEnv(weather);
-  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, /* For a time trial on a road bike. It would switch off drafting anywhere else. */ ttKit: s.ttKit && !s.ttBike && s.mode === "race" }, s.bike, s.fit, s.ftp), ride = new Ride(on, env, me, { cornerBraking: s.cornerBraking, autoSteer: s.autoSteer, segments: pointsCount(s) && !(road && files.course.d.criterium) });
+  const me = makeRider(0, s.name, { massKg: s.weightKg, heightM: s.heightM, /* For a time trial on a road bike. It would switch off drafting anywhere else. */ ttKit: s.ttKit && !s.ttBike && s.mode === "race" }, s.bike, s.fit, s.ftp), ride = new Ride(on, env, me, { cornerBraking: s.slowCorners, stops: s.mode === "free", autoSteer: s.autoSteer, segments: pointsCount(s) && !(road && files.course.d.criterium) });
   me.best = account.curve;
   if (s.mode === "free" && s.partners) {
     const r = rng(2026); ride.addPartners(Array.from({ length: s.partners }, (_, i) => { const m = 72 + normal(r) * 6; return makeRider(i + 1, NAMES[i], { massKg: m, heightM: 1.79 + normal(r) * 0.05 + (m - 72) * 0.004, aero: aeroMultiplier("rouleur", 0, r) }, GROUP_BIKES[i % GROUP_BIKES.length]); }));
@@ -68,7 +68,7 @@ async function main() {
   if (looking) { s.mode = "free"; s.partners = 0; }
   const crit = !!COURSES.find((c) => c.id === s.course)?.crit; if (crit && s.mode === "race") s.mode = "road";
   if (s.mode === "road" && s.bike.startsWith("tt")) s.bike = "tarmac-sl8";
-  hub.difficulty = s.difficulty; hub.feelDraft = s.feelDraft;
+  hub.difficulty = s.difficulty; hub.feelDraft = s.softDraft;
   const bar = el("i"), title = el("h1", { textContent: "Closing the roads" }), load = el("div", { className: "load" }, title, el("div", { className: "bar" }, bar)), show = (part: number) => { bar.style.width = `${part * 100}%`; }; ui.append(load);
   const forecast = s.weather === "live" ? liveWeather().catch(() => null) : Promise.resolve(chosen(s.weather, s.tempC, s.windMs, s.windFrom));
   const from = testing && s.mode === "free" ? Number(auto.get("at")) * 1000 || 0 : 0; let files, world: World, weather: Weather, noForecast = false, net: Awaited<ReturnType<typeof loadNetwork>> = null;
@@ -96,7 +96,7 @@ async function main() {
       teams = field = met.teams; warm = met.warm; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
     }
     hurry = true;
-    if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
+    if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show, s.slowCorners), testing ? null : bestTimes(s.course, s.laps)); }
     else { race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), minutes, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
   }
   // The screen stays on from the warm-up to the end.
@@ -176,7 +176,7 @@ async function main() {
       if (timing?.watch.tick(p, ride.time)) { const n = timing.watch.times.length; if (n === timing.checks.length) finish("You finished"); else hud.toast(...timing.call(n - 1), 8); }
       if (race?.finished) finish("You finished");
     }
-    const q = p.pose; hub.update({ gradePct: p.grade * 100, headwindMs: -(ride.env.windX * q.tx + ride.env.windZ * q.tz) * ride.course.air(p.s), cda: p.cda, rho: ride.env.rho, draft: p.draft, totalKg: p.massKg + p.bike.massKg, ease: p.braking });
+    const q = p.pose; hub.update({ gradePct: p.grade * 100, headwindMs: -(ride.env.windX * q.tx + ride.env.windZ * q.tz) * ride.course.air(p.s), cda: p.cda, rho: ride.env.rho, draft: p.draft, totalKg: p.massKg + p.bike.massKg });
   };
   // On the start line almost nothing moves, so the shadows are drawn every other frame until the clock starts.
   let drawing = 0, turns = false; const next = () => { cancelAnimationFrame(drawing); drawing = requestAnimationFrame(frame); };

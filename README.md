@@ -26,11 +26,13 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 
 **Riding between courses:** in a free ride, tap the left and right arrows to pick a turn where roads meet, press U to turn around and M to change the map. *Ride to* leads you to another course: straight from St. Pete Waterfront onto the North Loop and back, or through a tunnel or over the Gandy Bridge to the others. See [docs/WORLD.md](docs/WORLD.md).
 
+**The clock** of a free ride stops while you stand still. In a race it never does.
+
 **Ride or race:** the home screen has *Ride*, for a free ride on any route, and *Race*, for a road race, a criterium, a time trial or a stage race. Sensors are paired along the bottom. For a race you choose the number of teams and riders, how strong the others are (*Ability*) and how well the teams work together (*Strategy*). Before the start your director holds a meeting on the team bus, with the course, the plan, everybody's job and the standings. You can change your job there, from domestique to having the team ride for you. The groups list uses E for groups in front, P for the bunch and A for groups behind.
 
 **Stage race:** choose *Race*, then *Stage race*, and put any courses in any order, as road races, time trials or criteriums. The same riders race you every day. Overall time, points, mountains and team standings carry over, and the leaders wear yellow, green and polka dots. It is saved after every stage, with your login or else in the browser you ride in, so you can spread it over as many days as you like. Every team decides before the start what it is there for: the overall, stage wins, a jersey, or two of those. A stage counts once you cross the line; if you stop early, you ride it again.
 
-**Weather:** by default the ride has St. Pete's weather right now: sun, clouds, rain, wind and temperature. Wind and air change your speed, and wet roads mean slower corners. You can also pick clear, cloudy, rain or storm. After dark the light stays at dusk or dawn, so you can still see the road.
+**Weather:** by default the ride has St. Pete's weather right now: sun, clouds, rain, wind and temperature. Wind and air change your speed. You can also pick clear, cloudy, rain or storm. After dark the light stays at dusk or dawn, so you can still see the road.
 
 **After the ride** you get a report with the race results, averages, a timeline, time in each zone and your best power from 5 seconds to an hour. Set your maximum heart rate under *Rider and bike* for proper heart rate zones. Choose *Save ride file* and upload the `.fit` file at strava.com/upload/select or in Garmin Connect under Import Data, or connect Strava as described below. If the browser closes mid-ride, the home screen offers *Save unfinished ride* next time.
 
@@ -62,7 +64,7 @@ Garmin has no upload for private apps, so for Garmin Connect save the ride file 
 
 - Tested automatically: physics, corner speeds, drafting, whole races at every level, Bluetooth message formats, and ride files (read back with Garmin's own decoder).
 - Also tested automatically: logins, and the Strava connection against a stand-in. **Not yet tried with the real Strava.**
-- **Not yet tested on real hardware:** pairing and controlling a KICKR. The standard trainer protocol (FTMS) follows the published specification. The fallback for older KICKR firmware uses a community-documented Wahoo protocol.
+- **Tested only against a simulated trainer:** the resistance a KICKR is told to give. The first real ride found it far too light, and it has been corrected since. The standard trainer protocol (FTMS) follows the published specification. The fallback for older KICKR firmware uses a community-documented Wahoo protocol.
 
 ## Adding a course
 

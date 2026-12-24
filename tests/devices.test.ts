@@ -1,8 +1,9 @@
-import { DeviceHub, type Terrain } from "../src/devices/hub";
+import { DeviceHub, windCoefficient, type Terrain } from "../src/devices/hub";
 import { Decoder, Stream } from "@garmin/fitsdk";
 import { describe, expect, it } from "vitest";
 import { encodeFit, type Sample } from "../src/devices/fit";
 import { crankCadence, FTMS, parseCsc, parseHeartRate, parseIndoorBike, parsePower, WAHOO } from "../src/devices/protocol";
+import { powerFor } from "../src/sim/physics";
 import { aeroMultiplier, rng } from "../src/sim/profiles";
 
 const dv = (...b: number[]) => new DataView(new Uint8Array(b).buffer);
@@ -70,12 +71,23 @@ describe("rider aerodynamics", () => {
 });
 
 describe("trainer resistance", () => {
-  it("lets the pedals go light while a corner sets the speed", () => {
-    const hub = new DeviceHub(), sent: Terrain[] = [], inside = hub as unknown as { send: (t: Terrain) => Promise<void>; busy: boolean; last: { at: number } };
-    inside.send = (t) => { sent.push(t); return Promise.resolve(); };
-    const road = { gradePct: 2, headwindMs: 1, cda: 0.3, rho: 1.18, draft: 0, totalKg: 85 };
-    for (const ease of [false, true, false]) { inside.busy = false; inside.last.at = -1e6; hub.update({ ...road, ease }); }
-    expect(sent.map((t) => t.gradePct)).toEqual([2, -2, 2]);
-    expect(sent[1].draft).toBe(1); expect(sent[2].draft).toBe(0);
+  const road: Terrain = { gradePct: 0, headwindMs: 0, cda: 0.3, rho: 1.18, draft: 0, totalKg: 85 };
+  const told = (t: Partial<Terrain>, feelDraft = false) => {
+    const hub = new DeviceHub(), sent: Terrain[] = [], inside = hub as unknown as { send: (t: Terrain) => Promise<void>; last: { at: number } };
+    hub.feelDraft = feelDraft; inside.send = (x) => { sent.push(x); return Promise.resolve(); }; inside.last.at = -1e6; hub.update({ ...road, ...t }); return sent[0];
+  };
+  /** Watts a trainer asks for at a wheel speed, from the bytes it receives: 0.5 x coefficient x airspeed squared, plus rolling and slope. */
+  const watts = (t: Terrain, v: number) => {
+    const b = new DataView(FTMS.simulate(t.headwindMs, t.gradePct, 0.004, windCoefficient(t)).buffer), air = v + b.getInt16(1, true) / 1000;
+    return (0.5 * (b.getUint8(6) / 100) * air * Math.abs(air) + 85 * 9.81 * (b.getUint8(5) / 10000 + b.getInt16(3, true) / 10000)) * v;
+  };
+  it("asks for the same power as the road in the game", () => {
+    for (const v of [7, 10, 12.5]) for (const gradePct of [0, 4]) for (const headwindMs of [0, 3]) {
+      const real = powerFor(v, gradePct / 100, 0.3, 85, 1.18, 0, -headwindMs); expect(Math.abs(watts(told({ gradePct, headwindMs }), v) / real - 1), `${v} m/s, ${gradePct}%, wind ${headwindMs}`).toBeLessThan(0.03);
+    }
   });
+  it("is never lighter than still air, whatever the wind", () => {
+    const calm = watts(told({}), 11); expect(watts(told({ headwindMs: -5 }), 11)).toBe(calm); expect(watts(told({ headwindMs: 3 }), 11)).toBeGreaterThan(calm * 1.3);
+  });
+  it("eases behind a wheel only when the rider asked for it", () => { expect(told({ draft: 0.3 }).draft).toBe(0); expect(told({ draft: 0.3 }, true).draft).toBe(0.3); });
 });

@@ -2,7 +2,12 @@ import { CRR_PAVEMENT } from "../sim/physics";
 import { crankCadence, FTMS, parseCsc, parseHeartRate, parseIndoorBike, parsePower, WAHOO, type CrankState } from "./protocol";
 
 export type Role = "trainer" | "power" | "hr" | "cadence";
-export interface Terrain { gradePct: number; headwindMs: number; cda: number; rho: number; draft: number; totalKg: number; /** Coasting through a corner: let the pedals go light. */ ease?: boolean }
+export interface Terrain { gradePct: number; headwindMs: number; cda: number; rho: number; draft: number; totalKg: number }
+/**
+ * What the trainer is told about the air, in kg/m: density x drag area. The trainer halves it itself, as in the drag
+ * formula; the usual default in other apps is 0.51.
+ */
+export const windCoefficient = (t: Terrain) => t.rho * t.cda * (1 - t.draft);
 interface Slot { name: string; device: BluetoothDevice; connected: boolean }
 interface Reading { value: number; at: number }
 
@@ -21,7 +26,7 @@ export class DeviceHub {
   /** 0-1: share of the real gradient sent to the trainer, like Zwift's trainer difficulty. */
   difficulty = 1;
   /** Ease the trainer's air resistance while drafting, so the shelter can be felt in the legs. */
-  feelDraft = true;
+  feelDraft = false;
   private read: Partial<Record<"power" | "meter" | "hr" | "cadence" | "crank", Reading>> = {};
   private cranks: Partial<Record<Role, CrankState>> = {};
   private send: ((t: Terrain) => Promise<void>) | null = null;
@@ -96,7 +101,7 @@ export class DeviceHub {
       await cp.startNotifications();                       // the spec wants indications on before the first command
       await cp.writeValueWithResponse(FTMS.requestControl());
       await cp.writeValueWithResponse(FTMS.start());
-      this.send = (t) => cp.writeValueWithResponse(FTMS.simulate(t.headwindMs, t.gradePct, CRR_PAVEMENT, 0.5 * t.rho * t.cda * (1 - t.draft)));
+      this.send = (t) => cp.writeValueWithResponse(FTMS.simulate(t.headwindMs, t.gradePct, CRR_PAVEMENT, windCoefficient(t)));
       return;
     }
     await listen("cycling_power", "cycling_power_measurement", (d) => { const p = parsePower(d); this.set("power", p.power); crank(p.crank); });
@@ -106,7 +111,7 @@ export class DeviceHub {
     await cp.writeValueWithResponse(WAHOO.unlock());
     let ready = false;
     this.send = async (t) => {
-      const cw = 0.5 * t.rho * t.cda * (1 - t.draft);
+      const cw = windCoefficient(t);
       if (!ready) { await cp.writeValueWithResponse(WAHOO.simMode(t.totalKg, CRR_PAVEMENT, cw)); ready = true; }
       else await cp.writeValueWithResponse(WAHOO.windResistance(cw));
       await cp.writeValueWithResponse(WAHOO.grade(t.gradePct));
@@ -117,12 +122,13 @@ export class DeviceHub {
   update(t: Terrain) {
     if (!this.send || this.busy) return;
     const now = performance.now();
-    const grade = t.ease ? Math.min(-2, t.gradePct * this.difficulty) : t.gradePct * this.difficulty, draft = t.ease ? 1 : this.feelDraft ? t.draft : 0, cw = t.cda * t.rho * (1 - draft);
-    const changed = Math.abs(grade - this.last.grade) > 0.05 || Math.abs(cw - this.last.cw) > 0.01 || Math.abs(t.headwindMs - this.last.wind) > 0.3;
+    // A tailwind makes the rider faster on screen. On the trainer it would only take the resistance away and run them out of gears.
+    const headwindMs = Math.max(0, t.headwindMs), grade = t.gradePct * this.difficulty, draft = this.feelDraft ? t.draft : 0, cw = windCoefficient({ ...t, draft });
+    const changed = Math.abs(grade - this.last.grade) > 0.05 || Math.abs(cw - this.last.cw) > 0.01 || Math.abs(headwindMs - this.last.wind) > 0.3;
     if (now - this.last.at < 500 || (!changed && now - this.last.at < 5000)) return;
-    this.last = { at: now, grade, cw, wind: t.headwindMs };
+    this.last = { at: now, grade, cw, wind: headwindMs };
     this.busy = true;
-    this.send({ ...t, gradePct: grade, draft })
+    this.send({ ...t, gradePct: grade, headwindMs, draft })
       .catch((e) => console.warn("Trainer did not accept the resistance update", e))
       .finally(() => { this.busy = false; });
   }

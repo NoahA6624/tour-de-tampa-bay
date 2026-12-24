@@ -57,7 +57,7 @@ export class Radio {
   tick(q: Situation) {
     this.now = q.time; const { left, laps } = q, once = 1e9, crit = laps !== null;
     if (q.time > 4 && this.team.guard) this.line("start", once, [this.team.why]);
-    else if (q.time > 4 && crit) this.line("start", once, this.by({ attacker: ["Short laps, tight corners. Go when it slows after a sprint and they'll struggle to see you."], any: ["Stay in the front third. At the back you brake for every corner and sprint out of it.", "Position is everything here. Brake less, and you'll have legs when it counts."] }));
+    else if (q.time > 4 && crit) this.line("start", once, this.by({ attacker: ["Short laps, and it never stops. Go when it slows after a sprint and they'll struggle to see you."], any: ["Stay in the front third. From the back you'll never get across when it splits.", "Position is everything here. Stay near the front, and you'll have legs when it counts."] }));
     else if (q.time > 4) this.line("start", once, this.by({ leader: [`Long way to go. Stay sheltered, stay fed, and stay in the front third.`], sprinter: ["Quiet day until the finish. Every watt you save now you get back in the sprint."], attacker: ["First moves will come early. Don't chase everything, pick one with good legs in it."], any: [q.protected ? "The team rides for you today. Stay sheltered and stay near the front." : `We ride for ${first(this.team.leader.r.name)} today. Keep them out of the wind.`] }));
     if (q.hunt && q.time > 45 && q.time < 400) this.line("hunt", once, [q.hunt.why]);
     if (q.group !== this.was) {
