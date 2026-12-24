@@ -52,4 +52,6 @@ describe("team sponsors", () => {
   it("breaks long names into two even lines", () => {
     expect(lines("Jabil")).toEqual(["JABIL"]); expect(lines("Gulfport Merchants Chamber")).toEqual(["GULFPORT", "MERCHANTS CHAMBER"]); for (const t of Object.values(TEAM_INFO)) for (const s of [t.sponsor!, t.second!]) expect(lines(s.name).join(" ")).toBe(s.name.toUpperCase());
   });
+  it("keeps St. with the name it belongs to", () => { for (const l of lines("Visit St. Pete/Clearwater")) expect(l.endsWith("ST.")).toBe(false); });
+  it("ends every long sleeve in one of the jersey's own plain colors", () => { for (const k of TEAM_KITS) expect([k.base, k.low]).toContain(k.sleeve![k.sleeve!.length - 1][1]); });
 });
