@@ -31,7 +31,7 @@ export function arena(y: number, ground: (x: number, z: number) => number): THRE
   const wall = (to: number[], c: Arc, h0: Height, h1: Height, out = 0, slope = 0, map?: { v0: number; v1: number; into: number[]; from?: number; to?: number; u0?: number }) => {
     const i0 = map?.from ?? 0, i1 = map?.to ?? c.length - 1;
     for (let i = i0; i < i1; i++) {
-      let p = c[i], q = c[i + 1], e = (i - i0) / (i1 - i0), f = (i + 1 - i0) / (i1 - i0); if (-(q.z - p.z) * p.ox + (q.x - p.x) * p.oz < 0) [p, q, e, f] = [q, p, 1 - e, 1 - f];
+      let p = c[i], q = c[i + 1], e = (i - i0) / (i1 - i0), f = (i + 1 - i0) / (i1 - i0); if (-(q.z - p.z) * p.ox + (q.x - p.x) * p.oz < 0) [p, q, e, f] = [q, p, 1 - f, 1 - e];
       const v = (o: typeof p, h: Height, d: number) => [o.x + o.ox * d, y + val(h, o.t), o.z + o.oz * d], a = v(p, h0, out), b = v(q, h0, out), g = v(q, h1, out + slope), k = v(p, h1, out + slope);
       to.push(...a, ...b, ...g, ...a, ...g, ...k);
       if (map) { const m = map.u0 ?? 0, [l, r] = [m + (1 - m) * e, m + (1 - m) * f]; map.into.push(l, map.v0, r, map.v0, r, map.v1, l, map.v0, r, map.v1, l, map.v1); }
@@ -73,9 +73,9 @@ export function arena(y: number, ground: (x: number, z: number) => number): THRE
 
   // The west front: doors behind blue steps, a cream canopy, glass above it, the name, and sun shades on the terrace.
   const west = arc([-96, 47], [-109, 85], [-96, 123], 30), stairs = arc([-105.5, 62], [-109, 85], [-105.5, 108], 14);
-  wall(glass, west, -0.5, 8.4); bars(west, -0.4, 8.4, 2); solid(west, 8.4, 9.6, 5.5, CREAM); shelf(west, -0.3, 9.6, 5.5, 9.6, CREAM); shelf(west, -0.3, 8.4, 5.5, 8.4, 0xd8d2c5, false); wall(glass, west, 9.6, 16.8); bars(west, 9.6, 16.8, 3); solid(west, 16.8, 20.6, 0.5, CREAM); shelf(west, -14, 20.6, 0.5, 20.6, CREAM); shelf(west, -0.3, 16.8, 0.5, 16.8, 0xd8d2c5, false);
-  for (let k = 0; k < 9; k++) { solid(stairs, k * 0.42 - 0.6, (k + 1) * 0.42, 5.4 - k * 0.6, k % 2 ? 0x123f8c : 0x0d3478); shelf(stairs, 5.4 - k * 0.6, (k + 1) * 0.42, 4.6 - k * 0.6, (k + 1) * 0.42, 0x1b50a5); }
-  for (let i = 1; i < west.length - 1; i += 4) { const p = west[i]; s.add(new THREE.CylinderGeometry(0.35, 0.35, 9.4, 10), 0xd8d2c5, at(p.x + p.ox * 4.6, y + 4, p.z + p.oz * 4.6)); }
+  solid(west, -4, -0.4, 0.04, STONE); wall(glass, west, -0.5, 8.4); bars(west, -0.4, 8.4, 2); solid(west, 8.4, 9.6, 5.5, CREAM); shelf(west, -0.3, 9.6, 5.5, 9.6, CREAM); shelf(west, -0.3, 8.4, 5.5, 8.4, 0xd8d2c5, false); wall(glass, west, 9.6, 16.8); bars(west, 9.6, 16.8, 3); solid(west, 16.8, 20.6, 0.5, CREAM); shelf(west, -14, 20.6, 0.5, 20.6, CREAM); shelf(west, -0.3, 16.8, 0.5, 16.8, 0xd8d2c5, false);
+  for (let k = 0; k < 9; k++) { solid(stairs, k ? k * 0.42 - 0.6 : -4, (k + 1) * 0.42, 5.4 - k * 0.6, k % 2 ? 0x123f8c : 0x0d3478); shelf(stairs, 5.4 - k * 0.6, (k + 1) * 0.42, 4.6 - k * 0.6, (k + 1) * 0.42, 0x1b50a5); }
+  for (let i = 1; i < west.length - 1; i += 4) { const p = west[i]; s.add(new THREE.CylinderGeometry(0.35, 0.35, 12.7, 10), 0xd8d2c5, at(p.x + p.ox * 4.6, y + 2.35, p.z + p.oz * 4.6)); }
   for (const [a, b] of [[2, 12], [18, 28]]) for (let i = a; i < b; i += 2) { const p = west[i], turn = Math.atan2(p.ox, p.oz); s.add(new THREE.BoxGeometry(5.6, 0.18, 7), 0x26313a, at(p.x - p.ox * 1.4, y + 25.2, p.z - p.oz * 1.4, 0, turn).multiply(new THREE.Matrix4().makeRotationX(-0.2))); for (const d of [-3.6, 0.2]) s.add(new THREE.BoxGeometry(0.22, 4.8, 0.22), STEEL, at(p.x + p.ox * d, y + 22.9, p.z + p.oz * d)); }
 
   // Everything lettered shares one picture. Real logos are only on this computer, so names stand in for them until one loads.
@@ -105,7 +105,7 @@ export function arena(y: number, ground: (x: number, z: number) => number): THRE
   const board = (x: number, h: number, z: number, face: number, w: number, tall: number, u0: number, v0: number, u1: number, v1: number, base = y) => { const a = (face * Math.PI) / 180, [ox, oz] = [Math.sin(a), -Math.cos(a)], [rx, rz] = [-oz, ox], p = (e: number, f: number) => [x - (rx * e * w) / 2 * -1, base + h + (f * tall) / 2, z - (rz * e * w) / 2 * -1]; const q = [p(1, -1), p(-1, -1), p(-1, 1), p(1, 1)]; pics.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]); const [l, r, b, t] = [u0 / 2048, u1 / 2048, V(v1), V(v0)]; uv.push(l, b, r, b, r, t, l, b, r, t, l, t); };
   board(-99.2, 13.5, 35.8, 270, 17, 17, 0, 640, 1000, 1640); board(-99.2, 13.5, 134, 270, 17, 17, 1024, 640, 2048, 1640);
   board(54.25, 14, 105.5, 90, 24, 3.9, 0, 398, 2048, 634); board(54.25, 13.9, 124, 90, 8, 5.3, 0, 1644, 600, 2044); board(-114.8, 11.7, 85, 270, 6, 4, 0, 1644, 600, 2044);
-  wall(pics, stairs, 0.2, 3.8, 5.55, -5, { v0: V(2042), v1: V(1646), into: uv, from: 3, to: 11, u0: 622 / 2048 });
+  wall(pics, stairs, 0.4, 4, 5.55, -5, { v0: V(2042), v1: V(1646), into: uv, from: 3, to: 11, u0: 622 / 2048 });
   board(34.3, 13.2, 61, 90, 17, 17, 0, 640, 1000, 1640);
   // The name on the roof, read from the south.
   { const zz = [112, 58], n = 16; for (let i = 0; i < n; i++) { const a = -74 + (88 * i) / n, b = -74 + (88 * (i + 1)) / n, [e, f] = [i / n, (i + 1) / n], q = (x: number, z: number) => [x, y + rise(x) + 0.12, z]; pics.push(...q(a, zz[0] - 21), ...q(b, zz[0] - 21), ...q(b, zz[1] + 11), ...q(a, zz[0] - 21), ...q(b, zz[1] + 11), ...q(a, zz[1] + 11)); uv.push(e, V(634), f, V(634), f, V(398), e, V(634), f, V(398), e, V(398)); } }
