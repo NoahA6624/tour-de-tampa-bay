@@ -12,7 +12,10 @@ export const orderGround = (o: THREE.Object3D) => o.traverse((q) => { const m = 
 /** Simple stand-ins that cast shadows for detailed models. Only the shadow camera sees this layer. */
 export const SHADOW_LAYER = 2;
 /** Waits until the next frame has been drawn. In a hidden tab nothing is drawn and timers are held back, so it goes straight on there. */
-export const breath = (ms = 0) => new Promise<void>((r) => { if (document.hidden) { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); } else requestAnimationFrame(() => setTimeout(r, ms)); });
+export const breath = (ms = 0) => new Promise<void>((r) => {
+  const now = () => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }; if (document.hidden) { now(); return; }
+  const hid = () => { if (document.hidden) { document.removeEventListener("visibilitychange", hid); now(); } }; document.addEventListener("visibilitychange", hid); requestAnimationFrame(() => { document.removeEventListener("visibilitychange", hid); setTimeout(r, ms); });
+});
 
 /** Shadow materials for riders and for repeated objects. Sharing one between both makes three.js set it up again at every switch. */
 export const SKIN_SHADOW = new THREE.MeshDepthMaterial(), COPY_SHADOW = new THREE.MeshDepthMaterial();
