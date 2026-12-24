@@ -33,8 +33,6 @@ export const MODEL = { hood: [198, 640, 600], drop: [208, 514, 569], pad: [112, 
 export const AXLE = Math.round((TYRE - BB) * 1000);
 /** Most triangles per level: close, middle, far. What does not fit is made coarser. A bike is everything that does not turn. */
 export const BUDGET = { bike: [46000, 16000, 5600], wheel: [9800, 2500, 800], crank: [9000, 1600, 420] } as const;
-/** Draws per rider for the bike in each level: bike, two wheels and cranks. Pedals only up close. */
-export const DRAWS = [6, 6, 4] as const;
 
 export const axles = (s: BikeSpec) => { const rear = -Math.sqrt(s.chart.chainstay ** 2 - AXLE ** 2); return { rear, front: rear + s.chart.wheelbase }; };
 /** Makes a shape coarser until it fits its budget. Lettering keeps its own points, and every point keeps its ink. */
@@ -52,7 +50,9 @@ export function buildBike(spec: BikeSpec, colors: Palette): Built {
   const keep = (k: "bike" | "front" | "rear" | "crank", s: Skin, most: number) => { out.raw[k].push(s.triangles); out[k].push(cut(s.build(colors), most)); };
   for (const level of [0, 1, 2]) {
     const s = new Skin(); frame.cover(s, level); fit.cover(s, level); if ("more" in cock) cock.more(s, level); sit.more(s, level); drive.more(s, level); clamp(s, spec.post[0], spec.post[1], level); if (spec.computer !== null) computer(s, ...(spec.computer ?? [(spec.cockpit.kind === "road" ? spec.cockpit.at[0] : spec.cockpit.pad[2]) + 82, (spec.cockpit.kind === "road" ? spec.cockpit.at[1] : spec.cockpit.pad[1] + 26) + 18]) as [number, number], level);
-    if (level < 2) { const b = spec.brakes ?? {}, [lf, lr] = b.lean ?? [-14, 28]; caliper(s, b.front ?? [47, AXLE + 74, ax.front - 42], lf + 90, spec.gears.maker, level); caliper(s, b.rear ?? [52, AXLE + 38, ax.rear + 86], lr, spec.gears.maker, level); for (const l of letters) put(s, frame, l, sheet, level); }
+    if (level < 2) { const b = spec.brakes ?? {}, [lf, lr] = b.lean ?? [-14, 28]; caliper(s, b.front ?? [47, AXLE + 74, ax.front - 42], lf + 90, spec.gears.maker, level); caliper(s, b.rear ?? [52, AXLE + 38, ax.rear + 86], lr, spec.gears.maker, level);  }
+    // The big words stay to the far level, where they still color the bike.
+    for (const l of letters) if (level < 2 || (l.art.w >= 150 && l.side !== "front")) put(s, frame, l, sheet, level);
     spec.extra?.(s, level); keep("bike", s, BUDGET.bike[level]);
     const [rf, rr] = spec.gears.rotor ?? [160, 140], look = spec.gears.maker; for (const [k, w, rear, mmR] of [["front", spec.wheels.front, false, rf], ["rear", spec.wheels.rear, true, rr]] as const) { const q = new Skin(); buildWheel(q, w, { rear, level, sheet, rotor: { mm: mmR, look }, cassette: rear ? spec.gears.cassette : null }); keep(k, q, BUDGET.wheel[level]); }
     const c = new Skin(); arms.cover(c, level); c.move(new THREE.Matrix4().setPosition(0, -BB, 0)); crank.more(c, level); keep("crank", c, BUDGET.crank[level]); const p = new Skin(); pedal(p, level); out.pedal.push(p.build(colors));
@@ -66,7 +66,7 @@ function put(s: Skin, f: Frame, l: Letter, sheet: Sheet, level: number) {
   else for (const t of lofts) for (const left of [true, false]) {
     const middle = lofts.length === 1, outer = t.box.getCenter(new V()).x > 0 === left; if (side === "left" ? !left : side === "right" ? left : middle ? false : side === "inside" ? outer : !outer) continue;
     // Reading direction: with the tops towards `up`, letters run from left to right for whoever stands on that side.
-    const k = Math.round(l.at * t.n), T = t.tangent[k], face = new V(left ? 1 : -1, 0, 0), front = t.front[k].clone().multiplyScalar(up); const forward = Math.sign(front.cross(face).dot(T)) || 1, len = l.art.w / 1000 / t.length, a0 = t.point(l.at, t.aroundAt(l.at, -0.5, left)), depth = a0.distanceTo(t.point(l.at, t.aroundAt(l.at, 0.5, left))) || 0.01, tall = l.art.h / 1000 / depth, nu = Math.max(4, Math.ceil(l.art.w / (level ? 40 : 12))), nv = level ? 3 : 7, base = s.count, lift = level ? 0.0011 : 0.00035;
+    const k = Math.round(l.at * t.n), T = t.tangent[k], face = new V(left ? 1 : -1, 0, 0), front = t.front[k].clone().multiplyScalar(up); const forward = Math.sign(front.cross(face).dot(T)) || 1, len = l.art.w / 1000 / t.length, a0 = t.point(l.at, t.aroundAt(l.at, -0.5, left)), depth = a0.distanceTo(t.point(l.at, t.aroundAt(l.at, 0.5, left))) || 0.01, tall = l.art.h / 1000 / depth, nu = Math.max(level > 1 ? 2 : 4, Math.ceil(l.art.w / [12, 40, 120][level])), nv = [7, 3, 2][level], base = s.count, lift = [0.00035, 0.0011, 0.003][level];
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = i / nu, v = j / nv, at = Math.min(0.999, Math.max(0.001, l.at + (u - 0.5) * len * forward)), around = t.aroundAt(at, Math.max(-0.49, Math.min(0.49, (l.high ?? 0) + (v - 0.5) * tall * up)), left), { p, n } = f.skin(t, at, around); const paint = t.ink(at, around, p); s.vertex(p.addScaledVector(n, lift), n, paint, ...sheet.uv(l.art.key, u, v)); }
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j; s.face(a, a + nv + 1, a + 1); s.face(a + 1, a + nv + 1, a + nv + 2); }
   }

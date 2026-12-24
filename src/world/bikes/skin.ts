@@ -65,8 +65,6 @@ export class Skin {
   }
   /** Everything so far, moved. */
   move(m: THREE.Matrix4) { const p = new THREE.Vector3(), r = new THREE.Matrix3().getNormalMatrix(m); for (let i = 0; i < this.pos.length; i += 3) { p.fromArray(this.pos, i).applyMatrix4(m).toArray(this.pos, i); p.fromArray(this.nor, i).applyMatrix3(r).normalize().toArray(this.nor, i); } return this; }
-  /** Adds another skin to this one. */
-  join(o: Skin) { const b = this.count; for (const x of o.pos) this.pos.push(x); for (const x of o.nor) this.nor.push(x); for (const x of o.uv) this.uv.push(x); for (const x of o.inks) this.inks.push(x); for (const x of o.idx) this.idx.push(x + b); return this; }
   /** The finished shape. `userData.inks` keeps what is needed to paint it in other colors. */
   build(p: Palette): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry(), F = new Float32Array(this.count * 4); this.inks.forEach((i, k) => { const a = FINISH["c" in i ? i.f : i.a.f], b = "c" in i ? a : FINISH[i.b.f], m = "c" in i ? 0 : i.k; for (let j = 0; j < 4; j++) F[k * 4 + j] = a[j] + (b[j] - a[j]) * m; });

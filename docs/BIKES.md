@@ -1,6 +1,6 @@
 # Bikes
 
-Every maker has a file of its own in `src/world/bikes/`. It describes that maker's bikes completely: tubes, fork, stays, seatpost, cockpit, paint, lettering, wheels and gears. The shared kit turns the description into shapes in three levels of detail, with the shadow, the paint and the places where the rider holds on. `specialized.ts` is the finished example. Makers that still use `starter()` have a plain bike without features of their own.
+Every maker has a file of its own in `src/world/bikes/`. It describes that maker's bikes completely: tubes, fork, stays, seatpost, cockpit, paint, lettering, wheels and gears. The shared kit turns the description into shapes in three levels of detail, with the shadow, the paint and the places where the rider holds on. `specialized.ts` is a good example to start from.
 
 To work on one maker you only need that maker's file. To add a bike, also append a line at the **end** of `BIKES` in `src/sim/bikes.ts`. Never rename or remove an id, because saved settings and stage races use them.
 

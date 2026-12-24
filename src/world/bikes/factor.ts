@@ -141,7 +141,7 @@ const O2: BikeSpec = {
   ],
   letters: [
     { on: "down", art: word("factor", "FACTOR", 336, 34), at: 0.55 }, { on: "head", art: word("head", "FACTOR", 118, 20, { down: true, lean: 0.24 }), at: 0.52, side: "front" },
-    { on: "top", art: vam, at: 0.76, up: "back" }, { on: "fork", art: word("fork", "FACTOR", 110, 19), at: 0.7, up: "front" }, { on: "chainstay", art: small("o2", "02", 36, 19), at: 0.32, up: "back" },
+    { on: "top", art: vam, at: 0.76, up: "back" }, { on: "fork", art: word("fork", "FACTOR", 110, 19), at: 0.7, up: "front" }, { on: "chainstay", art: small("o2", "O2", 36, 19), at: 0.32, up: "back" },
   ],
   post: [-206, 690], saddle: { at: [-240, 731], long: 244, rails: BARE },
   cockpit: { kind: "road", maker: "sram", at: [494, 616], width: 392, reach: 78, drop: 124, bare: 0.3, top: { w: 21, d: 42, back: 2.8, nose: 0.4 }, sweep: 3, stem: barStem },
@@ -173,7 +173,7 @@ const HANZO: BikeSpec = {
   ],
   letters: [
     { on: "down", art: word("factor", "FACTOR", 372, 54, { foil: true }), at: 0.53 }, { on: "nose", art: fin, at: 0.5, side: "front" }, { on: "fork", art: word("fork", "FACTOR", 104, 21), at: 0.71, up: "front" },
-    { on: "chainstay", art: word("chain", "FACTOR", 92, 17), at: 0.38, up: "back" }, { on: "top", art: small("hanzo", "HANZŌ", 72, 18), at: 0.77, up: "back" }, { on: "post", art: { ...fin, key: "postfin", w: 14, h: 22 }, at: 0.62, up: "front" },
+    { on: "chainstay", art: word("chain", "FACTOR", 92, 17), at: 0.38, up: "back" }, { on: "top", art: small("hanzo", "HANZØ", 72, 18), at: 0.77, up: "back" }, { on: "post", art: { ...fin, key: "postfin", w: 14, h: 22 }, at: 0.62, up: "front" },
   ],
   post: [-200, 690], saddle: { at: [-232, 731], long: 226, rails: BARE },
   cockpit: { kind: "tt", maker: "sram", base: [478, 499], width: 384, fall: 6, wing: { w: 15, d: 66, nose: 0.35, back: 3 }, pad: [110, 670, 455], grip: [42, 716, 714], style: "tray",

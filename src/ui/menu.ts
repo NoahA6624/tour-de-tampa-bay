@@ -1,7 +1,7 @@
 import { account } from "../account/client";
 import { COURSES, type CourseInfo } from "../courses";
 import { DeviceHub, type Role } from "../devices/hub";
-import { BIKES } from "../sim/bikes";
+import { bikeById, BIKES } from "../sim/bikes";
 import { ABILITY, CRIT_MINUTES, LEVEL_NAME, LEVELS, type Level } from "../sim/levels";
 import { loadTours, nextStage, type Tour } from "../sim/tour";
 import { describe, liveWeather, WEATHER_NAME, type Weather, type WeatherChoice } from "../sim/weather";
@@ -92,7 +92,7 @@ export function showMenu(root: HTMLElement, s: Settings, hub: DeviceHub, recover
         foot(act("Back", () => show(home)), act("Preview course", () => { s.mode = "free"; leave({ go: "preview" }); }), act("Start race", () => { s.mode = trial ? "race" : "road"; leave({ go: "ride" }); }, "go")));
     };
 
-    const bikeName = (id: string) => { const b = BIKES.find((q) => q.id === id)!; return `${b.brand} ${b.model}`; };
+    const bikeName = (id: string) => { const b = bikeById(id); return `${b.brand} ${b.model}`; };
     const rider = () => {
       const imp = s.imperial, kinds = { "all-round": "All-round", aero: "Aero", climbing: "Climbing", tt: "Time trial" };
       const kits = el("div", { className: "kits" }, ...TEAM_KITS.map((k) => { const b = el("button", { className: k.id === s.kit ? "on" : "" }), art = el("span", {}); art.style.background = `linear-gradient(135deg,${k.base} 58%,${k.accent} 58%)`; const badge = (src: string) => art.append(el("img", { src, alt: "" })); if (k.emblem) badge(`emblems/${k.emblem}.svg`); else void logo(k.id).then((p) => { if (p) badge(p.src); }); b.ariaPressed = `${k.id === s.kit}`; b.append(art, el("small", { textContent: k.name })); b.onclick = () => { s.kit = k.id; save(); draw(); }; return b; }));

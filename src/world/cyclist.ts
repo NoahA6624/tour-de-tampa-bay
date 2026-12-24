@@ -24,8 +24,8 @@ function frame(dir: THREE.Vector3, side: THREE.Vector3) { const y = dir.clone().
 interface Limb { la: number; lb: number; pole: THREE.Vector3; a: THREE.Matrix4; b: THREE.Matrix4 }
 const X = V(1, 0, 0), rad = THREE.MathUtils.degToRad;
 /**
- * How far away each level of detail starts, and the size of the smallest detail it keeps. At these distances that is
- * less than one pixel in Full HD, so the change cannot be seen.
+ * How far away each level of detail starts, and the size of the smallest detail it keeps: about a pixel in Full HD.
+ * The big words on frames and rims are wider than that and stay at every level.
  */
 const MID = 7, FAR = 18, MID_CELL = 0.005, FAR_CELL = 0.013, SHADOW_CELL = 0.03;
 /** Riders this far away no longer throw a shadow that lands inside the shadow map. */
@@ -41,7 +41,7 @@ function bikeLevels(b: Bike) {
 }
 /** Paint and lettering of a bike. The player's own is looked at from close by all the time, so its lettering is finer. */
 const finish = (b: Bike, fine: boolean) => once(`paint${b.id}${fine}`, () => paintwork(bikeShape(b.shape ?? b.id).sheet.picture(palette(b), fine ? 2048 : 512)));
-/** A whole bike standing still, in two pieces: glossy frame and the rest. */
+/** A whole bike standing still, without lettering, in two pieces: everything that does not turn, and the wheels and cranks. */
 export function stillBike(b: Bike) {
   const { made, bike, front, rear, crank } = bikeLevels(b), put = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { const o = new THREE.BufferGeometry(); for (const k of ["position", "normal", "color"]) o.setAttribute(k, g.attributes[k].clone()); o.setIndex(g.index); return o.translate(x, y, z); };
   return { frame: bike[1], rest: once(`still${b.id}`, () => join([put(front[1], 0, R, made.axles.front), put(rear[1], 0, R, made.axles.rear), put(crank[1], 0, BB, 0)])) };
@@ -64,8 +64,8 @@ export class Cyclist {
   /** On a stationary trainer: the front wheel rests in a block. */
   parked = false;
 
-  /** `b` is what the bike looks like. `team` decides the helmet, also when the rider wears a leader's jersey. `trial` dresses the rider for a time trial on any bike. */
-  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id, trial = false) {
+  /** `b` is what the bike looks like. `team` decides the helmet, also when the rider wears a leader's jersey. `trial` dresses the rider for a time trial on any bike. `own` is the player, seen from close by. */
+  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id, trial = false, own = false) {
     this.group.rotation.order = "YXZ"; this.tt = b.kind === "tt"; this.suit = this.tt || trial || !!r.ttKit;
     const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; p.add(o); return o; };
     /** Adds a part with its levels of detail. `shade` is the shape that casts the shadow; null for parts too small to matter. */
@@ -75,7 +75,7 @@ export class Cyclist {
       this.bits.push({ mesh, levels: l, caster }); return mesh;
     };
     const rough = (key: string, g: THREE.BufferGeometry) => once(`${key}/shadow`, () => simplify(g, SHADOW_CELL));
-    const { id, made, bike, front, rear, crank } = bikeLevels(b), coat = finish(b, b === r.bike), G = made.contacts, off = (a: readonly number[], q: readonly number[]) => V(a[0] - q[0], a[1] - q[1], a[2] - q[2]).multiplyScalar(0.001);
+    const { id, made, bike, front, rear, crank } = bikeLevels(b), coat = finish(b, own), G = made.contacts, off = (a: readonly number[], q: readonly number[]) => V(a[0] - q[0], a[1] - q[1], a[2] - q[2]).multiplyScalar(0.001);
     part(bike, coat, rough("bike" + id, made.bike[2])); this.front = part(front, coat, rough("front" + id, made.front[2])); this.front.position.set(0, R, made.axles.front); this.rear = part(rear, coat, rough("rear" + id, made.rear[2])); this.rear.position.set(0, R, made.axles.rear);
     this.crank = part(crank, coat, null); this.crank.position.set(0, BB, 0);
     // The body was modelled on one bike. Hips and hands move to where this one has its saddle and bars.
