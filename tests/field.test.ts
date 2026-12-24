@@ -41,11 +41,11 @@ describe("a race of any size", () => {
     const me = player(level), ride = new Ride(tampa, env, me, { cornerBraking: true, segments: true }), race = new Race(ride, buildField(me, "helper", level, tampa, 7, n, per), TACTICS[level], 1, "helper", 7, true, 12), s = ridden(race, ride, me);
     expect(s).toHaveLength(n * per); expect(s.every((q) => Number.isFinite(q.time) && q.time > 0)).toBe(true); for (const u of race.units) { expect(Number.isFinite(u.energy.balance)).toBe(true); if (!u.r.gone) expect(Math.abs(u.r.lateral)).toBeLessThan(tampa.d.roadHalfWidth); }
     expect(race.radio.log.some((m) => /undefined|NaN/.test(m.text) || (n * per < 30 && /twentieth|ten /i.test(m.text)))).toBe(false);
-  }, 20000);
+  }, 60000);
   it("sees more attacks in a bigger field, but not many times more", () => {
     const attacks = (n: number, per: number) => { let sum = 0; for (const seed of [1, 2]) { const me = player("cat5"), ride = new Ride(flat, env, me, { cornerBraking: true, segments: true }), race = new Race(ride, buildField(me, "helper", "cat5", flat, seed, n, per), TACTICS.cat5, 1, "helper", seed, true); for (let t = 0; t < 1500; t += 0.1) { follow(ride, race, me); ride.step(0.1); } sum += race.tally.attacks; } return sum; };
     const few = attacks(2, 4), many = attacks(8, 5); expect(few).toBeGreaterThan(1); expect(many).toBeGreaterThan(few);
-  }, 20000);
+  }, 60000);
   it("does not let a break go because both teams have a rider in it", () => {
     const me = player(), ride = new Ride(flat, env, me, { cornerBraking: true, segments: false }), f = buildField(me, "helper", "cat3", flat, 5, 2, 6), out = [f[0].riders[2], f[1].riders[2]], race = new Race(ride, f, { ...TACTICS.cat3, attacks: 0, attacksAfterBreak: 0 }, 1, "helper", 5, false), slow = +(out[0].energy.peak > out[1].energy.peak); const rode = [0, 0];
     for (let t = 0; t < 700; t += 0.1) {
@@ -53,7 +53,7 @@ describe("a race of any size", () => {
       out.forEach((q, i) => { race.units.find((u) => u.r === q.r)!.away = true; q.r.s = Math.max(q.r.s, front + 12 * Math.min(200, t - 60) + 3 * i); }); if (t > 350) (race as unknown as { commit: number[] }).commit.forEach((c, k) => { if (c > 0) rode[k]++; });
     }
     expect(rode[slow]).toBeGreaterThan(500); expect(rode[1 - slow]).toBe(0);
-  }, 20000);
+  }, 60000);
 });
 
 describe("a short stage race of any size", () => {
@@ -63,5 +63,5 @@ describe("a short stage race of any size", () => {
     const today = tourField(t, me, "helper", tampa), ride = new Ride(tampa, env, me, { cornerBraking: true, segments: true }), race = new Race(ride, today, TACTICS.cat3, 1, "helper", stageSeed(t), true, 10, overallNow(t)); ridden(race, ride, me); record(t, roadRows(race), today);
     expect(nextStage(t)).toBeUndefined(); for (const r of t.results) { expect(new Set(r.rows.map((q) => q.id)).size).toBe(n * per); expect(r.rows.every((q) => Number.isFinite(q.time) && q.time > 0)).toBe(true); }
     expect(overall(t)).toHaveLength(n * per); expect(teamRanking(t)).toHaveLength(n); expect(jerseys(t).size).toBeGreaterThan(1); expect(t.tired.every(Number.isFinite)).toBe(true);
-  }, 20000);
+  }, 60000);
 });

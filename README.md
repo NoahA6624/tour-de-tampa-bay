@@ -17,7 +17,7 @@ Use **Chrome or Edge**: other browsers cannot reach Bluetooth sensors. Without a
 |---|---|
 | ↑ ↓ (Shift for bigger steps) | Power, when no trainer is paired |
 | Space | Sprint, when no trainer is paired |
-| ← → | Steer; let go and you drift back to a wheel or the racing line |
+| ← → | Steer, if you want to. The bike follows wheels and goes round slower riders by itself; *Automatic steering* under *Rider and bike* turns that off |
 | C, P, H, G | Camera, pause, hide the panels, show or hide the power graph |
 | 1-5 | Team orders in a road race |
 | S, R | Screenshot; start or stop a screen recording (the browser asks which tab to share) |

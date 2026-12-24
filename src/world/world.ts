@@ -25,7 +25,7 @@ import { aimGlow, buildSky, glowingFog, HAZE, lightFor, SUN } from "./sky";
 import { clock, loadSurfaces, rain, wet } from "./surfaces";
 import { NEAR, Stream } from "./stream";
 import { buildFarm } from "./farm";
-import { buildLandmarks } from "./landmarks";
+import { buildLandmarks, makeRoom, thin } from "./landmarks";
 import { buildScenery, type Scenery } from "./signs";
 import { TeamArea } from "./teamarea";
 import { buildTrees } from "./trees";
@@ -109,7 +109,7 @@ export class World {
    */
   async build(files: CourseFiles, net: Network | null, pause: () => Promise<void> = async () => {}): Promise<Place> {
     const { course, scenery } = files, r = this.renderer, hts = new Heights(files.terrain, course, files.fine), k = this.q.view, group = new THREE.Group(), holes = net && noHoles(), noise = this.noise;
-    let roads = cutRoads(files.roads, scenery.cuts), { trees: raw, buildings, water: sea } = files, sc = scenery; await pause(); /** The courses to draw, with the side streets and other roads that open into each. */ const rings = (net?.loops ?? [null]).map((loop) => ({ course: loop?.course ?? course, loop, joins: loop ? [...roads, ...openings(net!, loop)] : roads }));
+    let roads = cutRoads(files.roads, scenery.cuts), { trees: raw, buildings, water: sea } = files, sc = scenery; buildings = makeRoom(sc.landmarks, buildings, course); await pause(); /** The courses to draw, with the side streets and other roads that open into each. */ const rings = (net?.loops ?? [null]).map((loop) => ({ course: loop?.course ?? course, loop, joins: loop ? [...roads, ...openings(net!, loop)] : roads }));
     if (net) {
       await pause(); const clear = keepClear(net); await pause(); const free = keepClear(net, true); await pause(); roads = await ease(spareRoads(roads, net), pause); const u = course.d.treeUnit, keep: number[] = []; for (let i = 0; i < raw.length; i += 4) { if (i % 16000 === 0) await pause(); if (!free(raw[i] * u, raw[i + 1] * u)) keep.push(raw[i], raw[i + 1], raw[i + 2], raw[i + 3]); } raw = Int16Array.from(keep); await pause();
       const touches = (p: number[], n: number) => { for (let i = 0; i < p.length; i += n) if (clear(p[i], p[i + 1], 1)) return true; return false; }, over = (p: number[]) => { const xs = p.filter((_, i) => i % 2 === 0), zs = p.filter((_, i) => i % 2 === 1), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...zs), d = Math.max(...zs); for (const { street: q, mouth } of net.portals) for (let m = 6; m < Math.min(q.n, mouth + 95); m += 3) { const x = q.x[m], z = q.z[m]; if (x < a || x > b || z < c || z > d) continue; let on = false; for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) if (zs[i] > z !== zs[j] > z && x < ((xs[j] - xs[i]) * (z - zs[i])) / (zs[j] - zs[i]) + xs[i]) on = !on; if (on) return true; } return touches(p, 2); };
@@ -117,13 +117,13 @@ export class World {
     }
     const gaps: [Uint8Array, Uint8Array][] = []; for (const { course: c, loop, joins } of rings) { const g = await ease(mouths(c, joins), pause); if (loop) for (let i = 0; i < c.n; i++) if (!loop.alone(i)) g[0][i] = g[1][i] = SHARED; gaps.push(g); await pause(); }
     const water = await ease(buildWater(course, hts, this.sky.map, SUN, HAZE, holes), pause); water.light(this.sky.map, this.light); await pause();
-    const trees = await ease(buildTrees(raw, hts, this.q.range * 1.6 / k), pause); await pause();
+    const trees = await ease(buildTrees(thin(sc.landmarks, raw, course), hts, this.q.range * 1.6 / k), pause); await pause();
     const furs: Made<typeof buildFurniture>[] = []; for (const [i, { course: c }] of rings.entries()) { furs.push(await ease(buildFurniture(c, hts, gaps[i], this.race, i ? { boats: [], piers: [] } : sea, i ? files.second!.lights : sc.lights, !!net), pause)); await pause(); }
     const farm = buildFarm(sc, hts); await pause(); const houses = buildBuildings(buildings, rings.map((q) => q.course), noise); await pause();
     const aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t)), { fine } = files, near = fine && new Aerial(fine.photo.base, fine.photo.grid, fine.photo.size, (t) => r.initTexture(t), fine.photo.mid), ends = net?.portals.filter((p) => p.kind === "bridge").map((p) => { const q = p.street, e = q.n - 1; return [q.x[e] + (q.x[e] - q.x[e - 6]) * 30, q.z[e] + (q.z[e] - q.z[e - 6]) * 30] as [number, number]; }) ?? [];
     if (fine && near) aerial.also = { update: (x, z) => near.update(x, z), free: () => { near.free(); fine.veg.dispose(); } };
     const links = net && holes ? buildLinks(net, hts, noise, holes) : []; await pause(); const land = buildTerrain(course, hts, aerial, files.overview, files.veg, noise, holes, ends, near); await pause();
-    const stream = new Stream([...land.pieces, ...links, ...rings.flatMap(({ course: c }, i) => buildRoads(c, i ? [] : roads, gaps[i], noise, i ? files.second!.surfaces : sc.surfaces, i ? [] : sc.oneWay, !!net)), ...houses.pieces, ...furs.flatMap((f) => f.pieces), ...farm.pieces, ...buildScenery(sc, course, hts), ...buildLandmarks(sc.landmarks, buildings, course, hts)]); await pause();
+    const stream = new Stream([...land.pieces, ...links, ...rings.flatMap(({ course: c }, i) => buildRoads(c, i ? [] : roads, gaps[i], noise, i ? files.second!.surfaces : sc.surfaces, i ? [] : sc.oneWay, !!net)), ...houses.pieces, ...furs.flatMap((f) => f.pieces), ...farm.pieces, ...buildScenery(sc, course, hts), ...buildLandmarks(sc.landmarks, buildings, rings.map((q) => q.course), hts)]); await pause();
     group.add(land.far, water.mesh, houses.skyline, stream.group, trees.group, ...furs.map((f) => f.group), farm.group); const grass: Grass[] = [];
     if (this.quality !== "low") { const taken = net ? junctions(net) : () => false; for (const [i, { course: c }] of rings.entries()) { const g = new Grass(c, hts, gaps[i], i ? { veg: fine!.veg, ...fine!.photo } : { veg: files.veg, size: course.d.size, mid: [0, 0] }, taken); grass.push(g); group.add(g.mesh); } }
     // Layer 1 is what the water mirrors.

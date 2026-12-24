@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import type { Course } from "../sim/course";
+import { ARCH, ARENA, arena, BOLT } from "./arena";
 import type { Building } from "./buildings";
 import type { Heights } from "./ground";
 import { at, Shape } from "./instances";
-import { grow, lights, painted, slab } from "./signs";
+import { grow, painted, slab } from "./signs";
+import { SITE, stadium } from "./stadium";
 import type { Piece } from "./stream";
 
 /** Positions below are metres east and south of this point; a course with another origin shifts them. */
@@ -12,9 +14,24 @@ type P2 = [number, number];
 const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
 const glass = () => std({ color: 0x4d7482, roughness: 0.06, metalness: 0.65, flatShading: true }), WHITE = 0xf2f0ea;
 
-/** The places people know the waterfront by, each modelled for itself. */
-export function buildLandmarks(names: string[], list: Building[], course: Course, hts: Heights): Piece[] {
-  const o = course.d.origin, move = ([x, z]: P2): THREE.Vector2 => new THREE.Vector2((x / HOME.mx + HOME.lon - o.lon) * o.mx, -((-z / HOME.my + HOME.lat) - o.lat) * o.my), poly = (p: P2[]) => p.map(move), out: Piece[] = [];
+const mover = (course: Course) => { const o = course.d.origin; return ([x, z]: P2): THREE.Vector2 => new THREE.Vector2((x / HOME.mx + HOME.lon - o.lon) * o.mx, -((-z / HOME.my + HOME.lat) - o.lat) * o.my); };
+/** The map's buildings without the plain blocks that a landmark takes the place of. */
+export function makeRoom(names: string[], list: Building[], course: Course): Building[] {
+  if (names.includes("lightning")) return list.filter(({ p }) => { let x = 0, z = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; z += p[i + 1]; } x /= p.length / 2; z /= p.length / 2; return x < ARENA[0] || z < ARENA[1] || x > ARENA[2] || z > ARENA[3]; });
+  if (!names.includes("allang")) return list; const at2 = SITE.map(mover(course));
+  return list.filter(({ p }) => { let x = 0, z = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; z += p[i + 1]; } const n = p.length / 2; return !at2.some((c) => Math.hypot(x / n - c.x, z / n - c.y) < 12); });
+}
+
+/** The trees without those inside the arena, or between the road and the bolt on its plaza. */
+export function thin(names: string[], trees: Int16Array, course: Course): Int16Array {
+  if (!names.includes("lightning")) return trees; const u = course.d.treeUnit, ax = 2 * ARCH[0] - BOLT[0], az = 2 * ARCH[1] - BOLT[1], vx = BOLT[0] - ax, vz = BOLT[1] - az, l = vx * vx + vz * vz, keep: number[] = [];
+  for (let i = 0; i < trees.length; i += 4) { const x = trees[i] * u, z = trees[i + 1] * u, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / l)); if (Math.hypot(x - ax - vx * t, z - az - vz * t) > 13 && !(x > -112 && x < 36 && z > 9 && z < 162)) keep.push(trees[i], trees[i + 1], trees[i + 2], trees[i + 3]); }
+  return Int16Array.from(keep);
+}
+
+/** The places people know the waterfront by, each modelled for itself. The first course gives the frame, and nothing stands on any of them. */
+export function buildLandmarks(names: string[], list: Building[], courses: Course[], hts: Heights): Piece[] {
+  const move = mover(courses[0]), poly = (p: P2[]) => p.map(move), out: Piece[] = [];
   const solid = (s: Shape) => { const m = new THREE.Mesh(s.build(), painted()); m.castShadow = m.receiveShadow = true; return m; };
   const add = (name: string, at2: P2, r: number, make: () => THREE.Object3D) => { if (!names.includes(name)) return; const c = move(at2); out.push({ x: c.x, z: c.y, r, own: true, mirror: true, make }); };
   const find = (re: RegExp) => list.find((b) => b.n && re.test(b.n)), outline = (b: Building) => { const v: THREE.Vector2[] = []; for (let i = 0; i < b.p.length; i += 2) v.push(new THREE.Vector2(b.p[i], b.p[i + 1])); return v; };
@@ -86,11 +103,9 @@ export function buildLandmarks(names: string[], list: Building[], course: Course
     return solid(s);
   });
 
-  // ---- Al Lang Stadium: four floodlight masts and a green stand along the water side.
-  add("allang", [-1290, 5840], 95, () => {
-    const s = new Shape(), c = move([-1290, 5840]), y = Math.max(hts.at(c.x, c.y), 1);
-    for (const p of [[-1372, 5805], [-1242, 5762], [-1222, 5908], [-1346, 5926]] as P2[]) { const q = move(p), near = course.d.x.some((x, k) => Math.hypot(x - q.x, course.d.z[k] - q.y) < course.d.roadHalfWidth + 6); if (!near) lights(s, q.x, y, q.y, 36, Math.atan2(c.x - q.x, c.y - q.y)); } return solid(s);
-  });
+  // ---- Al Lang Stadium, between the two legs of the waterfront course.
+  if (names.includes("lightning")) out.push({ x: -35, z: 85, r: 110, own: true, mirror: true, make: () => arena(Math.max(hts.at(-112, 85), hts.at(-30, 164), 1.6), (x, z) => hts.at(x, z)) });
+  add("allang", [-1290, 5840], 95, () => { const c = move([-1290, 5840]), room = courses[0].d.roadHalfWidth + 6; return stadium(move, Math.max(hts.at(c.x, c.y), 1), (x, z) => hts.at(x, z), (x, z) => courses.some(({ d }) => d.x.some((q, k) => Math.hypot(q - x, d.z[k] - z) < room))); });
 
   // ---- Mahaffey Theater: the curved glass lobby facing the bay.
   add("mahaffey", [-1155, 5965], 30, () => { const g = new THREE.Group(), c = move([-1156, 5972]), y = Math.max(hts.at(c.x, c.y), 1), b = new THREE.CylinderGeometry(15, 15, 17, 22, 5), s = new Shape(), m = new THREE.Mesh(b, glass()); m.position.set(c.x, y + 8.5, c.y); m.castShadow = true; g.add(m); for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283; s.add(new THREE.BoxGeometry(0.22, 17.4, 0.22), WHITE, at(c.x + Math.sin(a) * 15.05, y + 8.7, c.y + Math.cos(a) * 15.05)); } s.add(new THREE.CylinderGeometry(16.6, 16.6, 0.8, 28), WHITE, at(c.x, y + 17.4, c.y)); g.add(solid(s)); return g; });
