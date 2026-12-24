@@ -64,11 +64,11 @@ See [docs/PLAN.md](docs/PLAN.md) for the roadmap, [docs/RACING.md](docs/RACING.m
 
 Map data © OpenStreetMap contributors (ODbL). Aerial photos: USGS / USDA NAIP. Elevation: USGS 3DEP. Riders are based on the [MakeHuman](http://www.makehumancommunity.org) body model (CC0). Surface photos: [Poly Haven](https://polyhaven.com) (CC0). Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0).
 
-This is a personal, unofficial project. The company and bicycle names on the boards, banners and bikes are there for local colour, in plain type. None of those companies sponsor or endorse it.
+This is a personal, unofficial project. The company and bicycle names on the boards, banners, jerseys, team buses and bikes are there for local colour, in plain type. None of those companies sponsor or endorse it.
 
 ## Emblems and logos
 
-Team emblems are drawn for this project and live in `public/emblems/`. The Lakewood jersey uses the school's real logo, and sponsor boards can use real ones too. Those belong to their owners, so they stay in `public/logos/`, which git ignores; without a file, the name shows instead. To add some, put the pictures in a folder, name each `lakewood` or after the sponsor, and run:
+Team emblems are drawn for this project and live in `public/emblems/`. The Lakewood jersey uses the school's real logo, and sponsor boards, jerseys and team buses can use real ones too. Those belong to their owners, so they stay in `public/logos/`, which git ignores; without a file, the name shows instead. To add some, put the pictures in a folder, name each `lakewood` or after the sponsor, and run:
 
     python -I tools/prep_logos.py <folder> public/logos            (jerseys)
     python -I tools/prep_logos.py <folder> public/logos --boards   (sponsor boards)

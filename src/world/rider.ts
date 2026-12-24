@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import type { Kit } from "./kits";
-import { fitLogo, logo, picture } from "./logos";
+import { fitLogo, isTall, logo, picture, sponsorArt } from "./logos";
 import { paint, paintSleeve } from "./patterns";
-import { teamInfo } from "./teams";
+import { teamInfo, lines } from "./teams";
 
 /** The rider's body: MakeHuman's CC0 mesh, posed and dressed by tools/build_rider.py. */
 export const RIDER_BONES = ["pelvis", "waist", "chest", "neck", "head", "clavL", "clavR", "thighL", "thighR", "shinL", "shinR", "footL", "footR", "upperL", "upperR", "foreL", "foreR", "handL", "handR"] as const;
@@ -49,13 +49,19 @@ function jersey(k: Kit): THREE.CanvasTexture {
   // The print bunches up towards the spine and the zip, so what sits there is drawn half as wide again.
   const wide = (x: number, y: number, draw: () => void) => { g.save(); g.translate(x, y); g.scale(1.55, 1); draw(); g.restore(); };
   if (k.pattern) {
-    g.lineJoin = "round"; const team = teamInfo(k.id), s = team?.sponsor, make = (team?.bike ?? "").toUpperCase(), rim = k.edge ?? k.base;
+    g.lineJoin = "round"; const team = teamInfo(k.id), s = team?.sponsor, two = team?.second, make = (team?.bike ?? "").toUpperCase(), rim = k.edge ?? k.base;
     // The bike maker is lettered on the chest, back and low on both sides. A title sponsor takes the largest place and the town moves up.
     const main = (x: number, v: number, w: number, px: number) => { if (!s) { wide(x, Y(v), () => word(k.short, 0, 0, w, px, k.text, k.edge)); return; } wide(x, Y(v + 0.075), () => word(k.short, 0, 0, w, px * 0.55, k.text, rim)); board(x, v, w, px); };
-    const board = (x: number, v: number, w: number, px: number, art?: HTMLImageElement) => wide(x, Y(v), () => { g.fillStyle = s!.colors[0]; g.fillRect(-w / 2 - 8, -px * 0.62, w + 16, px * 1.24); if (art) fitLogo(g, art, 0, 0, w, px * 1.1); else word(s!.name.toUpperCase(), 0, 1, w, px, s!.colors[1]); });
+    const board = (x: number, v: number, w: number, px: number, art?: HTMLCanvasElement, q = s!) => wide(x, Y(v), () => {
+      const h = px * 1.24, mark = art && isTall(art) ? Math.min(w * 0.36, (h * 0.94 * art.width) / art.height) : 0, t = lines(q.name); g.fillStyle = q.colors[0]; g.beginPath(); g.roundRect(-w / 2 - 8, -h / 2, w + 16, h, 6); g.fill();
+      if (art) fitLogo(g, art, mark ? (mark - w) / 2 : 0, 0, mark || w, h * 0.94);
+      if (!art || mark) t.forEach((l, n) => word(l, mark ? mark / 2 + 2 : 0, 1 + (n - (t.length - 1) / 2) * px * 0.56, w - (mark ? mark + 4 : 0), t.length > 1 ? px * 0.56 : px, q.colors[1]));
+    });
     const places: [number, number, number, number][] = [[0, 0.745, 150, 32], [1024, 0.745, 150, 32], [512, 0.735, 178, 42]]; for (const p of places) main(...p);
     for (const [x, v, w, px] of [[0, 0.665, 120, 15], [1024, 0.665, 120, 15], [512, 0.65, 130, 18], [205, 0.33, 118, 21], [819, 0.33, 118, 21]]) wide(x, Y(v), () => word(make, 0, 0, w, px, k.text, rim));
-    if (s?.logo) void logo(s.logo).then((art) => { if (art) { for (const [x, v, w, px] of places) board(x, v, w, px, art); t.needsUpdate = true; } });
+    // The second sponsor sits low on the back beside the race number, on the stomach and under the arms.
+    const small: [number, number, number, number][] = [[573, 0.2, 101, 40], [0, 0.27, 120, 32], [1024, 0.27, 120, 32], [205, 0.24, 104, 28], [819, 0.24, 104, 28]]; if (two) { for (const [x, v, w, px] of small) board(x, v, w, px, undefined, two); if (two.logo) void sponsorArt(two.logo).then((art) => { if (art) { for (const [x, v, w, px] of small) board(x, v, w, px, art, two); t.needsUpdate = true; } }); }
+    if (s?.logo) void sponsorArt(s.logo).then((art) => { if (art) { for (const [x, v, w, px] of places) board(x, v, w, px, art); t.needsUpdate = true; } });
   }
   else { word(k.short, 512, Y(0.555), 230, 50, k.text); word(k.short, 0, Y(0.58), 190, 40, k.text); word(k.short, 1024, Y(0.58), 190, 40, k.text); word("TOUR OF TAMPA BAY", 512, Y(0.44), 180, 17, k.text); }
   // side panels, pocket seams, zip
