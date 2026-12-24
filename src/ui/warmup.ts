@@ -29,7 +29,7 @@ export async function warmUp(root: HTMLElement, m: WarmUp): Promise<void> {
     const place = m.area.places[i], home = m.area.places[0]?.bay; if (!place || Math.hypot(place.bay.x - home.x, place.bay.z - home.z) > 32) continue; const list = i ? team.riders : [...team.riders].sort((a, b) => +(b.r === m.me) - +(a.r === m.me));
     list.slice(0, place.stands.length).forEach((q, n) => {
       const s = place.stands[n], r: RiderState = { ...q.r, s: 0, v: 0, power: 0, cadence: 0, tuck: 0, lateral: 0, lateralGoal: 0, draft: 0, grade: 0, fatigue: 0, gone: false, braking: false, x: s.x, z: s.z, pose: { ...q.r.pose, x: s.x, y: s.y - 0.028, z: s.z, tx: s.tx, tz: s.tz, curv: 0 } };
-      world.addRider(r, m.kitOf(q, team), m.bikeOf(q, team), m.looks.get(q.r.id), team.kit, m.trial).parked = true; if (q.r === m.me) me = r; else crew.push({ r, q: Math.random() * 60, base: 0.45 + Math.random() * 0.25 });
+      world.addRider(r, m.kitOf(q, team), m.bikeOf(q, team), m.looks.get(q.r.id), team.kit, m.trial && q.r !== m.me).parked = true; if (q.r === m.me) me = r; else crew.push({ r, q: Math.random() * 60, base: 0.45 + Math.random() * 0.25 });
     });
     // Dressing a team takes a moment, so the page gets a turn after each one.
     await new Promise((r) => setTimeout(r));
