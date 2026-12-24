@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Course } from "../sim/course";
+import { ARCH, ARENA, arena, BOLT } from "./arena";
 import type { Building } from "./buildings";
 import type { Heights } from "./ground";
 import { at, Shape } from "./instances";
@@ -16,8 +17,16 @@ const glass = () => std({ color: 0x4d7482, roughness: 0.06, metalness: 0.65, fla
 const mover = (course: Course) => { const o = course.d.origin; return ([x, z]: P2): THREE.Vector2 => new THREE.Vector2((x / HOME.mx + HOME.lon - o.lon) * o.mx, -((-z / HOME.my + HOME.lat) - o.lat) * o.my); };
 /** The map's buildings without the plain blocks that a landmark takes the place of. */
 export function makeRoom(names: string[], list: Building[], course: Course): Building[] {
+  if (names.includes("lightning")) return list.filter(({ p }) => { let x = 0, z = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; z += p[i + 1]; } x /= p.length / 2; z /= p.length / 2; return x < ARENA[0] || z < ARENA[1] || x > ARENA[2] || z > ARENA[3]; });
   if (!names.includes("allang")) return list; const at2 = SITE.map(mover(course));
   return list.filter(({ p }) => { let x = 0, z = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; z += p[i + 1]; } const n = p.length / 2; return !at2.some((c) => Math.hypot(x / n - c.x, z / n - c.y) < 12); });
+}
+
+/** The trees without those inside the arena, or between the road and the bolt on its plaza. */
+export function thin(names: string[], trees: Int16Array, course: Course): Int16Array {
+  if (!names.includes("lightning")) return trees; const u = course.d.treeUnit, ax = 2 * ARCH[0] - BOLT[0], az = 2 * ARCH[1] - BOLT[1], vx = BOLT[0] - ax, vz = BOLT[1] - az, l = vx * vx + vz * vz, keep: number[] = [];
+  for (let i = 0; i < trees.length; i += 4) { const x = trees[i] * u, z = trees[i + 1] * u, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / l)); if (Math.hypot(x - ax - vx * t, z - az - vz * t) > 13 && !(x > -112 && x < 36 && z > 9 && z < 162)) keep.push(trees[i], trees[i + 1], trees[i + 2], trees[i + 3]); }
+  return Int16Array.from(keep);
 }
 
 /** The places people know the waterfront by, each modelled for itself. */
@@ -95,6 +104,7 @@ export function buildLandmarks(names: string[], list: Building[], course: Course
   });
 
   // ---- Al Lang Stadium, between the two legs of the waterfront course.
+  if (names.includes("lightning")) out.push({ x: -35, z: 85, r: 110, own: true, mirror: true, make: () => arena(Math.max(hts.at(-112, 85), hts.at(-30, 164), 1.6), (x, z) => hts.at(x, z)) });
   add("allang", [-1290, 5840], 95, () => { const c = move([-1290, 5840]), room = course.d.roadHalfWidth + 6; return stadium(move, Math.max(hts.at(c.x, c.y), 1), (x, z) => hts.at(x, z), (x, z) => course.d.x.some((q, k) => Math.hypot(q - x, course.d.z[k] - z) < room)); });
 
   // ---- Mahaffey Theater: the curved glass lobby facing the bay.

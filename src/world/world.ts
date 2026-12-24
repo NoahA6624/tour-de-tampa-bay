@@ -24,7 +24,7 @@ import { aimGlow, buildSky, glowingFog, HAZE, lightFor, SUN } from "./sky";
 import { clock, loadSurfaces, rain, wet } from "./surfaces";
 import { NEAR, Stream } from "./stream";
 import { buildFarm } from "./farm";
-import { buildLandmarks, makeRoom } from "./landmarks";
+import { buildLandmarks, makeRoom, thin } from "./landmarks";
 import { buildScenery, type Scenery } from "./signs";
 import { TeamArea } from "./teamarea";
 import { buildTrees } from "./trees";
@@ -110,7 +110,7 @@ export class World {
     }
     const gaps = await ease(mouths(course, joins), pause); await pause();
     const water = await ease(buildWater(course, hts, this.sky.map, SUN, HAZE, holes), pause); water.light(this.sky.map, this.light); await pause();
-    const trees = await ease(buildTrees(raw, hts, this.q.range * 1.6 / k), pause); await pause();
+    const trees = await ease(buildTrees(thin(sc.landmarks, raw, course), hts, this.q.range * 1.6 / k), pause); await pause();
     const fur = await ease(buildFurniture(course, hts, gaps, this.race, sea, sc.lights, !!net), pause); await pause();
     const farm = buildFarm(sc, hts); await pause(); const houses = buildBuildings(buildings, course, noise); await pause();
     const aerial = new Aerial(files.base, course.d.aerial, course.d.size, (t) => r.initTexture(t)), ends = net?.portals.filter((p) => p.kind === "bridge").map((p) => { const q = p.street, e = q.n - 1; return [q.x[e] + (q.x[e] - q.x[e - 6]) * 30, q.z[e] + (q.z[e] - q.z[e - 6]) * 30] as [number, number]; }) ?? [];

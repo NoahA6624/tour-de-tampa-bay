@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { at, Shape } from "./instances";
+import { fitLogo, inked, logo } from "./logos";
 import { lights, painted } from "./signs";
 
-/** Al Lang Stadium: the white roof that sweeps round the corner of the old ballpark, its gold and grey seats, the ribs behind it, the bleachers across the field and the outfield wall. */
+/** Al Lang Stadium: the white roof with its painted slogan that sweeps round the corner of the old ballpark, its gold and grey seats, the ribs behind it, the bleachers across the field and the outfield wall. */
 type P2 = [number, number];
 /** Back of the main stand from its western end round to the eastern one, and the front row opposite each point. */
 const BACK: P2[] = [[-1359, 5800], [-1346, 5787], [-1332, 5774], [-1320, 5765], [-1308, 5757.5], [-1295, 5754.5], [-1283, 5756.5], [-1271, 5761.5], [-1258, 5771], [-1246, 5782], [-1234, 5793]];
@@ -64,12 +65,14 @@ export function stadium(move: (p: P2) => THREE.Vector2, y: number, ground: (x: n
   const solid = new THREE.Mesh(s.build(), painted()); solid.castShadow = solid.receiveShadow = true; group.add(solid);
 
   // Lettering: green on the white of the roof, white on the street banner and over the bleachers. One picture holds it all.
-  const pic = document.createElement("canvas"); pic.width = 2048; pic.height = 512; const g = pic.getContext("2d")!; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#f6f5f0"; g.fillRect(0, 0, 2048, 170);
+  const pic = document.createElement("canvas"); pic.width = 4096; pic.height = 1024; const g = pic.getContext("2d")!; g.scale(2, 2); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#f6f5f0"; g.fillRect(0, 0, 2048, 170);
   const say = (t: string, x: number, v: number, px: number, col: string, wide: number) => { g.font = `italic 900 ${px}px "Arial Black", Arial, sans-serif`; g.fillStyle = col; g.fillText(t, x, v, wide); };
-  say("ROWDIES", 330, 88, 118, "#0f6b3a", 520); say("AL LANG STADIUM", 1024, 88, 96, "#0f6b3a", 760); say("ROWDIES", 1718, 88, 118, "#0f6b3a", 520);
+  say("ROWDIES", 330, 88, 118, "#0f6b3a", 520); say("WE STAND FOR SOCCER", 1024, 88, 92, "#0f6b3a", 840); say("ROWDIES", 1718, 88, 118, "#0f6b3a", 520);
   g.fillStyle = "#f3bf2c"; g.fillRect(0, 171, 2048, 170); g.fillStyle = "#0f6b3a"; g.fillRect(0, 171, 2048, 18); g.fillRect(0, 323, 2048, 18); for (const x of [512, 1536]) say("AL LANG STADIUM", x, 260, 118, "#0b5630", 940);
   g.fillStyle = "#0c5a31"; g.fillRect(0, 342, 2048, 170); say("AL LANG STADIUM", 640, 430, 124, "#ffffff", 1100); say("ST. PETE", 1660, 430, 124, "#f3bf2c", 640);
   const map = new THREE.CanvasTexture(pic); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; const p: number[] = [], uv: number[] = [];
+  // The real club crest takes the place of the lettering where this computer has it.
+  void logo("Tampa Bay Rowdies").then((crest) => { if (!crest) return; g.fillStyle = "#f6f5f0"; g.fillRect(40, 0, 560, 170); g.fillRect(1448, 0, 560, 170); const green = inked(crest, "#0f6b3a"); fitLogo(g, green, 330, 85, 400, 160); fitLogo(g, green, 1718, 85, 400, 160); g.fillStyle = "#0c5a31"; g.fillRect(1300, 344, 748, 168); fitLogo(g, inked(crest, "#ffffff"), 1660, 428, 520, 156); map.needsUpdate = true; });
   /** One strip of the picture laid between two lines round the stand, read from the side it faces. */
   const print = (lo: At, hi: At, v0: number, v1: number, from: number, to: number, flip: boolean) => { for (let i = from; i < to; i++) { let e = (i - from) / (to - from), f = (i + 1 - from) / (to - from); if (flip) [e, f] = [1 - e, 1 - f]; const w = [spot(i, ...lo(i)), spot(i + 1, ...lo(i + 1)), spot(i + 1, ...hi(i + 1)), spot(i, ...hi(i))] as const; quad(p, w[0], w[1], w[2], w[3]); uv.push(e, v0, f, v0, f, v1, e, v0, f, v1, e, v1); } };
   const across = (t: number, shift: number): At => (i) => { const [u, h] = root(i), [v, k] = inner(i); return [u + (v - u) * t - 0.004, h + (k - h) * t - shift]; };
