@@ -1,5 +1,6 @@
 import { square } from "./steps";
 import * as THREE from "three";
+import { asGround } from "./detail";
 import type { Course } from "../sim/course";
 import type { Aerial } from "./aerial";
 import type { Light } from "./sky";
@@ -59,7 +60,7 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
   const mats = new Map<string, { map: THREE.Texture; mat: THREE.MeshStandardMaterial }>();
   const material = (tile: number, from = aerial, plants = veg, size = [sx, sz], mid = [0, 0]) => {
     const key = `${from.base}${tile}`, map = from.get(tile)!, old = mats.get(key); if (old?.map === map) return old.mat; old?.mat.dispose();
-    const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95 });
+    const m = asGround(new THREE.MeshStandardMaterial({ map, roughness: 0.95 }));
     m.onBeforeCompile = (s) => {
       useSurfaces(s); s.uniforms.veg = { value: plants }; s.uniforms.noiseMap = { value: noise }; s.uniforms.size = { value: new THREE.Vector2(...size) }; s.uniforms.mid = { value: new THREE.Vector2(...mid) };
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;");
@@ -109,14 +110,14 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
   const coarse = sheet(0, W - 1, 0, H - 1, 6, (u, v) => [u, 1 - v]);
   if (coarse) {
     coarse.addEventListener("dispose", () => mask.dispose());
-    const m = new THREE.MeshStandardMaterial({ map: overview, roughness: 0.95 });
+    const m = asGround(new THREE.MeshStandardMaterial({ map: overview, roughness: 0.95 }));
     // The coarse sheet steps aside wherever the detailed ground is loaded.
     m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; if (holes) s.uniforms.holes = holes.ground; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D mask;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "")).replace("#include <map_fragment>", (holes ? holeTest("holes", HOLES.ground, 6.2, "vWorld.xz") : "") + "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
     m.customProgramCacheKey = () => (holes ? "coarse-open" : "coarse");
     g.add(new THREE.Mesh(coarse, m));
   }
   // The mainland carries on beyond the mapped area.
-  const far = new THREE.MeshStandardMaterial({ color: 0x4d5a3c, roughness: 1 });
+  const far = asGround(new THREE.MeshStandardMaterial({ color: 0x4d5a3c, roughness: 1 }));
   for (const [x, z, w, d] of [[-sx / 2 - 3000, 0, 6000, sz + 9000], [-sx / 4, sz / 2 + 2500, sx / 2, 5000], [-sx / 8, -sz / 2 - 2500, sx * 0.75, 5000]]) {
     if (sea.some(([a, b]) => Math.abs(a - x) < w / 2 && Math.abs(b - z) < d / 2)) continue;      // a bridge crosses the water here
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4, d), far); m.position.set(x, 0.4, z); g.add(m);
@@ -162,13 +163,19 @@ export function* buildWater(course: Course, hts: Heights, sky: THREE.Texture, su
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   // Where the water is, in squares of 100 m: far inland there is nothing to mirror, so that view is not drawn at all.
   const wet = new Set<number>(); for (let j = 0; j < H; j += 2) { if (j % 64 === 0) yield; const b = Math.floor(((j / (H - 1) - 0.5) * sz) / 100); for (let i = 0; i < W; i += 2) if (hts.cm[j * W + i] < 0) wet.add(square(Math.floor(((i / (W - 1) - 0.5) * sx) / 100), b)); }
-  let px = 1e9, pz = 1e9, near = true;
-  const byWater = (x: number, z: number) => { if (!wet.size) return false; if (Math.hypot(x - px, z - pz) < 50) return near; px = x; pz = z; near = false; const a = Math.floor(x / 100), b = Math.floor(z / 100); for (let i = a - 12; i <= a + 12 && !near; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(square(i, j))) { near = true; break; } return near; };
+  let px = 1e9, pz = 1e9; const pools: number[] = [];   // middles of the wet squares within 1.2 km
+  /** Whether any water is in front of the camera. Looking inland, the mirror is not drawn either. */
+  const inView = (x: number, z: number, dx: number, dz: number, half: number) => {
+    if (!wet.size) return false; const a = Math.floor(x / 100), b = Math.floor(z / 100);
+    if (Math.hypot(x - px, z - pz) >= 50) { px = x; pz = z; pools.length = 0; for (let i = a - 12; i <= a + 12; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(square(i, j))) pools.push((i + 0.5) * 100, (j + 0.5) * 100); }
+    const h = Math.hypot(dx, dz); if (h < 0.5) return pools.length > 0;   // looking steeply up or down
+    for (let i = 0; i < pools.length; i += 2) { const u = pools[i] - x, v = pools[i + 1] - z, d = Math.hypot(u, v); if (d < 150 || Math.acos(Math.max(-1, Math.min(1, (u * dx + v * dz) / d / h))) < half + Math.asin(75 / d)) return true; } return false;
+  };
   return {
     mesh, mist(f: number) { uniforms.fog.value = f; }, free() { target.dispose(); shore.dispose(); mesh.geometry.dispose(); mat.dispose(); }, light(map: THREE.Texture, l: Light) { uniforms.sky.value = map; uniforms.fog.value = l.fog; uniforms.glint.value.copy(l.sun).multiplyScalar((l.power / 4.4) * (1 - l.gloom)); }, tick: (t: number) => { uniforms.t.value = t; },
     /** Draws the upside-down view on every second frame; ripples hide the difference. */
     reflect(r: THREE.WebGLRenderer, scene: THREE.Scene, c: THREE.PerspectiveCamera) {
-      if (!byWater(c.position.x, c.position.z)) { uniforms.useMirror.value = 0; return; }
+      c.getWorldDirection(look); if (!inView(c.position.x, c.position.z, look.x, look.z, Math.atan(Math.tan((c.fov * Math.PI) / 360) * Math.hypot(1, c.aspect)))) { uniforms.useMirror.value = 0; return; }
       odd = !odd; if (!odd && uniforms.useMirror.value) return; uniforms.useMirror.value = 1;
       cam.fov = c.fov; cam.aspect = c.aspect; cam.near = 1; cam.far = 3500; cam.updateProjectionMatrix(); c.getWorldDirection(look); cam.position.copy(c.position).setY(-c.position.y); up.set(0, 1, 0).applyQuaternion(c.quaternion); cam.up.set(up.x, -up.y, up.z); look.y *= -1; cam.lookAt(look.add(cam.position)); cam.updateMatrixWorld();
       vp.multiplyMatrices(bias, cam.projectionMatrix).multiply(cam.matrixWorldInverse);

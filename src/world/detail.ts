@@ -1,7 +1,21 @@
 import * as THREE from "three";
 
+/**
+ * The order things are drawn in. What usually stands in front goes first, so the card does not spend time on ground, roads and
+ * trees that end up hidden behind it. The picture is the same in any order.
+ */
+export const ORDER = { rider: -1, far: 1, ground: 2 };
+/** Marks a material as ground, so everything made of it is drawn last. */
+export const asGround = <T extends THREE.Material>(m: T): T => { m.userData.ground = true; return m; };
+export const orderGround = (o: THREE.Object3D) => o.traverse((q) => { const m = (q as THREE.Mesh).material as THREE.Material | undefined; if (m?.userData?.ground) q.renderOrder = ORDER.ground; });
+
 /** Simple stand-ins that cast shadows for detailed models. Only the shadow camera sees this layer. */
 export const SHADOW_LAYER = 2;
+/** Waits until the next frame has been drawn. In a hidden tab nothing is drawn and timers are held back, so it goes straight on there. */
+export const breath = (ms = 0) => new Promise<void>((r) => {
+  const now = () => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }; if (document.hidden) { now(); return; }
+  const hid = () => { if (document.hidden) { document.removeEventListener("visibilitychange", hid); now(); } }; document.addEventListener("visibilitychange", hid); requestAnimationFrame(() => { document.removeEventListener("visibilitychange", hid); setTimeout(r, ms); });
+});
 
 /** Shadow materials for riders and for repeated objects. Sharing one between both makes three.js set it up again at every switch. */
 export const SKIN_SHADOW = new THREE.MeshDepthMaterial(), COPY_SHADOW = new THREE.MeshDepthMaterial();

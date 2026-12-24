@@ -102,7 +102,9 @@ export function paintwork(map?: THREE.Texture): THREE.MeshPhysicalMaterial {
   if (!map && !blank) { blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; } const sheet = { value: map ?? blank! };
   m.onBeforeCompile = (s) => {
     s.uniforms.sheet = sheet;
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 finish; varying vec4 vFin; varying vec2 vSheet; varying vec3 vRest;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFin=finish; vSheet=uv; vRest=position;");
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 finish; varying vec4 vFin; varying vec2 vSheet; varying vec3 vRest;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvFin=finish; vSheet=uv; vRest=position;")
+      // Every point of a bike hangs on one bone, so there is nothing to blend.
+      .replace("#include <skinbase_vertex>", "#ifdef USE_SKINNING\nmat4 joint=getBoneMatrix(skinIndex.x);\n#endif").replace("#include <skinnormal_vertex>", "#ifdef USE_SKINNING\nobjectNormal=mat3(joint)*objectNormal;\n#endif").replace("#include <skinning_vertex>", "#ifdef USE_SKINNING\ntransformed=(joint*vec4(transformed,1.)).xyz;\n#endif");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D sheet; varying vec4 vFin; varying vec2 vSheet; varying vec3 vRest; float inkA;").replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
       vec4 word=texture2D(sheet,max(vSheet,0.)); inkA=vSheet.x>=0.?word.a:0.;
       float fine=length(fwidth(vRest));

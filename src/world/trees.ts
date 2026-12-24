@@ -2,7 +2,7 @@ import { keep } from "./steps";
 import * as THREE from "three";
 import { rng } from "../sim/profiles";
 import type { Heights } from "./ground";
-import { Scatter, type Spot } from "./instances";
+import { Scatter, type Spot, refresh } from "./instances";
 import { bark } from "./surfaces";
 
 /** Columns of the texture atlas. */
@@ -240,5 +240,5 @@ export function* buildTrees(raw: Int16Array, hts: Heights, shade: number) {
     () => set(11, () => snag(true), () => snag(false), 90, 700, 60, 120),
   ]) { sets.push(...some()); yield; }
   sets.forEach((s) => s.addTo(g));
-  return { group: g, /** What the water reflects: the woods behind are left out, as the ripples hide them. */ mirrored: sets.filter((s) => s.mirrored).flatMap((s) => s.meshes), tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; for (const s of sets) s.update(cam, dx, dz, k); } };
+  return { group: g, /** What the water reflects: the woods behind are left out, as the ripples hide them. */ mirrored: sets.filter((s) => s.mirrored).flatMap((s) => s.meshes), tick(t: number, cam: THREE.Vector3, dx: number, dz: number, k: number) { time.value = t; refresh(sets, cam, dx, dz, k); } };
 }

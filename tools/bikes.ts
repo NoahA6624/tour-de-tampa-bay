@@ -41,7 +41,7 @@ function show() {
   if (state.rider !== "0") {
     // rider: 1 sitting, 2 low, 3 standing, 4 in the drops.
     const me = makeRider(0, "", { massKg: 72, heightM: 1.8 }, b.id), c = new Cyclist(me, kitById(state.team || "stpete"), 1, noise, look, undefined, undefined, true), o = c as unknown as Record<string, number> & { pose(a: number, dt: number): void }; Object.assign(o, { low: state.rider === "2" ? 1 : 0, stand: state.rider === "3" ? 1 : 0, drops: state.rider === "4" ? 1 : 0 }); o.pose(Number(get("angle", "1.9")), 0);
-    const bits = (c as unknown as { bits: { mesh: THREE.Mesh; levels: (THREE.BufferGeometry | null)[] }[] }).bits; for (const p of bits) { const g = p.levels[level]; p.mesh.visible = !!g; if (g) p.mesh.geometry = g; } c.firstPerson = state.view === "eyes"; model = c.group as THREE.Group; model.scale.setScalar(1); sun.shadow.camera.layers.enable(SHADOW_LAYER);
+    c.show(level); c.firstPerson = state.view === "eyes"; model = c.group as THREE.Group; model.scale.setScalar(1); sun.shadow.camera.layers.enable(SHADOW_LAYER);
   } else {
     const P = palette(look), coat = paintwork(made.sheet.picture(P, 2048)), put = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { const m = new THREE.Mesh(repaint(g, P), coat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; model.add(m); return m; }, a = 1.9;
     put(made.bike[level], 0, 0, 0); put(made.front[level], 0, 0.335, made.axles.front); put(made.rear[level], 0, 0.335, made.axles.rear); put(made.crank[level], 0, 0.27, 0).rotation.x = a; if (level < 2) for (const s of [1, -1]) put(made.pedal[level], s * 0.11, 0.27 - s * Math.cos(a) * CRANK, -s * Math.sin(a) * CRANK);

@@ -1,5 +1,6 @@
 import { square, type Steps } from "./steps";
 import * as THREE from "three";
+import { asGround } from "./detail";
 import type { Course, Pose } from "../sim/course";
 import type { SideRoad } from "./ground";
 import { bounds, type Piece } from "./stream";
@@ -89,7 +90,7 @@ const SURFACES = 6;
 const stretches = (list: [number, number][]) => { if (list.length > SURFACES) throw new Error(`more than ${SURFACES} stretches of one surface`); return Array.from({ length: SURFACES }, (_, i) => (list[i] ? new THREE.Vector2(list[i][0] * 1000, list[i][1] * 1000) : new THREE.Vector2(1, 0))); };
 
 export function roadMaterial(noise: THREE.Texture, color: number, marked: { hw: number; len: number; brick: THREE.Vector2[]; trail: THREE.Vector2[] } | null): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: marked ? -4 : -2, polygonOffsetUnits: marked ? -4 : -2 });
+  const m = asGround(new THREE.MeshStandardMaterial({ color, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: marked ? -4 : -2, polygonOffsetUnits: marked ? -4 : -2 }));
   m.onBeforeCompile = (s) => {
     useSurfaces(s); const none = stretches([]); s.uniforms.noiseMap = { value: noise }; s.uniforms.brickAt = { value: marked?.brick ?? none }; s.uniforms.trailAt = { value: marked?.trail ?? none }; s.uniforms.hw = { value: marked?.hw ?? 0 }; s.uniforms.len = { value: marked?.len ?? 0 };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 road; varying vec3 vRoad, vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = road; vWorld = position;");
@@ -131,7 +132,7 @@ export function cutRoads(roads: SideRoad[], cuts: [number, number, number][] = [
 
 /** Kerb, grass and pavement, coloured by vertex. */
 export function vergeMaterial() {
-  const kerb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  const kerb = asGround(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
   kerb.onBeforeCompile = (s) => {
     useSurfaces(s);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;");

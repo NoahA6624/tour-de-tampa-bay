@@ -81,7 +81,7 @@ const TT2: BikeSpec = {
     ] },
   computer: [580, 672],
   wheels: { front: SES100, rear: DISC }, gears: { maker: "shimano", rings: [64], cassette: CASSETTE.shimano, solid: true },
-  bottles: [{ from: [-6, 164], to: [138, 232], aero: [50, 80], cage: INK.raw }],
+  bottles: [{ from: [-6, 164], to: [138, 232], aero: [50, 80], cage: INK.raw, cradle: true }],
 };
 
 export const COLNAGO: Record<string, BikeSpec> = { "tt2": TT2 };
