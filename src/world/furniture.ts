@@ -11,13 +11,14 @@ import type { Light } from "./signs";
 import { drawBoard, sponsorsFor } from "./sponsors";
 import { buildViaducts, type Viaduct } from "./viaduct";
 import type { Piece } from "./stream";
+import { fitFont } from "./fit";
 
 const INK = "#062b33";
 export const HEAD = "italic 900 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
 
 export function fit(g: CanvasRenderingContext2D, text: string, font: string, max: number, px: number) {
   const f = (s: number) => { const m = /^(italic )?(\d+) (.*)$/.exec(font)!; return `${m[1] ?? ""}${m[2]} ${s}px ${m[3]}`; };
-  do { g.font = f(px); px -= 2; } while (g.measureText(text).width > max && px > 10);
+  fitFont(g, [text], f, px, max, 10);
 }
 function boards(where?: string): THREE.CanvasTexture {
   const c = document.createElement("canvas"), W = 1024, H = 352; c.width = W; c.height = H * sponsorsFor(where).length;
