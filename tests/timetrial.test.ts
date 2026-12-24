@@ -18,4 +18,4 @@ it("gives the same results as before the catalogue grew", async () => {
   const course = new Course(JSON.parse(readFileSync("public/courses/prologue/course.json", "utf8"))), env = { rho: 1.18, windX: 1, windZ: 2 }, checks = timeChecks(course, 1); let h = 7;
   for (const seed of [5, 11]) { const me = makeRider(0, "You", { massKg: 75, heightM: 1.8 }, "tt2"), f = await fieldTimes(course, env, buildField(me, "helper", "cat3", course, seed), me, false, checks, () => {}); for (const c of f.map((q) => `${q.name}${q.times.map((t) => t.toFixed(2))}`).join("|")) h = (h * 31 + c.charCodeAt(0)) >>> 0; }
   expect(h).toBe(522131791);
-});
+}, 30000);

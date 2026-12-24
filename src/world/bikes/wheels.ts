@@ -32,7 +32,7 @@ const between = (p: [number, number][], x: number) => { if (x <= p[0][0]) return
 
 /** A wheel around its own axle, turning part and all: tyre, rim, spokes, hub and brake rotor; with `cassette` the sprockets too. */
 export function buildWheel(s: Skin, w: Wheel, o: { rear: boolean; level: number; sheet: Sheet; rotor: Rotor | null; cassette: number[] | null }) {
-  const L = o.level, seg = [72, 40, 26][L], tau = Math.PI * 2, wide = (w.tyre?.wide ?? 29) * MM, r = wide / 2, tread = w.tyre?.tread ?? INK.tread, wall = w.tyre?.wall ?? tread, half = w.width / 2, edge = EDGE * MM, round = (a: number, rad: number, x: number) => V(x, Math.cos(a) * rad, Math.sin(a) * rad);
+  const L = o.level, seg = [72, 40, 30][L], tau = Math.PI * 2, wide = (w.tyre?.wide ?? 29) * MM, r = wide / 2, tread = w.tyre?.tread ?? INK.tread, wall = w.tyre?.wall ?? tread, half = w.width / 2, edge = EDGE * MM, round = (a: number, rad: number, x: number) => V(x, Math.cos(a) * rad, Math.sin(a) * rad);
   // Tyre: tread and side walls, each with a clean edge between them.
   const c = TYRE - r, low = Math.PI * 0.82, tyre = (from: number, to: number, n: number, i: Ink) => s.turn(Array.from({ length: n + 1 }, (_, k) => { const a = from + ((to - from) * k) / n; return [Math.sin(a) * r, c + Math.cos(a) * r * (Math.abs(a) > 1.5 ? 1.06 : 1)] as [number, number]; }), seg, i), n = [5, 2, 1][L], split = 1.08;
   if (wall === tread) tyre(-low, low, n * 3, tread); else { tyre(-low, -split, n, wall); tyre(-split, split, n + 1, tread); tyre(split, low, n, wall); }
@@ -41,7 +41,7 @@ export function buildWheel(s: Skin, w: Wheel, o: { rear: boolean; level: number;
     const at = w.disc.ink ?? w.ink ?? INK.raw, n = [14, 6, 3][L];
     for (const left of [true, false]) {
       const p = (left ? w.disc.left : w.disc.right) ?? DISC, face = w.disc.face?.[left ? "left" : "right"], sgn = left ? 1 : -1, r0 = p[0][0], rad = (v: number) => r0 + (EDGE - r0) * v ** 1.4;
-      s.sheet(seg, n, (u, v) => round(u * tau, rad(v) * MM, sgn * between(p, rad(v)) * MM), typeof at === "function" ? (u, v) => at({ turn: u * 360, up: v }) : at, () => V(sgn, 0, 0), face && L < 2 ? (u, v) => o.sheet.uv(face.key, 0.5 + (Math.sin(u * tau) * rad(v) * -sgn) / (EDGE * 2), 0.5 + (Math.cos(u * tau) * rad(v)) / (EDGE * 2)) : undefined);
+      s.sheet(seg, n, (u, v) => round(u * tau, rad(v) * MM, sgn * between(p, rad(v)) * MM), typeof at === "function" ? (u, v) => at({ turn: u * 360, up: v }) : at, () => V(sgn, 0, 0), face ? (u, v) => o.sheet.uv(face.key, 0.5 + (Math.sin(u * tau) * rad(v) * -sgn) / (EDGE * 2), 0.5 + (Math.cos(u * tau) * rad(v)) / (EDGE * 2)) : undefined);
       s.turn([[0, edge], [sgn * between(p, EDGE) * MM, edge]], seg, typeof at === "function" ? at({ turn: 0, up: 1 }) : at);
     }
   } else {

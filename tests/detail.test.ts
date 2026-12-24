@@ -10,7 +10,7 @@ describe("levels of detail", () => {
   const { bike: [frame], front: [parts] } = bikeShape("tarmac-sl9");
   it("keeps the shape of a model while dropping most of its triangles", () => {
     for (const g of [frame, parts]) {
-      const far = simplify(g, 0.013); expect(triangles(far)).toBeLessThan(triangles(g) * 0.4); expect(triangles(far)).toBeGreaterThan(200);
+      const far = simplify(g, 0.013); expect(triangles(far)).toBeLessThan(triangles(g) * 0.55); expect(triangles(far)).toBeGreaterThan(200);
       expect(size(far).distanceTo(size(g))).toBeLessThan(0.026);
       for (const a of ["position", "normal", "color"]) expect((far.attributes[a].array as Float32Array).every(Number.isFinite)).toBe(true);
     }

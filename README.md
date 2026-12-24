@@ -58,7 +58,7 @@ Needs Python 3.12 with numpy, scipy and Pillow.
 
 Details you only see from the street, such as house colours, signs and gardens, go into section files: see [docs/SECTIONS.md](docs/SECTIONS.md). `python -I tools/pack_textures.py` rebuilds the surface textures from the photos in `data/raw/polyhaven`.
 
-See [docs/PLAN.md](docs/PLAN.md) for the roadmap, [docs/RACING.md](docs/RACING.md) for teams and tactics, and [docs/PHYSICS.md](docs/PHYSICS.md) for the physics and its sources.
+See [docs/PLAN.md](docs/PLAN.md) for the roadmap, [docs/RACING.md](docs/RACING.md) for teams and tactics, [docs/BIKES.md](docs/BIKES.md) for how the bikes are modelled, and [docs/PHYSICS.md](docs/PHYSICS.md) for the physics and its sources.
 
 ## Credits
 
