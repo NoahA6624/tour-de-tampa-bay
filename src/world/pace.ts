@@ -1,5 +1,5 @@
 /** Each step down draws about a quarter fewer pixels, and three are the most: below that the picture turns to mush. */
-const STEP = 0.85, LEAST = 0.61;
+const STEP = 0.85, LEAST = STEP ** 3;
 
 /**
  * Keeps the ride smooth by drawing fewer pixels when the computer cannot hold about 30 frames a second, and brings the

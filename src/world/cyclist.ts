@@ -40,14 +40,15 @@ const boneOf = (n: Moving) => RIDER_BONES.length + MOVING.indexOf(n);
 const detailLevels = (key: string, make: () => THREE.BufferGeometry) => { const full = once(key, make); return [full, once(`${key}/mid`, () => simplify(full, MID_CELL)), once(`${key}/far`, () => simplify(full, FAR_CELL))]; };
 
 /** Every part of a bike in its levels of detail, painted. A repaint shares the shape of the bike it came from. */
-function bikeLevels(b: Bike) {
+export function bikeLevels(b: Bike) {
   const id = b.shape ?? b.id, made = bikeShape(id), P = palette(b), paint = (k: "bike" | "front" | "rear" | "crank") => (b.shape ? made[k].map((g, i) => once(`${k}${b.id}/${i}`, () => repaint(g, P))) : made[k]);
   return { id, made, bike: paint("bike"), front: paint("front"), rear: paint("rear"), crank: paint("crank") };
 }
 /** The whole bike as one shape per level of detail, with a bone for each part that turns. */
-function rolling(b: Bike) {
-  const q = bikeLevels(b), pieces = (i: number): Piece[] => [{ shape: q.bike[i], bone: boneOf("frame") }, { shape: q.front[i], bone: boneOf("front") }, { shape: q.rear[i], bone: boneOf("rear") }, { shape: q.crank[i], bone: boneOf("crank") }, ...(i < 2 ? [{ shape: q.made.pedal[i], bone: boneOf("pedalL") }, { shape: q.made.pedal[i], bone: boneOf("pedalR") }] : [])];
-  const shape = (i: number) => once(`rolling${q.id}/${i}`, () => fuse(pieces(i), ["position", "normal", "uv", "finish", "color"])); return [0, 1, 2].map((i) => (b.shape ? once(`rolling${b.id}/${i}`, () => fuseColors(pieces(i), shape(i))) : shape(i)));
+export function rolling(b: Bike) {
+  const own = bikeLevels(b), pieces = (i: number, q: Record<"bike" | "front" | "rear" | "crank", THREE.BufferGeometry[]>): Piece[] => [{ shape: q.bike[i], bone: boneOf("frame") }, { shape: q.front[i], bone: boneOf("front") }, { shape: q.rear[i], bone: boneOf("rear") }, { shape: q.crank[i], bone: boneOf("crank") }, ...(i < 2 ? [{ shape: own.made.pedal[i], bone: boneOf("pedalL") }, { shape: own.made.pedal[i], bone: boneOf("pedalR") }] : [])];
+  // The shape is kept in the maker's own paint, whichever team asks for it first.
+  const shape = (i: number) => once(`rolling${own.id}/${i}`, () => fuse(pieces(i, own.made), ["position", "normal", "uv", "finish", "color"])); return [0, 1, 2].map((i) => (b.shape ? once(`rolling${b.id}/${i}`, () => fuseColors(pieces(i, own), shape(i))) : shape(i)));
 }
 const shoes = () => { const l = detailLevels("shoe", shoeGeometry); return l.map((shape, i) => once(`shoes/${i}`, () => fuse([{ shape, bone: boneOf("shoeL") }, { shape, bone: boneOf("shoeR"), flip: true }], ["position", "normal"]))); };
 /** Paint and lettering of a bike. The player's own is looked at from close by all the time, so its lettering is finer. */
@@ -80,7 +81,7 @@ export class Cyclist {
   parked = false;
 
   /** `b` is what the bike looks like. `team` decides the helmet, also when the rider wears a leader's jersey. `trial` dresses the rider for a time trial on any bike. `own` is the player, seen from close by. */
-  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id, trial = false, own = false) {
+  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id, trial = false, private readonly own = false) {
     this.group.rotation.order = "YXZ"; this.tt = b.kind === "tt"; this.suit = this.tt || trial || !!r.ttKit;
     const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; p.add(o); return o; };
     this.turns = index; const { id, made } = bikeLevels(b), G = made.contacts, off = (a: readonly number[], q: readonly number[]) => V(a[0] - q[0], a[1] - q[1], a[2] - q[2]).multiplyScalar(0.001), P = this.parts;
@@ -140,8 +141,8 @@ export class Cyclist {
     // Out of the saddle the bike tips away from the leg that is pushing: the arm on that side pulls its half of the bars up.
     this.rock = sprintRock(this.angle, this.drops) * this.stand;
     g.position.set(r.x, r.pose.y + 0.03, r.z); g.rotation.set(-Math.atan(r.grade), Math.atan2(r.pose.tx, r.pose.tz) - ((r.lateralGoal - r.lateral) * 0.03) / (1 + r.v * 0.05), this.lean + this.rock);
-    // Far off, arms and legs move every other frame. The rider still rolls on in every one.
-    this.owed += dt; if (level === 2 && was === 2 && this.turns++ % 2) return; this.pose(this.angle, this.owed); this.owed = 0;
+    // Far off, arms and legs move every other frame, except the player's. The rider still rolls on in every one.
+    this.owed += dt; if (level === 2 && was === 2 && !this.own && this.turns++ % 2) return; this.pose(this.angle, this.owed); this.owed = 0;
   }
   private owed = 0;
   /** Switches to a level of detail: 0 close by, 2 far away. */
