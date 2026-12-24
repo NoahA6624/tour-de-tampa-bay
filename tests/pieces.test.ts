@@ -12,7 +12,7 @@ describe("building scenery in small pieces", () => {
   });
   it("cuts a long fence into short stretches that join up", () => {
     const f = (k: Fence["k"], n: number): Fence => ({ k, p: Array.from({ length: n }, (_, i) => [i * 2, 0, 0]).flat() });
-    for (const [k, longest] of [["hedge", 27], ["iron", 62], ["board", 202]] as const) for (const n of [2, 3, 14, 400]) {
+    for (const [k, longest] of [["screen", 11], ["hedge", 22], ["iron", 62], ["board", 202]] as const) for (const n of [2, 3, 14, 400]) {
       const list = stretches(f(k, n)); expect(list[0][0]).toBe(0); expect(list[list.length - 1][1]).toBe((n - 1) * 3);
       list.forEach(([a, b], i) => { expect(((b - a) / 3) * 2).toBeLessThanOrEqual(longest); if (i) expect(a).toBe(list[i - 1][1]); });
     }

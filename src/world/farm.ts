@@ -18,7 +18,7 @@ const LOOK: Record<FenceKind, { color: number; rails: number[]; h: number }> = {
 const CLUMP = new THREE.IcosahedronGeometry(1, 1);
 /** Cuts a long fence into stretches short enough to build within one frame. Posts, shades and hedge clumps stay as they were. */
 export function stretches(f: Fence): [number, number][] {
-  const green = f.k === "hedge" || f.k === "screen", most = green ? 25 : f.k === "iron" ? 60 : 200, out: [number, number][] = []; let from = 0, L = 0;
+  const most = f.k === "screen" ? 9 : f.k === "hedge" ? 20 : f.k === "iron" ? 60 : 200, out: [number, number][] = []; let from = 0, L = 0;
   for (let i = 3; i < f.p.length; i += 3) { L += Math.hypot(f.p[i] - f.p[i - 3], f.p[i + 1] - f.p[i - 2]); if (L >= most || i + 3 >= f.p.length) { out.push([from, i]); from = i; L = 0; } }
   return out;
 }
