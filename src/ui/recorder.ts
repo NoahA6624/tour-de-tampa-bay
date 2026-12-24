@@ -16,7 +16,8 @@ export class Recorder {
   }
   private laps(ride: Ride): LapMark[] { let t = 0; const out = ride.laps.map((l) => ({ start: t, end: (t += l) })); const end = this.samples.at(-1)?.t ?? 0; if (end - t >= 1) out.push({ start: t, end }); return out; }
   private keep(ride: Ride) { if (this.backup) try { localStorage.setItem(KEY, JSON.stringify({ start: this.start, ascent: ride.elevationGain, laps: this.laps(ride), rows: this.samples.map((s) => [s.t, +s.lat.toFixed(6), +s.lon.toFixed(6), +s.alt.toFixed(1), +s.dist.toFixed(1), +s.speed.toFixed(2), s.power, s.cadence, s.hr]) } satisfies Saved)); } catch (e) { console.warn("Backup copy not saved", e); } }
-  save(ride: Ride) { download(encodeFit(this.samples, this.laps(ride), this.start, ride.elevationGain), this.start); Recorder.clear(); }
+  file(ride: Ride) { return encodeFit(this.samples, this.laps(ride), this.start, ride.elevationGain); }
+  save(ride: Ride) { download(this.file(ride), this.start); Recorder.clear(); }
   static clear() { localStorage.removeItem(KEY); }
   static unfinished(): (() => void) | null {
     let s: Saved; try { s = JSON.parse(localStorage.getItem(KEY) ?? "null"); if (!s?.rows.length) return null; } catch { return null; }

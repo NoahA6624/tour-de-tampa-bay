@@ -1,3 +1,4 @@
+import { store } from "../account/store";
 import { BIKES } from "./bikes";
 import type { Course } from "./course";
 import type { Team } from "./field";
@@ -44,7 +45,7 @@ export async function fieldTimes(course: Course, env: Env, teams: Team[], player
 }
 
 const KEY = "totb-best-times";
-const bests = (): Record<string, number[]> => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } };
+const bests = (): Record<string, number[]> => { try { return JSON.parse(store.get(KEY) ?? "{}"); } catch { return {}; } };
 export const bestTimes = (course: string, laps: number): number[] | null => bests()[`${course}/${laps}`] ?? null;
 /** Keeps the splits if this was the player's fastest ride here. */
-export function keepBest(course: string, laps: number, times: number[]) { const all = bests(), k = `${course}/${laps}`; if (all[k] && all[k].at(-1)! <= times.at(-1)!) return false; all[k] = times; localStorage.setItem(KEY, JSON.stringify(all)); return true; }
+export function keepBest(course: string, laps: number, times: number[]) { const all = bests(), k = `${course}/${laps}`; if (all[k] && all[k].at(-1)! <= times.at(-1)!) return false; all[k] = times; store.set(KEY, JSON.stringify(all)); return true; }
