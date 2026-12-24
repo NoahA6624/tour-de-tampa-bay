@@ -10,7 +10,7 @@ import { Heights, type SideRoad } from "./ground";
 import { at, Shape } from "./instances";
 import { kitById, type Kit } from "./kits";
 import { BUS, clearance, park, TRUCK, type Bay, type Site } from "./paddock";
-import { paint } from "./patterns";
+import { BAND, paint } from "./patterns";
 import { emblem } from "./rider";
 import { cutRoads } from "./road";
 import { teamBike } from "./teams";
@@ -90,10 +90,10 @@ function shirt(id: string, shorts: string) {
   };
   draw(null, null, null); if (k) void Promise.all([printed(sponsor, ink), printed(second, ink), emblem(k)]).then(([a, b, m]) => draw(a, b, m)); return t;
 }
-/** A tall flag in the team's pattern. */
+/** A tall flag in the team's color, with its emblem on top, a band of its pattern below that and the name down the cloth. */
 function flag(k: Kit) {
   const g = new THREE.PlaneGeometry(0.78, 2.5, 10, 24), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) { const u = uv.getX(i), v = uv.getY(i), w = 0.78 * Math.min(1, 0.55 + 1.6 * (1 - v)) * (v > 0.93 ? Math.sqrt(1 - ((v - 0.93) / 0.075) ** 2 * 0.8) : 1); p.setXYZ(i, Math.sin(v * 5 + u * 4) * 0.05 * u, 0.92 + v * 2.5, u * w); } g.computeVertexNormals();
-  const c = canvas(256, 768, (q) => { q.fillStyle = k.base; q.fillRect(0, 0, 256, 768); const pr = canvas(1024, 512, (z) => { z.fillStyle = k.base; z.fillRect(0, 0, 1024, 512); paint(z, k); }); q.drawImage(pr, 256, 0, 256, 512, 0, 0, 256, 768); q.save(); q.translate(128, 470); q.rotate(-Math.PI / 2); q.fillStyle = k.base; q.fillRect(-290, -60, 580, 120); word(q, titles(k).big, 0, 0, 540, 104, k.text, k.edge); q.restore(); }), t = textured(c); void emblem(k).then((i) => { if (i) { c.getContext("2d")!.drawImage(i, 28, 34, 200, 156); t.needsUpdate = true; } });
+  const c = canvas(256, 768, (q) => { q.fillStyle = k.base; q.fillRect(0, 0, 256, 768); const pr = canvas(1024, 512, (z) => { z.fillStyle = k.base; z.fillRect(0, 0, 1024, 512); paint(z, k); }); q.drawImage(pr, 256, (1 - BAND[1]) * 512 - 4, 256, (BAND[1] - BAND[0]) * 512 + 8, 0, 204, 256, 88); q.save(); q.translate(128, 526); q.rotate(-Math.PI / 2); word(q, titles(k).big, 0, 0, 440, 104, k.text, k.edge); q.restore(); }), t = textured(c); void emblem(k).then((i) => { if (i) { c.getContext("2d")!.drawImage(i, 28, 34, 200, 156); t.needsUpdate = true; } });
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.8 }));
 }
 

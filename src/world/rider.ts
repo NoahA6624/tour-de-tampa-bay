@@ -3,7 +3,7 @@ import type { Kit } from "./kits";
 import { letters, printed, stamp } from "./cloth";
 import { fitLogo, logo, picture } from "./logos";
 import { paint, paintSleeve } from "./patterns";
-import { teamInfo } from "./teams";
+import { teamInfo, type TitleSponsor } from "./teams";
 
 /** The rider's body: MakeHuman's CC0 mesh, posed and dressed by tools/build_rider.py. */
 export const RIDER_BONES = ["pelvis", "waist", "chest", "neck", "head", "clavL", "clavR", "thighL", "thighR", "shinL", "shinR", "footL", "footR", "upperL", "upperR", "foreL", "foreR", "handL", "handR"] as const;
@@ -39,6 +39,8 @@ function finish(g: CanvasRenderingContext2D, Y: (v: number) => number) {
   g.strokeStyle = "rgba(0,0,0,.38)"; g.lineWidth = 1.6; for (const x of [380, 468, 556, 644]) { g.beginPath(); g.moveTo(x, Y(0.1)); g.lineTo(x, Y(0.3)); g.stroke(); } g.beginPath(); g.moveTo(380, Y(0.3)); g.quadraticCurveTo(512, Y(0.285), 644, Y(0.3)); g.stroke();
   for (const x of [1, 1022]) { g.fillStyle = "rgba(15,15,15,.75)"; g.fillRect(x - 1.5, 0, 3, 512); }
 }
+/** A logo about as tall as it is wide needs more height to be read. */
+const squat = (s: TitleSponsor, a: HTMLCanvasElement | null) => !!a && !s.cloth?.beside && a.width < a.height * 2.2;
 /** Jersey print wrapped around the torso: u = 0.5 is the middle of the back, v = 0 the waist and 1 the collar. */
 const prints = new Map<string, THREE.CanvasTexture>();
 function jersey(k: Kit): THREE.CanvasTexture {
@@ -53,16 +55,20 @@ function jersey(k: Kit): THREE.CanvasTexture {
   }
   const word = (t: string, x: number, y: number, w: number, px: number, col: string, rim?: string) => { do g.font = `italic 900 ${px--}px Arial`; while (g.measureText(t).width > w); g.fillStyle = col; g.textAlign = "center"; g.textBaseline = "middle"; if (rim) { g.strokeStyle = rim; g.lineWidth = 9; g.strokeText(t, x, y); } g.fillText(t, x, y); };
   if (k.dots) { g.fillStyle = "#fff"; g.fillRect(392, Y(0.62), 240, 60); }
-  // The print bunches up towards the spine and the zip, so what sits there is drawn half as wide again.
-  const wide = (x: number, y: number, draw: () => void) => { g.save(); g.translate(x, y); g.scale(1.55, 1); draw(); g.restore(); };
+  // The print bunches up towards the spine and the zip and spreads out to the sides, so it is laid down in strips that undo that.
+  const wide = (x: number, y: number, draw: (g: CanvasRenderingContext2D) => void) => {
+    const a = document.createElement("canvas"), W = 260, H = 130; a.width = W * 4; a.height = H * 4; const q = a.getContext("2d")!; q.scale(4, 4); q.translate(W / 2, H / 2); draw(q);
+    const to = (d: number) => 163 * Math.atan(d / 105); for (let i = 0; i < W; i++) { const l = to(i - W / 2), r = to(i + 1 - W / 2); g.drawImage(a, i * 4, 0, 4, H * 4, x + l, y - H / 2, r - l + 0.15, H); }
+  };
   if (k.pattern) {
     // Everything is printed straight on the cloth in one ink: the title sponsor on chest and back, the second one below the band, the bike maker on the sides and the town at the neck.
     const team = teamInfo(k.id), s = team?.sponsor, two = team?.second, ink = k.ink ?? "#ffffff", low = k.lowInk ?? "#ffffff", clean = g.getImageData(0, 0, c.width, c.height);
     const put = (a: HTMLCanvasElement | null, b: HTMLCanvasElement | null) => {
-      g.putImageData(clean, 0, 0); const at = (x: number, v: number, draw: () => void) => wide(x, Y(v), draw);
-      for (const [x, w, h] of [[0, 156, 52], [1024, 156, 52], [512, 176, 66]]) at(x, x === 512 ? 0.715 : 0.75, () => (s ? stamp(g, s, a, 0, 0, w, a && !s.cloth?.beside && a.width < a.height * 2.2 ? h * (x === 512 ? 1.45 : 1.15) : h, ink) : letters(g, k.short, 0, 0, w, 40, ink)));
-      if (two) for (const [x, w, h] of [[0, 136, 38], [1024, 136, 38], [512, 170, 42]]) at(x, 0.342, () => stamp(g, two, b, 0, 0, w, h, low));
-      for (const x of [205, 819]) at(x, 0.3, () => letters(g, (team?.bike ?? "").toUpperCase(), 0, 0, 92, 17, low)); at(512, 0.86, () => letters(g, k.short, 0, 0, 120, 15, k.pattern === "cuban" ? "#ffffff" : ink)); seams(); t.needsUpdate = true;
+      g.putImageData(clean, 0, 0); const at = (x: number, v: number, draw: (g: CanvasRenderingContext2D) => void) => wide(x, Y(v), draw);
+      for (const x of [0, 1024]) at(x, 0.75, (q) => (s ? stamp(q, s, a, 0, 0, 164, squat(s, a) ? 60 : 52, ink) : letters(q, k.short, 0, 0, 164, 40, ink)));
+      at(512, 0.715, (q) => (!s ? letters(q, k.short, 0, 0, 220, 48, ink) : s.cloth?.back ? stamp(q, { ...s, name: s.cloth.back, cloth: undefined }, null, 0, 0, 220, 76, ink) : stamp(q, s, a, 0, 0, 220, squat(s, a) ? 98 : 76, ink)));
+      if (two) for (const [x, w, h] of [[0, 142, 38], [1024, 142, 38], [512, 190, 44]]) at(x, 0.336, (q) => stamp(q, two, b, 0, 0, w, h, low));
+      for (const x of [205, 819]) at(x, 0.3, (q) => letters(q, (team?.bike ?? "").toUpperCase(), 0, 0, 92, 17, low)); at(512, 0.86, (q) => letters(q, k.short, 0, 0, 120, 15, k.pattern === "cuban" ? "#ffffff" : ink)); seams(); t.needsUpdate = true;
     };
     const seams = () => finish(g, Y); put(null, null); void Promise.all([printed(s, ink), printed(two, low)]).then(([a, b]) => { if (a || b) put(a, b); });
   }
@@ -95,7 +101,7 @@ function sleeve(k: Kit) {
 }
 /** Race number pinned over the left pocket. */
 function bib(num: number) {
-  const c = document.createElement("canvas"); c.width = 272; c.height = 232; const g = c.getContext("2d")!; g.fillStyle = "#fbfbf8"; g.fillRect(0, 0, 272, 232); g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "italic 900 184px Arial"; g.fillText(`${num}`, 134, 126, 240);
+  const c = document.createElement("canvas"); c.width = 272; c.height = 232; const g = c.getContext("2d")!; g.fillStyle = "#fbfbf8"; g.fillRect(0, 0, 272, 232); g.strokeStyle = "#8d9196"; g.lineWidth = 7; g.strokeRect(3, 3, 266, 226); g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "italic 900 184px Arial"; g.fillText(`${num}`, 134, 126, 240);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 

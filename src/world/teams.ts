@@ -3,7 +3,7 @@ import type { Racer } from "../sim/field";
 import { kitById, TEAM_KITS } from "./kits";
 
 /** Who pays for the bus. `colors` are the panel and the lettering. `logo` is a key in `public/logos/index.json`; without a picture for it the name is lettered. */
-export interface TitleSponsor { name: string; colors: [string, string]; logo?: string; /** How the logo goes on clothing: the part to use and the color it stands on, `beside` for a drawing that needs its name, or `plain` for one that only works in full color. */ cloth?: { crop?: [number, number, number, number]; paper?: string; beside?: boolean; plain?: boolean } }
+export interface TitleSponsor { name: string; colors: [string, string]; logo?: string; /** How the logo goes on clothing: the part to use and the color it stands on, `beside` for a drawing that needs its name, `plain` for one that only works in full color, and `back` for the words on the rider's back where the logo is too fine to read from behind. */ cloth?: { back?: string; crop?: [number, number, number, number]; paper?: string; beside?: boolean; plain?: boolean } }
 export interface TeamInfo { bike: string; sponsor?: TitleSponsor; /** The name after the title sponsor's, in smaller places. */ second?: TitleSponsor }
 
 /**
@@ -12,14 +12,14 @@ export interface TeamInfo { bike: string; sponsor?: TitleSponsor; /** The name a
  * None of these companies has anything to do with the game; their logos stay out of the repo, so without them the names are lettered.
  */
 export const TEAM_INFO: Record<string, TeamInfo> = {
-  stpete: { bike: "Specialized", sponsor: { name: "Mazzaro's Italian Market", colors: ["#ffffff", "#12502c"], logo: "Mazzaro's Italian Market" }, second: { name: "The Chattaway", colors: ["#fff6ef", "#b8384c"], logo: "The Chattaway", cloth: { beside: true } } },
+  stpete: { bike: "Specialized", sponsor: { name: "Mazzaro's Italian Market", colors: ["#ffffff", "#12502c"], logo: "Mazzaro's Italian Market", cloth: { back: "Mazzaro's" } }, second: { name: "The Chattaway", colors: ["#fff6ef", "#b8384c"], logo: "The Chattaway", cloth: { beside: true } } },
   lakewood: { bike: "Trek", sponsor: { name: "Jabil", colors: ["#0b2238", "#ffffff"], logo: "Jabil" }, second: { name: "Eckerd College", colors: ["#ffffff", "#4b4f54"], logo: "Eckerd College" } },
   gulfport: { bike: "Canyon", sponsor: { name: "The Gabber", colors: ["#ffffff", "#111111"], logo: "The Gabber" }, second: { name: "Gulfport Merchants Chamber", colors: ["#ffffff", "#0d5c86"], logo: "Gulfport Merchants Chamber", cloth: { plain: true } } },
-  tarpon: { bike: "Scott", sponsor: { name: "Hellas", colors: ["#ffffff", "#b3202c"], logo: "Hellas", cloth: { crop: [0, 0, 1, 0.79], beside: true } }, second: { name: "Rusty Bellies", colors: ["#ffffff", "#7a2f1c"], logo: "Rusty Bellies" } },
+  tarpon: { bike: "Scott", sponsor: { name: "Hellas", colors: ["#ffffff", "#b3202c"], logo: "Hellas", cloth: { back: "Hellas", crop: [0, 0, 1, 0.79], beside: true } }, second: { name: "Rusty Bellies", colors: ["#ffffff", "#7a2f1c"], logo: "Rusty Bellies" } },
   dunedin: { bike: "Cervélo", sponsor: { name: "Achieva", colors: ["#ffffff", "#8a0f3c"], logo: "Achieva", cloth: { crop: [0.03, 0.31, 0.97, 0.66], paper: "#8a0f3c" } }, second: { name: "BayCare", colors: ["#ffffff", "#013b82"], logo: "BayCare" } },
-  ybor: { bike: "Trek", sponsor: { name: "La Segunda", colors: ["#fffaf0", "#6d0f2a"], logo: "La Segunda" }, second: { name: "Casa Santo Stefano", colors: ["#fffaf0", "#526558"], logo: "Casa Santo Stefano" } },
+  ybor: { bike: "Trek", sponsor: { name: "La Segunda", colors: ["#fffaf0", "#6d0f2a"], logo: "La Segunda", cloth: { back: "La Segunda" } }, second: { name: "Casa Santo Stefano", colors: ["#fffaf0", "#526558"], logo: "Casa Santo Stefano" } },
   tampa: { bike: "Specialized", sponsor: { name: "Tampa General", colors: ["#003a70", "#ffffff"], logo: "Tampa General" }, second: { name: "Port Tampa Bay", colors: ["#0b2f4f", "#ffffff"], logo: "Port Tampa Bay" } },
-  clearwater: { bike: "Canyon", sponsor: { name: "Clearwater Marine Aquarium", colors: ["#ffffff", "#074760"], logo: "Clearwater Marine Aquarium" }, second: { name: "Honeywell Aerospace", colors: ["#ffffff", "#1e1e25"], logo: "Honeywell Aerospace" } },
+  clearwater: { bike: "Canyon", sponsor: { name: "Clearwater Marine Aquarium", colors: ["#ffffff", "#074760"], logo: "Clearwater Marine Aquarium", cloth: { back: "Clearwater Marine Aquarium" } }, second: { name: "Honeywell Aerospace", colors: ["#ffffff", "#1e1e25"], logo: "Honeywell Aerospace" } },
   skyway: { bike: "Scott", sponsor: { name: "Tampa Electric", colors: ["#ffffff", "#0b4a8f"], logo: "Tampa Electric" }, second: { name: "Visit St. Pete/Clearwater", colors: ["#ffffff", "#0a7fa5"], logo: "Visit St. Pete/Clearwater" } },
   seminole: { bike: "Cervélo", sponsor: { name: "ZooTampa", colors: ["#ffffff", "#1f5b34"], logo: "ZooTampa", cloth: { crop: [0, 0, 1, 0.8] } }, second: { name: "Front Porch Grille", colors: ["#ffffff", "#2a2a2a"], logo: "Front Porch Grille", cloth: { beside: true } } },
 };

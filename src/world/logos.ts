@@ -28,8 +28,6 @@ export function sponsorArt(id: string): Promise<HTMLCanvasElement | null> {
   });
   arts.set(id, job); return job;
 }
-/** Too tall to read at the height of a line of lettering, so the name goes beside it. */
-export const isTall = (i: HTMLCanvasElement) => i.width < i.height * 1.6;
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 /** The logo as a printer would put it on cloth: one ink, and bare cloth wherever the picture shows the color it normally stands on. */
 export function oneInk(art: HTMLCanvasElement, paper: string, ink: string): HTMLCanvasElement {
