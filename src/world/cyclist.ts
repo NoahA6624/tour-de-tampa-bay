@@ -7,6 +7,7 @@ import { paintwork, repaint } from "./bikes/skin";
 import { BB, CRANK, R } from "./bikes3d";
 import { join, SHADOW_LAYER, simplify, SKIN_SHADOW } from "./detail";
 import { headgear } from "./helmets";
+import type { Steps } from "./steps";
 import { shoeGeometry, V } from "./human";
 import type { Kit } from "./kits";
 import { bodyMaterial, eyeTexture, RIDER_BONES, riderModel, type RiderBone, type RiderModel } from "./rider";
@@ -41,6 +42,10 @@ function bikeLevels(b: Bike) {
 }
 /** Paint and lettering of a bike. The player's own is looked at from close by all the time, so its lettering is finer. */
 const finish = (b: Bike, fine: boolean) => once(`paint${b.id}${fine}`, () => paintwork(bikeShape(b.shape ?? b.id).sheet.picture(palette(b), fine ? 2048 : 512)));
+/** Makes the bikes and helmets of a field ahead of time, one after another. They are kept, so putting the riders in is quick. */
+export function* stock(field: { bike: Bike; team: string; index: number; trial: boolean; own: boolean }[]): Steps<void> {
+  for (const q of field) { yield; bikeLevels(q.bike); yield; finish(q.bike, q.own); yield; headgear(q.team, q.trial || q.bike.kind === "tt", q.index); }
+}
 /** A whole bike standing still, without lettering, in two pieces: everything that does not turn, and the wheels and cranks. */
 export function stillBike(b: Bike) {
   const { made, bike, front, rear, crank } = bikeLevels(b), put = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { const o = new THREE.BufferGeometry(); for (const k of ["position", "normal", "color"]) o.setAttribute(k, g.attributes[k].clone()); o.setIndex(g.index); return o.translate(x, y, z); };
@@ -86,7 +91,8 @@ export class Cyclist {
     const [skin, hair, face] = PEOPLE[(index * 5) % PEOPLE.length], m = (this.model = riderModel(this.tt ? "tt" : "road")), J = m.joints; this.face = face;
     this.mat = bodyMaterial(kit, { skin, hair, long: this.suit, gloves: !this.suit && index % 4 !== 3, number: Math.floor(index / 5) * 10 + (index % 5) + 1, build: Math.min(0.009, Math.max(-0.002, (r.massKg / r.heightM ** 2 - 21.8) * 0.0016)), stubble: [0.35, 0.7, 0.15, 0.5][index % 4] }, noise);
     this.body = new THREE.SkinnedMesh(m.bodies[face], this.mat); this.body.receiveShadow = true;
-    const bones = RIDER_BONES.map((n) => { const q = (this.bones[n] = new THREE.Bone()); q.position.copy(J[n]); this.group.add(q); return q; });
+    /** Bones are never drawn, so the renderer need not look at them. The head carries the helmet and stays in view. */ const rig = new THREE.Group(); rig.visible = false; this.group.add(rig);
+    const bones = RIDER_BONES.map((n) => { const q = (this.bones[n] = new THREE.Bone()); q.position.copy(J[n]); (n === "head" ? this.group : rig).add(q); return q; });
     this.group.add(this.body); this.group.updateMatrixWorld(true); this.body.bind(new THREE.Skeleton(bones), this.body.matrixWorld);
     // A fixed sphere around bike and rider: working it out from the moving skin every frame would cost more than it saves.
     const reach = new THREE.Sphere(V(0, 0.95, 0.05), 1.25), ghost = (this.bodyShadow = new THREE.SkinnedMesh(m.far[face], this.mat)); this.body.boundingSphere = ghost.boundingSphere = reach;

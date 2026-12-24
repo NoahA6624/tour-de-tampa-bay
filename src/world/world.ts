@@ -1,4 +1,4 @@
-import { ease, type Made } from "./steps";
+import { ease, type Made, type Steps } from "./steps";
 import { N8AOPostPass } from "n8ao";
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from "postprocessing";
 import * as THREE from "three";
@@ -30,6 +30,7 @@ import { buildScenery, type Scenery } from "./signs";
 import { TeamArea } from "./teamarea";
 import { buildTrees } from "./trees";
 import { noHoles } from "./holes";
+import { Pace } from "./pace";
 import { buildLinks, junctions, keepClear, openings, spareRoads } from "./links";
 
 export type Quality = "low" | "medium" | "high";
@@ -76,27 +77,27 @@ const smooth = (a: number, b: number, v: number) => { const t = Math.max(0, Math
 
 export class World {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 9000);
-  view = 0; fps = 60;
+  view = 0; private pace = new Pace();
   /** Set while a course is being previewed: a camera over the middle of the road, turned by the viewer. */
   fly: { height: number; yaw: number; pitch: number } | null = null;
   /** Takes over the camera, for the warm-up. */
   film: ((cam: THREE.PerspectiveCamera, dt: number) => void) | null = null;
-  private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
+  private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q;
   private riders = new Map<RiderState, Cyclist>();
-  private t = 0; private slow = 0; private camLat = 0; private heading = 0; private swing = 0; private facing = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise = noiseTexture(); private place!: Place; private light!: ReturnType<typeof lightFor>; private reveal: THREE.Object3D[] = []; private left: Place[] = [];
+  private t = 0; private camLat = 0; private heading = 0; private swing = 0; private facing = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise = noiseTexture(); private place!: Place; private light!: ReturnType<typeof lightFor>; private reveal: THREE.Object3D[] = []; private left: Place[] = [];
   private rain = new Rain(); private sky!: ReturnType<typeof buildSky>;
 
   constructor(canvas: HTMLCanvasElement, readonly quality: Quality, readonly race: boolean, readonly weather: Weather) {
     this.q = Q[quality];
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.post, powerPreference: "high-performance", stencil: false }));
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false; r.debug.checkShaderErrors = import.meta.env.DEV;   // asking for errors waits for each shader in turn
     r.toneMapping = this.q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
     const light = lightFor(weather), sky = buildSky(r, light), s = this.scene; glowingFog(); s.fog = new THREE.FogExp2(HAZE, light.fog);
     this.sky = sky; s.add(sky.background, this.rain.mesh); this.setLight(light, weather);
-    const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target); l.shadow.camera.layers.enable(SHADOW_LAYER);
+    const l = this.sun; l.castShadow = true; l.shadow.mapSize.set(this.q.shadow, this.q.shadow); const c = l.shadow.camera, R = this.q.range; c.left = c.bottom = -R; c.right = c.top = R; c.near = 1; c.far = 420; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.05; s.add(l, l.target); l.layers.enable(1); s.matrixWorldAutoUpdate = false; l.shadow.camera.layers.enable(SHADOW_LAYER);
     if (this.q.post) {
       const p = (this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 })); p.addPass(new RenderPass(s, this.camera));
-      if (this.q.ao) { const ao = new N8AOPostPass(s, this.camera, 1, 1); Object.assign(ao.configuration, { aoRadius: 1.6, distanceFalloff: 1, intensity: 2.2, halfRes: true, gammaCorrection: false, transparencyAware: true }); ao.setQualityMode("Performance"); p.addPass(ao); }
+      if (this.q.ao) { const ao = new N8AOPostPass(s, this.camera, 1, 1); Object.assign(ao.configuration, { aoRadius: 1.6, distanceFalloff: 1, intensity: 2.2, halfRes: true, gammaCorrection: false, /* Only thin wires and rain are see-through here. Looking for them would draw the scene twice more. */ transparencyAware: false }); ao.setQualityMode("Performance"); Object.assign(ao, { autoDetectTransparency: false }); p.addPass(ao); }
       p.addPass(new EffectPass(this.camera, new BloomEffect({ intensity: 0.35, luminanceThreshold: 1.1, mipmapBlur: true, radius: 0.6 }), new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new SMAAEffect(), new VignetteEffect({ darkness: 0.35, offset: 0.3 })));
     }
     this.resize(); addEventListener("resize", this.resize);
@@ -128,6 +129,7 @@ export class World {
     if (this.quality !== "low") { const taken = net ? junctions(net) : () => false; for (const [i, { course: c }] of rings.entries()) { const g = new Grass(c, hts, gaps[i], i ? { veg: fine!.veg, ...fine!.photo } : { veg: files.veg, size: course.d.size, mid: [0, 0] }, taken); grass.push(g); group.add(g.mesh); } }
     // Layer 1 is what the water mirrors.
     for (const g of [houses.skyline, ...trees.mirrored, ...furs.map((f) => f.group)]) g.traverse((o) => o.layers.enable(1));
+    group.updateMatrixWorld(true); group.matrixWorldAutoUpdate = false;
     const cam = this.camera.position, ticks: Tick[] = [(t) => water.tick(t), (t, dx, dz) => trees.tick(t, cam, dx, dz, k), ...furs.map((f): Tick => (t, dx, dz) => f.tick(t, cam, dx, dz, k)), (_t, dx, dz) => farm.tick(cam, dx, dz, k)];
     return { files, group, stream, aerial, water, grass, ticks, bare: [land.far, houses.skyline, trees.group, ...furs.map((f) => f.group), farm.group] };
   }
@@ -158,7 +160,7 @@ export class World {
   }
   private resize = () => {
     const w = innerWidth, h = innerHeight; // Render as many pixels as a 720, 900 or 1080-line screen has, whatever the window size; High is Full HD.
-    this.renderer.setPixelRatio(Math.min(Math.max(1, devicePixelRatio), Math.sqrt((this.q.lines ** 2 * 16) / 9 / (w * h))) * this.ratio);
+    this.renderer.setPixelRatio(Math.min(Math.max(1, devicePixelRatio), Math.sqrt((this.q.lines ** 2 * 16) / 9 / (w * h))) * this.pace.ratio);
     if (this.composer) this.composer.setSize(w, h); else this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   };
   /** Loads everything around the start line before the ride begins. */
@@ -168,9 +170,14 @@ export class World {
   }
   /** `look` is the bike as it is painted, when that is not the rider's own. `team` is whose helmet it is, when the jersey is a leader's. In a time trial everyone wears the aero suit and helmet, whatever the bike. */
   addRider(r: RiderState, kit: string, look?: Bike, index = this.riders.size, team = kit, trial = false, own = false) { const c = new Cyclist(r, kitById(kit), index, this.noise, look, team, trial, own); this.riders.set(r, c); this.scene.add(c.group); return c; }
+  /** Has the graphics card prepare every material in sight at once, not one by one while the first picture is drawn. */
+  async compile() {
+    const r = this.renderer, old = r.getRenderTarget(); this.settle(); r.setRenderTarget(this.composer?.inputBuffer ?? null); const done = r.compileAsync(this.scene, this.camera); r.setRenderTarget(old);
+    await Promise.race([done, new Promise((q) => setTimeout(q, 15000))]);
+  }
   removeRider(r: RiderState) { this.riders.get(r)?.dispose(); this.riders.delete(r); this.snap = true; }
   /** Buses and trucks near the start of a race. The first team is the player's. */
-  parkTeams(kits: string[], size: number) { const a = new TeamArea(this.files, kits, size, this.noise); this.scene.add(a.group); this.place.ticks.push((t) => a.tick(t, this.camera.position, this.q.view)); return a; }
+  *parkTeams(kits: string[], size: number): Steps<TeamArea> { const a = new TeamArea(); yield* a.fill(this.files, kits, size, this.noise); this.scene.add(a.group); this.place.ticks.push((t) => a.tick(t, this.camera.position, this.q.view)); return a; }
   setView(i: number) { this.view = (i + CAMERAS.length) % CAMERAS.length; this.snap = true; }
 
   private placeCamera(r: RiderState, course: Course, dt: number) {
@@ -221,10 +228,10 @@ export class World {
     const R = this.q.range, tx = (2 * R) / this.q.shadow, cx = Math.round((player.x + dx * R * 0.6) / tx) * tx, cz = Math.round((player.z + dz * R * 0.6) / tx) * tx;
     this.sun.target.position.set(cx, player.pose.y, cz); this.sun.position.set(cx, player.pose.y, cz).addScaledVector(SUN, 200);
     clock.value = this.t % 600; this.rain.tick(this.t);
-    this.renderer.info.reset(); if (this.quality !== "low" && water.mesh.visible) water.reflect(this.renderer, this.scene, this.camera); if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
-    // Keep the ride smooth: drop resolution when the machine cannot hold about 30 fps.
-    this.fps += (1 / Math.max(wall, 0.001) - this.fps) * 0.05; this.slow = this.fps < 29 ? this.slow + wall : 0;
-    if (this.slow > 4 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio * 0.85); this.slow = 0; this.resize(); }
+    this.settle(); this.renderer.info.reset(); if (this.quality !== "low" && water.mesh.visible) water.reflect(this.renderer, this.scene, this.camera); if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
+    if (this.pace.tick(wall)) this.resize();
   }
-  get stats() { const i = this.renderer.info.render; return { fps: Math.round(this.fps), calls: i.calls, triangles: i.triangles, resolution: `${this.renderer.domElement.width}x${this.renderer.domElement.height}` }; }
+  /** Works out where everything is, once per frame. Three.js would do so for each of the views drawn: mirror, shadows and picture. What never moves is left alone. */
+  private settle() { for (const o of this.scene.children) if (o.visible && o.matrixWorldAutoUpdate) o.updateMatrixWorld(); }
+  get stats() { const i = this.renderer.info.render; return { fps: Math.round(this.pace.fps), calls: i.calls, triangles: i.triangles, resolution: `${this.renderer.domElement.width}x${this.renderer.domElement.height}` }; }
 }
