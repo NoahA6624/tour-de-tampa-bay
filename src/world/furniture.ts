@@ -92,16 +92,16 @@ vec3 clothTone(float t) { return t < .2 ? vec3(.02,.05,.13) : t < .4 ? vec3(.62,
 const FAN_PAINT = /* glsl */ `
 if (vWho.y > 2.5) {
   vec3 p = vBody; float kind = floor(vWho.y - 2.5), seed = vWho.z, h1 = fract(seed*13.7), h2 = fract(seed*29.3), h3 = fract(seed*53.1), far = smoothstep(9., 26., length(vViewPosition)); bool arm = vWho.x > 1.; vec3 skin = vec3(.527,.254,.138)*(.42+1.*fract(seed*7.3)), c = diffuseColor.rgb;
-  if (!arm && p.y > 1.5) {
+  if (!arm && (p.y > 1.5 || (kind > .5 && kind < 1.5 && p.z < -.03 && p.y > 1.47))) {
     bool cap = kind < .5, lady = kind > .5 && kind < 1.5; float age = kind > 1.5 ? .25 : 0., front = smoothstep(-.03, .06, p.z), line = mix(1.575, 1.722 + .006*sin(p.x*70.), front); c = skin;
     vec3 hair = hairTone(fract(h2 + age)), strands = hair*(.72 + .5*(.5+.5*sin(atan(p.x, p.z+.02)*70. + 3.*sin(p.y*55.)))*(1.-far));
-    float on = max(smoothstep(-.004, .004, p.y - line), lady ? smoothstep(-.012, -.022, p.z) : 0.); c = mix(c, strands, on);
+    float on = max(smoothstep(-.004, .004, p.y - line), lady ? 1.-smoothstep(-.022, -.012, p.z) : 0.); c = mix(c, strands, on);
     if (cap) { float edge = smoothstep(1.694, 1.699, p.y); vec3 cloth = clothTone(h1); cloth *= .86 + .14*smoothstep(.0, .004, abs(p.x)); c = mix(c, p.z > .095 ? cloth*.8 : cloth, edge); }
     if (p.z > .03 && p.y < 1.70) {
       vec2 q = vec2(abs(p.x), p.y); float soft = .0012 + .004*far;
       c *= 1. - .3*(1.-smoothstep(.004, .02, length((q-vec2(.031,1.667))*vec2(.7,1.2))));                              // eye sockets
       c = mix(c, c*vec3(1.12,.86,.84), .6*(1.-smoothstep(.008, .026, length(q-vec2(.043,1.63)))));                       // cheeks
-      if (!lady && h3 > .62) c = mix(c, hair, .55*smoothstep(1.622, 1.606, p.y + .25*max(0., .03-q.x)));                 // beard
+      if (!lady && h3 > .62) c = mix(c, hair, .55*(1.-smoothstep(1.606, 1.622, p.y + .25*max(0., .03-q.x))));                 // beard
       float brow = 1.-smoothstep(.0022, .0022+soft, abs(p.y - 1.6885 + .12*abs(q.x-.03))); c = mix(c, hair*.8, brow*step(.014,q.x)*step(q.x,.047)*.85);
       vec2 e = (q-vec2(.031,1.668))/vec2(.0125,.0058); float eye = 1.-smoothstep(.85, 1.15, length(e)); c = mix(c, vec3(.62,.6,.57), eye); c = mix(c, vec3(.03,.018,.012), eye*(1.-smoothstep(.0042, .0042+soft, length(q-vec2(.031,1.6685))))); c = mix(c, c*.25, (1.-smoothstep(.0, .0025, abs(p.y-1.6735)))*step(.018,q.x)*step(q.x,.045));
       float grin = seed > .45 ? .0052 : .0018, my = p.y - 1.597 - 4.5*q.x*q.x; c = mix(c, skin*vec3(.95,.5,.48), 1.-smoothstep(grin+.003, grin+.0055, abs(my) + max(0., q.x-.021))); c = mix(c, seed > .45 ? vec3(.68,.66,.62) : skin*.25, 1.-smoothstep(grin*.7, grin*.7+soft, abs(my) + max(0., q.x-.019)));
@@ -113,7 +113,7 @@ if (vWho.y > 2.5) {
     if (pick < .2) c = mix(c, with, smoothstep(.45, .55, fract(p.y*11.))); else if (pick < .36) c = mix(c, with, smoothstep(1.275, 1.28, p.y)); else if (pick < .5) c = mix(c, with, step(abs(p.y-1.2), .035)*(arm ? 0. : 1.));
     else if (pick < .72 && !arm && p.z > .02) { vec2 q = vec2(p.x, p.y-1.285); float mark = step(length(q), .052) - step(length(q), .04) + step(abs(q.y+q.x*.4), .008)*step(length(q), .04) + step(abs(q.y+.075), .009)*step(abs(q.x), .06); c = mix(c, with, clamp(mark, 0., 1.)); }
     if (arm) c = mix(c, c*.72, step(p.y, 1.216)); else { float neck = length(p.xz - vec2(0., .01)); c = mix(c, c*.7, step(1.445, p.y)*step(neck, .085)); if (p.y > 1.462 && neck < .07) c = skin; }
-    c *= 1. - .16*(1.-far)*(.5+.5*sin(p.y*46. + p.x*31. + 2.*sin(p.x*23.+seed*40.)))*smoothstep(1.34, 1.05, p.y);
+    c *= 1. - .16*(1.-far)*(.5+.5*sin(p.y*46. + p.x*31. + 2.*sin(p.x*23.+seed*40.)))*(1.-smoothstep(1.05, 1.34, p.y));
   } else if (!arm && p.y > .52 && p.y <= .96) { c = mix(c, clothTone(fract(h1*3.3))*.8+.02, step(.4, h3)); c *= 1. - .25*step(abs(p.z), .004)*(1.-far); c *= .9 + .1*sin(p.y*60.+p.x*40.); }
   else if (!arm && p.y < .16 && p.y > .1) c = mix(c, vec3(.7), step(.5, h1));
   diffuseColor.rgb = c;
@@ -168,7 +168,7 @@ export function* buildFurniture(course: Course, hts: Heights, gaps: [Uint8Array,
 
   yield;
   // ---- spectators
-  const fanMat = std({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });   // the armpit of a raised arm shows its inside
+  const fanMat = std({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, shadowSide: THREE.BackSide });   // the armpit of a raised arm shows its inside
   fanMat.onBeforeCompile = (s) => {
     s.uniforms.uTime = time;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aInst; uniform float uTime; varying vec3 vBody; varying vec3 vWho;")
