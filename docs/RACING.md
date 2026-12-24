@@ -41,7 +41,7 @@ In 120 simulated races on the North Loop, 182 breaks led by 15 seconds or more a
 
 ## Corners and the back of the bunch
 
-Riders far back get squeezed in tight corners, leave them slower, and have to sprint back onto the wheel ahead. The tighter the bend and the further back, the bigger the loss. Bends taken at 45 km/h or more cost nothing. In a pro race on the Tampa criterium, the back third spent about 8% of the time above 130% of threshold, against 3% before this was added. The size of the effect is an **estimate**.
+This only applies with *Slow down for corners* on. Riders far back get squeezed in tight corners, leave them slower, and have to sprint back onto the wheel ahead. The tighter the bend and the further back, the bigger the loss. Bends taken at 45 km/h or more cost nothing. In a pro race on the Tampa criterium, the back third spent about 8% of the time above 130% of threshold, against 3% before this was added. The size of the effect is an **estimate**.
 
 ## Smaller and bigger fields
 

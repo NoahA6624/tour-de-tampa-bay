@@ -67,6 +67,8 @@ export { paint as bikePaint, parts as bikeParts };
 /** Tilt of the bike in a standing effort, in radians; positive lifts the rider's left side. The left foot drives down while sin(angle) is negative. */
 export const sprintRock = (angle: number, drops = 0) => -Math.sin(angle) * (0.065 + 0.045 * drops);
 
+/** As far as a rider leans, in radians, however fast the bend is taken. */
+const LEAN = 0.6;
 export class Cyclist {
   readonly group = new THREE.Group();
   private bits: Part[] = []; private level = -1; private shadow!: THREE.SkinnedMesh; private rig!: Rig; private turns = 0;
@@ -131,7 +133,7 @@ export class Cyclist {
 
   update(r: RiderState, dt: number, distance = 0) {
     const ease = (v: number, to: number, k: number) => v + (to - v) * Math.min(1, dt * k);
-    this.t += dt; this.lean = ease(this.lean, Math.atan((r.v * r.v * r.pose.curv) / 9.81), 5); this.low = ease(this.low, r.tuck, 3); this.tired = ease(this.tired, r.fatigue ?? 0, 0.5);
+    this.t += dt; this.lean = ease(this.lean, Math.max(-LEAN, Math.min(LEAN, Math.atan((r.v * r.v * r.pose.curv) / 9.81))), 5); this.low = ease(this.low, r.tuck, 3); this.tired = ease(this.tired, r.fatigue ?? 0, 0.5);
     const hard = r.power / r.ftp, less = this.up ? 0.8 : 1;   // once standing, a rider sits again only when the effort really drops
     this.up = !this.suit && r.cadence > 0 && (hard > 1.9 * less || (r.grade > 0.05 * less && hard > (this.up ? 1.05 : 1.15))); this.rise = ease(this.rise, this.up ? 1 : 0, 5); this.stand = ease(this.stand, this.rise, 5); this.cad = ease(this.cad, r.cadence, 4); this.drops = ease(this.drops, !this.tt && r.v > 9 && (hard > 1.9 || r.v > 16) ? 1 : 0, 3);
     this.roll += (r.v * dt) / R; this.angle += (this.cad / 60) * Math.PI * 2 * dt; const g = this.group;

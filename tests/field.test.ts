@@ -59,7 +59,7 @@ describe("a race of any size", () => {
 describe("a short stage race of any size", () => {
   it.each([[2, 2], [5, 3], [10, 6]])("with %i teams of %i runs to the end", async (n, per) => {
     const f = buildField(player(), "helper", "cat3", flat, 9, n, per), t = createTour({ name: "T", seed: 9, ability: "cat3", tactics: "cat3", stages: [stage("prologue", "race"), stage("tampa-crit", "road", 10)], bikes: { race: "tt2", road: "tarmac-sl8" }, role: "helper" }, f), me = player(), teams = tourField(t, me, "helper", prologue);
-    record(t, trialRows(await fieldTimes(prologue, env, teams, me, false, timeChecks(prologue, 1), () => {}), 640), teams);
+    record(t, trialRows(await fieldTimes(prologue, env, teams, me, false, timeChecks(prologue, 1), () => {}, true), 640), teams);
     const today = tourField(t, me, "helper", tampa), ride = new Ride(tampa, env, me, { cornerBraking: true, segments: true }), race = new Race(ride, today, TACTICS.cat3, 1, "helper", stageSeed(t), true, 10, overallNow(t)); ridden(race, ride, me); record(t, roadRows(race), today);
     expect(nextStage(t)).toBeUndefined(); for (const r of t.results) { expect(new Set(r.rows.map((q) => q.id)).size).toBe(n * per); expect(r.rows.every((q) => Number.isFinite(q.time) && q.time > 0)).toBe(true); }
     expect(overall(t)).toHaveLength(n * per); expect(teamRanking(t)).toHaveLength(n); expect(jerseys(t).size).toBeGreaterThan(1); expect(t.tired.every(Number.isFinite)).toBe(true);

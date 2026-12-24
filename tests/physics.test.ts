@@ -151,6 +151,18 @@ describe("ride", () => {
     const lap = course.length / r.laps[1] * 3.6;
     expect(lap).toBeGreaterThan(36); expect(lap).toBeLessThan(42);
   });
+  it("takes every bend at full speed when corners are off", () => {
+    const r = new Ride(course, calm, rider(), { cornerBraking: false, segments: false });
+    let min = 99; go(r, 700, () => { r.player.power = 280; if (r.time > 60) min = Math.min(min, r.player.v); expect(r.player.braking).toBe(false); }); expect(kph(min)).toBeGreaterThan(36);
+  });
+  it("stops the clock of a free ride while the rider stands still, and never that of a race", () => {
+    for (const stops of [true, false]) {
+      const r = new Ride(course, { rho: 1.18, windX: 2, windZ: 2 }, rider(), { cornerBraking: false, segments: false, stops });
+      go(r, 20, () => { r.player.power = 200; }); r.player.power = 0; r.player.v = 0; const at = r.time;
+      go(r, 60); expect(r.time - at).toBeCloseTo(stops ? 0 : 60, 0);
+      go(r, 10, () => { r.player.power = 200; }); expect(r.time - at).toBeCloseTo(stops ? 10 : 70, 0);
+    }
+  });
   it("has no sprint or KOM points in race mode", () => {
     const r = new Ride(course, calm, rider(), { cornerBraking: true, segments: false });
     go(r, 700, () => { r.player.power = 300; });

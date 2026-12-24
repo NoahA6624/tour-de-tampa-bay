@@ -26,8 +26,8 @@ export class Stopwatch {
 }
 
 /** Rides the course for one opponent: steady at threshold, plus the reserve spread over the whole distance. */
-export function soloTimes(course: Course, env: Env, r: RiderState, cp: number, wPrime: number, checks: Check[]): number[] {
-  const ride = new Ride(course, env, r, { cornerBraking: true, segments: false }), watch = new Stopwatch(checks), guess = checks.at(-1)!.at / 11.5, power = cp + (0.9 * wPrime) / guess;
+export function soloTimes(course: Course, env: Env, r: RiderState, cp: number, wPrime: number, checks: Check[], cornerBraking: boolean): number[] {
+  const ride = new Ride(course, env, r, { cornerBraking, segments: false }), watch = new Stopwatch(checks), guess = checks.at(-1)!.at / 11.5, power = cp + (0.9 * wPrime) / guess;
   while (watch.times.length < checks.length && ride.time < 24 * 3600) { r.power = power * Math.max(0.6, 1 + r.grade * 6); ride.step(0.2); watch.tick(r, ride.time); }
   return watch.times;
 }
@@ -35,11 +35,11 @@ export function soloTimes(course: Course, env: Env, r: RiderState, cp: number, w
 /** The time trial bikes the field is drawn on, by rider number. Leave this list alone when bikes are added: another length would change every result. */
 const FIELD_BIKES = ["speed-concept", "shiv-tt", "tt2", "bolide-f", "p5", "speedmax-tt"];
 /** Times for everybody in the field except the player, on the same sort of bike the player chose. */
-export async function fieldTimes(course: Course, env: Env, teams: Team[], player: RiderState, pro: boolean, checks: Check[], progress: (part: number) => void): Promise<Splits[]> {
+export async function fieldTimes(course: Course, env: Env, teams: Team[], player: RiderState, pro: boolean, checks: Check[], progress: (part: number) => void, cornerBraking: boolean): Promise<Splits[]> {
   const tt = player.bike.kind === "tt", all = teams.flatMap((t) => t.riders.filter((q) => q.r !== player).map((q) => ({ q, team: t.name }))), out: Splits[] = [];
   for (const { q, team } of all) {
     const r = makeRider(q.r.id, q.r.name, { massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero, ttKit: player.ttKit }, tt ? FIELD_BIKES[q.r.id % FIELD_BIKES.length] : q.r.bike.id, pro ? "pro" : "amateur", q.energy.cp);
-    out.push({ id: q.r.id, name: q.r.name, team, times: soloTimes(course, env, r, q.energy.cp, q.energy.wPrime0, checks) });
+    out.push({ id: q.r.id, name: q.r.name, team, times: soloTimes(course, env, r, q.energy.cp, q.energy.wPrime0, checks, cornerBraking) });
     if (out.length % 4 === 0) { progress(out.length / all.length); await new Promise((f) => setTimeout(f)); }
   }
   return out;

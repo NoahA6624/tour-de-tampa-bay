@@ -23,7 +23,16 @@ Road riders switch by themselves. Working hard in the wind means low; sheltered,
 
 ## Corners
 
-The builder finds the smoothest line through each bend inside the kerbs: outside, inside, outside. On that line a slight bend is nearly straight, a right angle costs some speed and a hairpin costs the most, so the angle of a corner sets how much it slows you. Speed is limited by grip on that line. When a corner is setting the speed, a paired trainer eases off, because nobody pedals through it. Braking is worked backwards from each corner and shares grip with turning, so riders can trail-brake into a bend but not brake at full force while leaning. Leaving the line tightens the bend and lowers the limit.
+Corners do not slow anybody down unless *Slow down for corners* is on, under *Rider and bike*. On a trainer nothing brakes the flywheel, so losing speed in every bend felt wrong. With it on, the following applies to every rider.
+
+The builder finds the smoothest line through each bend inside the kerbs: outside, inside, outside. On that line a slight bend is nearly straight, a right angle costs some speed and a hairpin costs the most, so the angle of a corner sets how much it slows you. Speed is limited by grip on that line. Braking is worked backwards from each corner and shares grip with turning, so riders can trail-brake into a bend but not brake at full force while leaning. Leaving the line tightens the bend and lowers the limit.
+
+## What the trainer is told
+
+- **Slope:** the road's, times the trainer difficulty.
+- **Air:** density times drag area, in kg/m. The trainer applies the one half of the drag formula itself. No published text was found that says so outright: it follows from the defaults other apps use (0.4 to 0.6), which would be far too much for one rider otherwise.
+- **Wind:** a headwind makes it harder. A tailwind is left out, because it would take the resistance away and leave the rider without a big enough gear. The rider still goes faster on screen.
+- **Draft:** the air gets lighter behind a wheel, unless *Feel the draft* is off.
 
 ## Checked against real races
 
@@ -39,4 +48,4 @@ The Vuelta result was used to tune the professional position, so it shows the mo
 
 - **Air:** density comes from the live temperature and humidity.
 - **Wind:** forecasts give wind at 10 m. The ride uses half of that, an estimate for a rider about 1.2 m up among houses and trees.
-- **Wet roads:** on a soaked road riders use 70% of their dry cornering grip, and proportionally more as it dries. This is a judgement, not a measurement. Rolling resistance is left unchanged.
+- **Wet roads:** with *Slow down for corners* on, riders on a soaked road use 70% of their dry cornering grip, and proportionally more as it dries. This is a judgement, not a measurement. Rolling resistance is left unchanged.

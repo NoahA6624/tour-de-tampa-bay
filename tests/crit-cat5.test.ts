@@ -1,3 +1,3 @@
 import { checkCrit } from "./crit";
 
-checkCrit("cat5", [30, 37]);
+checkCrit("cat5", [30, 39]);
