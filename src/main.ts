@@ -28,6 +28,9 @@ import { loadSettings, type Settings } from "./ui/settings";
 import { showMenu } from "./ui/menu";
 import { stageTitle, standings } from "./ui/stagerace";
 import { warmUp } from "./ui/warmup";
+import { stock } from "./world/cyclist";
+import { ease } from "./world/steps";
+import type { TeamArea } from "./world/teamarea";
 import { teamBike } from "./world/teams";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
@@ -74,32 +77,36 @@ async function main() {
   const { course } = files, roam = net && new Roam(net, net.loops.find((q) => q.id === s.course)!, from), follow = () => { if (roam) roam.follow(p.s, ...ends(ride)); };
   const ride = makeRide(s, files, weather, roam ?? course), p = ride.player, rec = new Recorder(!testing && !looking), seed = tour ? stageSeed(tour) : Number(auto.get("seed")) || (Date.now() % 1e6) + 1, wears = tour ? jerseys(tour) : new Map<number, string>();
   if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
+  const kitOf = (q: Racer, t: Team) => wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit), bikeOf = (q: Racer, t: Team) => (q.r === p ? undefined : teamBike(t.kit, q.specialty, s.mode === "race"));
+  /** Everyone keeps the same face, helmet and number in the warm-up and in the race. */
+  let looks = new Map<number, number>(), hurry = false, parking: Promise<TeamArea> | null = null;
+  /** Parks the buses and makes the bikes and helmets: in the background during the team meeting, then as fast as it can. */
+  const park = (teams: Team[]) => { const all = teams.flatMap((t) => t.riders.map((q) => ({ q, t }))); looks = new Map(all.map(({ q }, i) => [q.r.id, i])); const rest = () => new Promise<void>((r) => setTimeout(r, hurry ? 0 : 60)); return (async () => { const area = await ease(world.parkTeams(teams.map((t) => t.kit), Math.max(...teams.map((t) => t.riders.length))), rest, 12); if (s.mode === "road") await ease(stock(all.map(({ q, t }, index) => ({ bike: bikeOf(q, t) ?? q.r.bike, team: t.kit, index, trial: !!q.r.ttKit, own: q.r === p }))), rest, 5); return area; })(); };
   let warm = auto.has("warmup"), field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
     let teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed, s.teams, s.perTeam); if (!tour) dress(teams, s.kit, seed);
     const minutes = crit ? s.minutes || CRIT_MINUTES[s.ability] : 0, chosenPlan = (role: Role) => { if (s.win !== "auto") changePlan(teams[0], s.win, role); }; chosenPlan(s.role);
     // The same riders with new jobs: in a one-day race only the player's own entry changes.
     const replan = (role: Role) => { if (tour) return tourField(tour, p, role, course); const us = teams[0], i = us.riders.findIndex((q) => q.r === p); us.riders[i] = playerRacer(p, role, s.ability); planAll(teams, course, role); chosenPlan(role); return teams; };
+    const start = park(teams); start.catch(() => {}); parking = start;
     if (!testing) {
       load.remove(); const met = await showBus(ui, { course, title: COURSES.find((c) => c.id === s.course)!.title, weather: describe(weather, s.imperial), wet: weather.rain > 0 || weather.clouds > 0.8, imperial: s.imperial, trial: s.mode === "race", laps: crit ? 1 : s.laps, minutes, points: pointsCount(s), tour, role: s.role, teams, replan, save: () => { if (tour) saveTour(tour); } });
       teams = field = met.teams; warm = met.warm; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
     }
+    hurry = true;
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
     else { race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), minutes, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
   }
-  const kitOf = (q: Racer, t: Team) => wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit), bikeOf = (q: Racer, t: Team) => (q.r === p ? undefined : teamBike(t.kit, q.specialty, s.mode === "race"));
   // The screen stays on from the warm-up to the end.
   const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
-  /** Everyone keeps the same face, helmet and number in the warm-up and in the race. */
-  const looks = new Map(field.flatMap((t) => t.riders).map((q, i) => [q.r.id, i]));
-  if (field.length) {
-    title.textContent = "Parking the team buses"; await new Promise((r) => setTimeout(r, 30)); const area = world.parkTeams(field.map((t) => t.kit), Math.max(...field.map((t) => t.riders.length)));
+  if (parking) {
+    title.textContent = "Parking the team buses"; const area = await parking;
     if (warm && area.places[0]) { await warmUp(ui, { world, area, course, hub, teams: field, me: p, ftp: s.ftp, trial: s.mode === "race", watts: Number(auto.get("auto")) || 0, kitOf, bikeOf, looks, opened: () => load.remove() }); }
   }
   // Dressing a team takes a moment, so the page gets a turn after each one.
   if (race) { title.textContent = "Lining up the riders"; ui.append(load); for (const t of race.teams) { for (const q of t.riders) world.addRider(q.r, kitOf(q, t), bikeOf(q, t), looks.get(q.r.id), t.kit, false, q.r === p); await new Promise((r) => setTimeout(r)); } }
   else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit, undefined, looks.get(r.id) ?? i, i ? undefined : s.kit, s.mode === "race" && i > 0, !i));
-  load.remove();
+  await world.compile(); load.remove();
 
   const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0 && !warm, shoot = false, /** Legs are still turning after a warm-up, so the start waits a moment. */ settle = warm ? 10 : 0; const held = new Set<string>(); let tapped = 0;
   const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };
