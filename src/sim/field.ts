@@ -47,15 +47,17 @@ export function racerFrom(r: RiderState, team: number, specialty: Specialty, lev
 /**
  * What the player's director expects of them: their threshold, and the level's averages until their own rides say more.
  * A saved best is only the most the rider has shown so far. A better one than expected always counts. A lower one counts
- * as far as it looks like a real effort: 5 easy seconds do not make a poor sprinter. The limits are our estimate.
+ * as far as it looks all-out, and takes off a fifth at most: closing a gap is not a sprint. The limits are our estimate.
  */
 export function playerPower(player: Pick<RiderState, "ftp" | "massKg" | "best">, role: Role, level: Level) {
-  const A = ABILITY[level], kg = player.massKg, best = player.best ?? {}, cp = Math.max(player.ftp, 0.95 * (best[1200] ?? 0));
-  const judge = (guess: number, shown = 0, easy: number, hard: number) => (shown >= guess ? shown : guess + (shown - guess) * Math.max(0, Math.min(1, (shown / cp - easy) / (hard - easy))));
+  const A = ABILITY[level], kg = player.massKg, saved = (seconds: number, most: number) => { const w = player.best?.[seconds] ?? 0; return w <= most * kg ? w : 0; };
+  // More than the best in the world can do is a faulty reading. An old best 20 minutes adds a tenth at most, so the rider's own threshold still counts.
+  const s5 = saved(5, 26), m1 = saved(60, 12.5), m5 = saved(300, 8), cp = Math.max(player.ftp, Math.min(1.1 * player.ftp, 0.95 * saved(1200, 7)));
+  const judge = (guess: number, shown: number, easy: number, hard: number) => (shown >= guess ? shown : Math.max(0.8 * guess, guess + (shown - guess) * Math.max(0, Math.min(1, (shown / cp - easy) / (hard - easy)))));
   // Five minutes above threshold show how big the reserve has to be at least.
-  const reserve = cp + (300 / 63) * Math.max(0, Math.min(0.2 * cp, (best[300] ?? 0) - cp));
-  const p1m = Math.max(judge(Math.max(cp * 1.7, cp + (A.p1m - A.cp) * kg), best[60], 1.25, 1.5), reserve);
-  return { cp, p1m, p5s: Math.max(judge(Math.max(cp * 3, A.p5s * kg * (role === "sprinter" ? 1.05 : 0.95)), best[5], 2.2, 3), p1m) };
+  const reserve = cp + (300 / 63) * Math.max(0, Math.min(0.3 * cp, m5 - cp));
+  const p1m = Math.max(judge(Math.max(cp * 1.7, cp + (A.p1m - A.cp) * kg), m1, 1.7, 2.2), reserve);
+  return { cp, p1m, p5s: Math.max(judge(Math.max(cp * 3, A.p5s * kg * (role === "sprinter" ? 1.05 : 0.95)), s5, 3, 4.4), p1m) };
 }
 /** The player as the directors see them. */
 export function playerRacer(player: RiderState, role: Role, level: Level): Racer {
