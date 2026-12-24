@@ -31,7 +31,8 @@ export function tidyRide(b: Body, now: number): PastRide {
 /** The service behind /api/. It answers only this computer, and changes nothing unless the game's own page asks. */
 export function createService(o: ServiceOptions) {
   const now = o.now ?? Date.now, vault = new Vault(o.folder, now), strava = new Strava(vault, o.keys, o.strava, now, o.pause);
-  const change = <T>(id: string, f: (p: Profile) => T | Promise<T>) => vault.lock(`${id}/profile`, async () => { const p = await vault.read<Profile>(id, "profile"); if (!p) throw new Refusal(404, "This rider's file is missing."); const out = await f(p); p.rev++; await vault.write(id, "profile", p); return out; });
+  /** Only changes to the saved part count towards `rev`, because those are the ones a browser has to merge. */
+  const change = <T>(id: string, f: (p: Profile) => T | Promise<T>, counts = false) => vault.lock(`${id}/profile`, async () => { const p = await vault.read<Profile>(id, "profile"); if (!p) throw new Refusal(404, "This rider's file is missing."); const out = await f(p); if (counts) p.rev++; await vault.write(id, "profile", p); return out; });
 
   async function answer(req: IncomingMessage, res: ServerResponse, url: URL, host: string): Promise<object | null> {
     const route = url.pathname.slice(5), changing = req.method !== "GET", h = req.headers, cookie = `tour-session-${host.split(":")[1] ?? "80"}`;
@@ -49,7 +50,7 @@ export function createService(o: ServiceOptions) {
     if (!me) throw new Refusal(401, "You are not signed in any more. Go to the home screen and sign in again."); if (h["x-tour"] !== me.id && (changing || h["x-tour"])) throw new Refusal(401, `${me.name} is signed in now, from another tab.`);
     switch (`${req.method} ${route}`) {
       case "GET profile": { const p = await vault.read<Profile>(me.id, "profile"); if (!p) throw new Refusal(404, "This rider's file is missing."); return p; }
-      case "PUT profile": return change(me.id, (p) => { if (body.rev !== p.rev) throw new Refusal(409, "This rider was also changed in another browser.", { profile: p }); Object.assign(p, tidy(body)); return { rev: p.rev + 1 }; });
+      case "PUT profile": return change(me.id, (p) => { if (body.rev !== p.rev) throw new Refusal(409, "This rider was also changed in another browser.", { profile: p }); Object.assign(p, tidy(body)); return { rev: p.rev + 1 }; }, true);
       case "POST rides": { const ride = tidyRide(body, now()); return change(me.id, (p) => { if (!p.rides.some((q) => q.id === ride.id)) { p.rides = [ride, ...p.rides].sort((a, b) => b.id - a.id).slice(0, RIDES_KEPT); p.curve = grow(p.curve, ride.best); } return p; }).then(({ curve, rides }) => ({ curve, rides })); }
       case "POST password": await vault.changePassword(me.id, me.name, me.session, body.old, body.password); return {};
       case "POST delete": { await vault.confirm(me.id, me.name, body.password); const note = await strava.disconnect(me.id).catch(() => ""); await vault.remove(me.id); set("", 0); return { note }; }
@@ -72,7 +73,8 @@ export function createService(o: ServiceOptions) {
     const send = (status: number, value: object) => { if (res.headersSent) return; res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }); res.end(JSON.stringify(value)); };
     const from = req.socket.remoteAddress ?? "", host = (req.headers.host ?? "").toLowerCase();
     if (!/^(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(host) || !/^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(from)) { send(403, { error: "This only works on the computer the game runs on." }); return; }
-    answer(req, res, new URL(path, `http://${host}`), host).then((v) => { if (v) send(200, v); }, (e) => {
+    let url: URL; try { url = new URL(path, `http://${host}`); } catch { send(400, { error: "This request is not in the right form." }); return; }
+    answer(req, res, url, host).then((v) => { if (v) send(200, v); }, (e) => {
       if (e instanceof Refusal) { if (e.status === 413) res.setHeader("Connection", "close"); send(e.status, { error: e.message, ...e.more }); return; }
       console.error(`The rider service failed: ${(e as Error)?.name} ${(e as NodeJS.ErrnoException)?.code ?? ""}`); send(500, { error: "Something went wrong on this computer. Try again." });
     });

@@ -1,12 +1,14 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveConfig } from "vite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { riders } from "../server/plugin";
 import { createService, tidy } from "../server/service";
 import type { Keys } from "../server/strava";
-import { cleanName } from "../server/vault";
+import { cleanName, Vault } from "../server/vault";
 import { fakeStrava } from "./fakestrava";
 
 const folder = mkdtempSync(join(tmpdir(), "riders-")); let strava: Awaited<ReturnType<typeof fakeStrava>>, now = Date.now(), ip = 0; const servers: Server[] = [];
@@ -71,6 +73,15 @@ describe("who may ask", () => {
   });
 });
 
+describe("private files", () => {
+  it("stay off the development server, along with everything Vite hides by itself", async () => { const deny = async (plugins: ReturnType<typeof riders>[]) => (await resolveConfig({ configFile: false, envFile: false, plugins }, "serve")).server.fs.deny; const ours = await deny([riders()]); expect(ours).toEqual([...(await deny([])), "**/accounts/**"]); });
+  it("are written by one copy of the game at a time, and a lock left by a crash is cleared", async () => {
+    const b = await join1(), id = b.id, a = [new Vault(folder), new Vault(folder)]; let n = 0; await Promise.all(Array.from({ length: 12 }, (_, i) => a[i % 2].lock(`${id}/profile`, async () => { const p = (await a[i % 2].read<Record<string, number>>(id, "profile"))!; await new Promise((r) => setTimeout(r, 2)); await a[i % 2].write(id, "profile", { ...p, n: (p.n ?? 0) + 1 }); n++; }))); expect(n).toBe(12); expect((await a[0].read<Record<string, number>>(id, "profile"))!.n).toBe(12);
+    writeFileSync(join(folder, id, "profile.lock"), "999999999 left"); expect(await a[0].lock(`${id}/profile`, async () => "in")).toBe("in"); expect(readdirSync(join(folder, id))).not.toContain("profile.lock");
+  });
+  it("survive a request with an impossible Host", async () => { const b = new Browser(); expect((await b.send("/api/session", undefined, { Host: "localhost:99999" })).status).toBe(400); expect((await b.send("/api/session")).status).toBe(200); });
+});
+
 describe("profiles", () => {
   const tour = { v: 1, id: "7", stages: [{}], teams: [{ riders: [] }], results: [], tired: [] };
   it("saves what the game sends and notices a change from another browser", async () => {
@@ -80,7 +91,7 @@ describe("profiles", () => {
   it("drops what does not belong and holds numbers within limits", () => { const p = tidy({ rider: { ftp: 9999, weightKg: "70", other: 1, name: "You" }, settings: { bike: "s5", deep: { a: 1 }, __proto__: 1, constructor: "x" }, tours: [tour, 5, { id: 3 }], bests: { "a/1": [1], "../x": [1], "b/1": ["x"] } }); expect(p).toEqual({ rider: { ftp: 700, name: "You" }, settings: { bike: "s5" }, tours: [tour], bests: { "a/1": [1] } }); });
   it("keeps a history once per ride and grows the best power, but not from the arrow keys", async () => {
     const b = await join1(); await b.send("/api/rides", ride()); await b.send("/api/rides", ride()); await b.send("/api/rides", ride(START + 1, { best: { 5: 500, 60: 350 } })); const { data } = await b.send("/api/rides", ride(START + 2, { best: null, average: 900 })); expect(data.rides.map((r: { id: number }) => r.id - START)).toEqual([2, 1, 0]); expect(data.curve).toEqual({ 5: 600, 60: 350, 300: 250, 1200: 220 });
-    await Promise.all(Array.from({ length: 12 }, (_, i) => b.send("/api/rides", ride(START + 10 + i)))); expect((await b.send("/api/profile")).data.rides.length).toBe(15);
+    await Promise.all(Array.from({ length: 12 }, (_, i) => b.send("/api/rides", ride(START + 10 + i)))); expect((await b.send("/api/profile")).data.rides.length).toBe(15); expect((await b.send("/api/profile")).data.rev).toBe(1);
   });
 });
 
@@ -106,7 +117,7 @@ describe("Strava", () => {
   });
   it("says so when a ride is already there, cannot be read, or Strava is busy", async () => {
     const b = await join1(); await connect(b); const go = async (id: number) => { const r = await b.send("/api/strava/upload", { ride: id, name: "x", fit: FIT }); return r.status === 200 ? settle(b, id) : r; };
-    strava.play.upload = "duplicate"; expect(await go(START)).toMatchObject({ state: "duplicate", activity: "21234316" }); strava.play.upload = "bad"; expect(await go(START + 1)).toEqual({ state: "failed", text: "Strava could not use this ride: The file is malformed." }); strava.play.upload = "busy"; expect((await go(START + 1)).data.error).toMatch(/15 minutes/); strava.play.upload = "ok"; expect((await go(START + 1)).state).toBe("done");
+    strava.play.upload = "duplicate"; expect(await go(START)).toMatchObject({ state: "duplicate", activity: "123" }); strava.play.upload = "bad"; expect(await go(START + 1)).toEqual({ state: "failed", text: "Strava could not use this ride: The file is malformed." }); strava.play.upload = "busy"; expect((await go(START + 1)).data.error).toMatch(/15 minutes/); strava.play.upload = "ok"; expect((await go(START + 1)).state).toBe("done");
     expect((await b.send("/api/strava/upload", { ride: START + 3, name: "x", fit: "aGk=" })).status).toBe(400);
   });
   it("renews old tokens once, saves the new ones, and lets go when Strava says no", async () => {
@@ -114,6 +125,7 @@ describe("Strava", () => {
     await Promise.all([START, START + 1].map((id) => b.send("/api/strava/upload", { ride: id, name: "x", fit: FIT }))); await settle(b); await settle(b, START + 1); expect(strava.seen.filter((q) => q.path === "POST /oauth/token").length).toBe(1); expect(read().refresh).not.toBe(before.refresh);
     now += 7 * 3600e3; strava.play.refuse = true; expect((await b.send("/api/strava/upload", { ride: START + 2, name: "x", fit: FIT })).data.error).toMatch(/no longer accepts/); expect((await b.send("/api/session")).data.strava.connected).toBe(false);
   });
+  it("shows as disconnected after Strava refuses", async () => { const b = await join1(); await connect(b); strava.play.upload = "forbidden"; expect((await b.send("/api/strava/upload", { ride: START, name: "x", fit: FIT })).data.error).toMatch(/Connect it again/); expect((await b.send("/api/session")).data.strava.connected).toBe(false); });
   it("tells Strava when a rider disconnects", async () => { const b = await join1(); await connect(b); expect((await b.send("/api/strava/disconnect", {})).data).toEqual({ strava: { keys: true, connected: false, auto: false }, note: "" }); const q = strava.seen.at(-1)!; expect(q.path).toBe("POST /oauth/revoke"); expect(q.auth).toBe(`Basic ${Buffer.from("1:test-secret").toString("base64")}`); expect(q.body).toContain("token=refresh-"); expect(readdirSync(join(folder, b.id))).not.toContain("strava.json"); });
   it("does without the two keys, and spots wrong ones", async () => {
     const dir = join(folder, "0".repeat(15) + "x"), none = await join1("Hal", await serve(dir, null)); expect((await none.send("/api/session")).data.strava).toEqual({ keys: false, connected: false, auto: false }); expect((await none.send("/api/strava/start", {})).data.error).toMatch(/not set up/); expect((await none.send("/api/strava/upload", { ride: START, name: "x", fit: FIT })).status).toBe(409);

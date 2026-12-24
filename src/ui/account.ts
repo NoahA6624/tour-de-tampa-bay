@@ -47,10 +47,10 @@ export function accountPage(page: HTMLElement, s: Settings, o: AccountOptions) {
     if (!account.strava.connected) { const b = act(linking ? "Waiting for Strava…" : "Connect with Strava", () => { linking = true; b.disabled = true; b.textContent = "Waiting for Strava…"; error.textContent = ""; account.connect(() => !here() || !account.rider).then(() => { linking = false; draw(); }, (e) => { linking = false; b.disabled = false; b.textContent = "Connect with Strava"; tell(e); }); }, "main"); b.disabled = linking;
       return part("Strava", hint("Strava opens in a new tab and asks whether this game may add rides. It cannot see your other activities."), error, b); }
     const auto = el("input", { type: "checkbox", checked: account.strava.auto }); auto.onchange = () => { account.setAuto(auto.checked).catch((e) => { auto.checked = !auto.checked; tell(e); }); };
-    return part("Strava", hint("Connected. Every ride report has an Upload to Strava button."), el("label", { className: "tick" }, auto, el("span", {}, "Upload every ride by itself", el("small", { textContent: "Leaves out rides under five minutes and rides on the arrow keys." }))), error, act("Disconnect", () => { account.disconnect().then((note) => { said = note; draw(); }, tell); }));
+    return part("Strava", hint("Connected. Every ride report has an Upload to Strava button."), el("label", { className: "tick" }, auto, el("span", {}, "Upload every ride automatically", el("small", { textContent: "Leaves out rides under five minutes and rides on the arrow keys." }))), error, act("Disconnect", () => { account.disconnect().then((note) => { said = note; draw(); }, tell); }));
   };
   const login = () => {
-    const old = field("Password now", "password", "password", "current-password"), next = field("New password", "new-password", "password", "new-password", { minLength: 8, maxLength: 200 }), error = el("p", { className: "err" }), set = (v: typeof open) => () => { open = v; said = ""; draw(); }; error.role = "alert";
+    const old = field("Current password", "password", "password", "current-password"), next = field("New password", "new-password", "password", "new-password", { minLength: 8, maxLength: 200 }), error = el("p", { className: "err" }), set = (v: typeof open) => () => { open = v; said = ""; draw(); }; error.role = "alert";
     if (open === "password") return part("Change password", form("Change password", async () => { await account.changePassword(old.input.value, next.input.value); open = ""; said = "Your password is changed."; draw(); }, old.row, next.row), act("Cancel", set("")));
     if (open === "delete") return part("Delete my login", hint(`This deletes ${account.rider!.name} from this computer: numbers, stage races, rides and the Strava connection. It cannot be undone. Rides already on Strava stay there.`), form("Delete for good", async () => { await swap(async () => { said = (await account.remove(old.input.value)) || "Your login is deleted."; }); open = ""; draw(); }, old.row), act("Cancel", set("")));
     return part("Login", ...(account.problem ? [el("p", { className: "err", textContent: `Your latest changes are not saved with your login yet. ${account.problem} The game keeps trying.` })] : []), el("div", { className: "acts" }, act("Sign out", () => { swap(() => account.signOut()).then(o.back, (e) => { error.textContent = (e as Error).message; }); }), act("Change password", set("password")), act("Delete my login", set("delete"))), error);
@@ -62,7 +62,7 @@ export function accountPage(page: HTMLElement, s: Settings, o: AccountOptions) {
     page.replaceChildren(head(account.rider!.name, "Your numbers, rides and connections, kept on this computer."), ...(said ? [hint(said)] : []),
       el("div", { className: "cols" }, part("Rider", facts, act("Change rider and bike", o.edit)),
         part("Best power", some ? el("div", { className: "standings" }, table(["Time", "Watts", "W/kg"], CURVE.map((d) => ({ me: false, cells: [names[d], account.curve[d] ? `${account.curve[d]}` : "--", account.curve[d] ? (account.curve[d] / s.weightKg).toFixed(1) : "--"] })))) : hint("Fills in as you finish rides with a trainer or power meter."), ...(some ? [hint("From rides with a trainer or power meter.")] : [])), strava(), login()),
-      part("Rides", account.rides.length ? el("div", { className: "standings rides" }, el("table", {}, el("thead", {}, el("tr", {}, ...["Date", "Ride", "Kind", "Distance", "Time", "Average", ""].map((textContent) => el("th", { textContent })))), el("tbody", {}, ...account.rides.slice(0, 20).map(row)))) : hint("Your finished rides will be listed here.")), foot(act("Done", o.back, "go")));
+      part("Rides", account.rides.length ? el("div", { className: "standings rides" }, el("table", {}, el("thead", {}, el("tr", {}, ...["Date", "Ride", "Kind", "Distance", "Time", "Average", ""].map((textContent) => el("th", { textContent })))), el("tbody", {}, ...account.rides.slice(0, 20).map(row))), hint("Shows your latest 20 rides.")) : hint("Your finished rides will be listed here.")), foot(act("Done", o.back, "go")));
   };
   page.className = "setup account"; draw();
 }
@@ -82,8 +82,10 @@ export function pastRide(o: { id: number; name: string; kind: string; seconds: n
   return { ...rest, average: mean(watts) ?? 0, load: weighted === null ? null : trainingLoad(watts.length, weighted, ftp), best: real ? Object.fromEntries(bestPower(watts, CURVE).map((b) => [b.seconds, Math.round(b.watts)])) : null };
 }
 /** The upload button of the ride report, and a line that says how it is going. */
-export function stravaUpload(o: { ride: number; name: string; file: () => Uint8Array; done: () => void }) {
-  const text = el("span"), b = act("Upload to Strava", () => void go()); text.role = "status"; const say = (t: string, ...more: (Node | string)[]) => text.replaceChildren(t, ...more);
+export function stravaUpload(o: { ride: number; name: string; file: () => Uint8Array; done: () => void; /** False for a ride on the arrow keys. */ real: boolean }) {
+  let sure = o.real; const label = () => (account.strava.keys && !account.strava.connected ? "Connect Strava and upload" : "Upload to Strava");
+  const ask = () => { if (sure) { void go(); return; } sure = true; b.textContent = "Upload anyway"; say("You rode with the arrow keys, so the power is made up. On Strava it would look like a real ride."); };
+  const text = el("span"), b = act(label(), ask); text.role = "status"; const say = (t: string, ...more: (Node | string)[]) => text.replaceChildren(t, ...more);
   const go = async () => {
     b.disabled = true;
     try {
@@ -93,7 +95,7 @@ export function stravaUpload(o: { ride: number; name: string; file: () => Uint8A
       b.textContent = "Uploading…"; say("Sending the ride to Strava. This takes a few seconds."); const q: UploadState = await account.upload(o.ride, o.name, o.file());
       if (q.state === "done" || q.state === "duplicate") { b.textContent = "On Strava"; say(q.state === "done" ? "Your ride is on Strava. " : "This ride was already on Strava. ", ...(q.activity ? [onStrava(q.activity), "."] : [])); o.done(); return; }
       throw new Error(q.text ?? "The upload did not finish. Look on Strava before you try again.");
-    } catch (e) { b.textContent = "Upload to Strava"; b.disabled = false; say((e as Error).message); await account.refresh().catch(() => {}); }
+    } catch (e) { say((e as Error).message); await account.refresh().catch(() => {}); b.textContent = label(); b.disabled = false; }
   };
   return { button: b, text, go };
 }

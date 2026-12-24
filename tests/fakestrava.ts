@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 /** Stands in for Strava on this computer, so no test ever reaches the real one. */
 export async function fakeStrava(port = 0) {
   const seen: { path: string; auth: string; body: string }[] = []; let made = 0, tokens = 0;
-  const play = { /** What the next upload turns into. */ upload: "ok" as "ok" | "duplicate" | "bad" | "busy", /** Looks before the upload is ready. */ looks: 2, scope: "read,activity:write", refuse: false, lasts: 6 * 3600, clock: () => Date.now() };
+  const play = { /** What the next upload turns into. */ upload: "ok" as "ok" | "duplicate" | "bad" | "busy" | "forbidden", /** Looks before the upload is ready. */ looks: 2, scope: "read,activity:write", refuse: false, lasts: 6 * 3600, clock: () => Date.now() };
   let good = "", refresh = "", left = 0;
   const server = createServer(async (req, res) => {
     const parts: Buffer[] = []; for await (const p of req) parts.push(p as Buffer); const body = Buffer.concat(parts).toString("latin1"), url = new URL(req.url!, "http://x"), auth = req.headers.authorization ?? ""; seen.push({ path: `${req.method} ${url.pathname}`, auth, body });
@@ -17,9 +17,9 @@ export async function fakeStrava(port = 0) {
     }
     if (url.pathname === "/oauth/revoke") { good = refresh = ""; res.writeHead(200).end(); return; }
     if (auth !== `Bearer ${good}`) return send(401, { message: "Authorization Error" });
-    if (url.pathname === "/api/v3/uploads") { if (play.upload === "busy") return send(429, { message: "Rate Limit Exceeded" }); left = play.looks; made++; return send(201, { id: made, id_str: `${made}`, external_id: "x.fit", error: null, status: "Your activity is still being processed.", activity_id: null }); }
+    if (url.pathname === "/api/v3/uploads") { if (play.upload === "forbidden") return send(403, { message: "Forbidden" }); if (play.upload === "busy") return send(429, { message: "Rate Limit Exceeded" }); left = play.looks; made++; return send(201, { id: made, id_str: `${made}`, external_id: "x.fit", error: null, status: "Your activity is still being processed.", activity_id: null }); }
     if (left-- > 0) return send(200, { id: made, id_str: `${made}`, error: null, status: "Your activity is still being processed.", activity_id: null });
-    if (play.upload === "duplicate") return send(200, { id: made, error: "x.fit duplicate of <a href='/activities/21234316'>activity 21234316</a>", status: "There was an error processing your activity.", activity_id: null });
+    if (play.upload === "duplicate") return send(200, { id: made, error: "x.fit duplicate of <a href='/activities/123'>activity 123</a>", status: "There was an error processing your activity.", activity_id: null });
     if (play.upload === "bad") return send(200, { id: made, error: "The file is <b>malformed</b>.", status: "There was an error processing your activity.", activity_id: null });
     send(200, `{"id":${made},"error":null,"status":"Your activity is ready.","activity_id":9007199254740993}`); // longer than JavaScript can hold exactly
   });

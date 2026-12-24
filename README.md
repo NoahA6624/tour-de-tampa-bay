@@ -54,7 +54,7 @@ With a Strava connection, the ride report has an *Upload to Strava* button. Sett
 2. Open `.env` in the game's folder, or make it by copying `.env.example`. It needs the lines `STRAVA_CLIENT_ID=` and `STRAVA_CLIENT_SECRET=`, with your Client ID and Client Secret after the equals signs.
 3. Close the game's black window and start it again. Sign in, open your rider page and choose *Connect with Strava*.
 
-A new Strava app connects one person, the one who made it. For more riders, ask for a higher limit on the same page. Rides arrive as Virtual Rides. *Upload every ride by itself* is a switch on the rider page and is off at first.
+A new Strava app connects one person, the one who made it. For more riders, ask for a higher limit on the same page. Rides arrive as Virtual Rides. *Upload every ride automatically* is a switch on the rider page and is off at first.
 
 Garmin has no upload for private apps, so for Garmin Connect save the ride file and import it there.
 

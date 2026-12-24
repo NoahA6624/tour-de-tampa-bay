@@ -7,7 +7,7 @@ export interface Keys { id: string; secret: string }
 interface Tokens { access: string; refresh: string; until: number; auto: boolean }
 export interface Upload { state: "working" | "done" | "duplicate" | "failed"; text?: string; activity?: string }
 
-const DOWN = "Strava cannot be reached. Check the internet connection and try again.", LOST = "Strava no longer accepts this connection. Connect it again on the rider page.", BUSY = "Strava allows only so many requests and this game has used them up. Try again in 15 minutes.";
+const DOWN = "Strava cannot be reached. Check the internet connection and try again.", LOST = "Strava no longer accepts this connection. Connect it again.", BUSY = "Strava allows only so many requests and this game has used them up. Try again in 15 minutes.";
 const later = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Strava's own words, without the HTML it sometimes puts in them. */
 const plain = (t: unknown) => String(t ?? "").replace(/<[^>]*>/g, "").replace(/&[#\w]+;/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
@@ -63,7 +63,7 @@ export class Strava {
   }
   private async api(id: string, path: string, init: RequestInit = {}) {
     const go = async (renew: boolean) => this.send(`${this.at.api}${path}`, { ...init, headers: { Authorization: `Bearer ${await this.token(id, renew)}` } }); let r = await go(false); if (r.status === 401) r = await go(true);
-    if (r.status === 401 || r.status === 403) throw new Refusal(409, LOST); if (r.status === 429) throw new Refusal(502, BUSY); if (r.status >= 500) throw new Refusal(502, "Strava has a problem right now. Try again later."); return r;
+    if (r.status === 401 || r.status === 403) { await this.vault.lock(`${id}/strava`, () => this.vault.erase(id, "strava")); throw new Refusal(409, LOST); } if (r.status === 429) throw new Refusal(502, BUSY); if (r.status >= 500) throw new Refusal(502, "Strava has a problem right now. Try again later."); return r;
   }
 
   job(id: string, ride: number) { return this.jobs.get(`${id}/${ride}`); }

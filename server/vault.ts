@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { emptyProfile } from "../src/account/profile.ts";
 
@@ -28,8 +28,24 @@ export class Vault {
   constructor(folder: string, now: () => number = Date.now) { this.folder = folder; this.now = now; }
 
   /** Runs one job at a time for each key, so two requests cannot write over each other. */
-  lock<T>(key: string, job: () => Promise<T>): Promise<T> {
+  lock<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const job = key === "password" ? work : () => this.alone(key, work);
     const next = (this.queues.get(key) ?? Promise.resolve()).then(job, job), settled = next.catch(() => {}); this.queues.set(key, settled); void settled.then(() => { if (this.queues.get(key) === settled) this.queues.delete(key); }); return next;
+  }
+  /** The same between two copies of the game, such as the finished build and the development server: whoever makes the lock file goes first. */
+  private async alone<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const path = join(this.folder, `${key}.lock`), mine = `${process.pid} ${randomBytes(6).toString("hex")}`; if (key === "names") await mkdir(this.folder, { recursive: true });
+    for (const end = Date.now() + 45e3; ; await pause(25)) {
+      try { await writeFile(path, mine, { flag: "wx" }); break; } catch (e) { const { code } = e as NodeJS.ErrnoException; if (code === "ENOENT") return work(); /* this rider has just been deleted */ if (code !== "EEXIST" && code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw e; }
+      await this.clearStale(path); if (Date.now() > end) throw new Refusal(503, "Another copy of the game is busy with this rider. Try again in a moment.");
+    }
+    try { return await work(); } finally { if ((await readFile(path, "utf8").catch(() => "")) === mine) await patiently(() => rm(path, { force: true })).catch(() => {}); }
+  }
+  /** Removes a lock whose owner is no longer running, or that is far older than any job takes. */
+  private async clearStale(path: string) {
+    const [owner, age] = await Promise.all([readFile(path, "utf8"), stat(path).then((q) => Date.now() - q.mtimeMs)]).catch(() => ["", 0] as const), pid = Number(owner.split(" ")[0]); if (!owner && age < 5000) return;
+    let running = !!pid; if (pid) try { process.kill(pid, 0); } catch (e) { running = (e as NodeJS.ErrnoException).code === "EPERM"; }
+    if ((!running || age > 120e3) && (await readFile(path, "utf8").catch(() => null)) === owner) await rm(path, { force: true }).catch(() => {});
   }
   private path(id: string, file: File) { if (!ID.test(id)) throw new Error("Not a rider id"); return join(this.folder, id, `${file}.json`); }
   async read<T>(id: string, file: File): Promise<T | null> { let raw: string; try { raw = await patiently(() => readFile(this.path(id, file), "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; } return JSON.parse(raw) as T; }
