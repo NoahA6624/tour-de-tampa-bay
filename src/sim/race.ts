@@ -389,7 +389,7 @@ export class Race {
     if (front !== g && front.units.length > 1 && rest < 4000 && breakGap > 12 && this.R() < 1 / 60) { const u = this.choose(front, rest); if (u) this.launch(u); }
     if (this.order === "attack") { const u = g.units.filter((q) => q.team === 0 && q !== this.me && !this.saved(q) && q.mode === "bunch" && q.energy.left > 0.6).sort((a, b) => b.energy.cp - a.energy.cp)[0]; if (u) this.launch(u, true); this.order = "plan"; }
     // A move by the player gets the same answer as anybody else's.
-    const me = this.me; if (me.finish === null && me.r.power > me.energy.cp * 1.45 && me.r.s > g.head - 4 && me.r.v > (pace?.r.v ?? 0) + 0.8 && t > me.delay) { me.delay = t + 40; this.answer(me); }
+    const me = this.me; if (me.finish === null && me.r.power > me.r.ftp * (me.energy.cp / me.energy.cp0) * 1.45 && me.r.s > g.head - 4 && me.r.v > (pace?.r.v ?? 0) + 0.8 && t > me.delay) { me.delay = t + 40; this.answer(me); }
   }
   /** What the standings do to a rider's urge to attack: yellow sits tight, a rider close behind has to try something. */
   private standing(u: Unit, rest: number) {
