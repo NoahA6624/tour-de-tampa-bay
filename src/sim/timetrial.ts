@@ -1,5 +1,4 @@
 import { store } from "../account/store";
-import { BIKES } from "./bikes";
 import type { Course } from "./course";
 import type { Team } from "./field";
 import type { Env } from "./physics";
@@ -33,11 +32,13 @@ export function soloTimes(course: Course, env: Env, r: RiderState, cp: number, w
   return watch.times;
 }
 
+/** The time trial bikes the field is drawn on, by rider number. Leave this list alone when bikes are added: another length would change every result. */
+const FIELD_BIKES = ["speed-concept", "shiv-tt", "tt2", "bolide-f", "p5", "speedmax-tt"];
 /** Times for everybody in the field except the player, on the same sort of bike the player chose. */
 export async function fieldTimes(course: Course, env: Env, teams: Team[], player: RiderState, pro: boolean, checks: Check[], progress: (part: number) => void): Promise<Splits[]> {
-  const tt = player.bike.kind === "tt", bikes = BIKES.filter((b) => b.kind === "tt"), all = teams.flatMap((t) => t.riders.filter((q) => q.r !== player).map((q) => ({ q, team: t.name }))), out: Splits[] = [];
+  const tt = player.bike.kind === "tt", all = teams.flatMap((t) => t.riders.filter((q) => q.r !== player).map((q) => ({ q, team: t.name }))), out: Splits[] = [];
   for (const { q, team } of all) {
-    const r = makeRider(q.r.id, q.r.name, { massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero, ttKit: player.ttKit }, tt ? bikes[q.r.id % bikes.length].id : q.r.bike.id, pro ? "pro" : "amateur", q.energy.cp);
+    const r = makeRider(q.r.id, q.r.name, { massKg: q.r.massKg, heightM: q.r.heightM, aero: q.r.aero, ttKit: player.ttKit }, tt ? FIELD_BIKES[q.r.id % FIELD_BIKES.length] : q.r.bike.id, pro ? "pro" : "amateur", q.energy.cp);
     out.push({ id: q.r.id, name: q.r.name, team, times: soloTimes(course, env, r, q.energy.cp, q.energy.wPrime0, checks) });
     if (out.length % 4 === 0) { progress(out.length / all.length); await new Promise((f) => setTimeout(f)); }
   }
