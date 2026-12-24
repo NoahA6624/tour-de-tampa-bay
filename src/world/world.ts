@@ -164,7 +164,7 @@ export class World {
   /** Loads everything around the start line before the ride begins. */
   async prepare(x: number, z: number, progress: (part: number) => void) {
     let most = 1; const until = performance.now() + 20000;
-    const { aerial, stream } = this.place; do { aerial.update(x, z); stream.update(x, z, 12); most = Math.max(most, stream.pending); progress(1 - stream.pending / most); await new Promise((r) => setTimeout(r)); } while (stream.pending && performance.now() < until);
+    const { aerial, stream } = this.place; do { aerial.update(x, z); stream.update(x, z, 40); most = Math.max(most, stream.pending); progress(1 - stream.pending / most); await new Promise((r) => setTimeout(r)); } while (stream.pending && performance.now() < until);
   }
   /** `look` is the bike as it is painted, when that is not the rider's own. */
   addRider(r: RiderState, kit: string, look?: Bike, index = this.riders.size) { const c = new Cyclist(r, kitById(kit), index, this.noise, look); this.riders.set(r, c); this.scene.add(c.group); return c; }

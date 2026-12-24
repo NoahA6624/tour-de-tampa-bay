@@ -239,11 +239,14 @@ export function buildBuildings(list: Building[], courses: Course[], noise: THREE
       balconies(b, pts, y0, bd.h, 3.35, c, white, rail, (i) => (Math.floor(seed * 1000) + i) % 3 === 0);
     }
   }); return b.mesh(mat); };
+  // Far away only the tall buildings show, as plain blocks. They are one mesh, and a tile's share of it is blanked out while its buildings are there in detail.
+  const plain = new Batch(); let stand: THREE.Mesh | null = null, all = new Uint32Array(0);
   for (const tile of tiles.values()) {
-    const tall = tile.filter(([bd]) => bd.h > 12), plain = new Batch(); let stand: THREE.Mesh | null = null;
-    for (const [bd, id] of tall) { const pts = outline(bd), { c, seed } = paint(bd, rng(id * 7 + 3)); walls(plain, pts, bd.y, bd.y + bd.h, c, bd.e?.q === "flats" ? FLATS : STYLE[bd.s], seed); flat(plain, pts, bd.y + bd.h, white); }
-    if (tall.length) { stand = plain.mesh(mat); stand.castShadow = false; g.add(stand); }
-    pieces.push({ ...bounds(tile.map(([bd]) => bd.p), 2), mirror: true, make: () => detail(tile), shown: (on) => { if (stand) stand.visible = !on; } });
+    const from = plain.idx.length;
+    for (const [bd, id] of tile) { if (bd.h <= 12) continue; const pts = outline(bd), { c, seed } = paint(bd, rng(id * 7 + 3)); walls(plain, pts, bd.y, bd.y + bd.h, c, bd.e?.q === "flats" ? FLATS : STYLE[bd.s], seed); flat(plain, pts, bd.y + bd.h, white); }
+    const size = plain.idx.length - from, shown = (on: boolean) => { if (!stand || !size) return; const index = stand.geometry.index!; if (on) index.array.fill(0, from, from + size); else index.array.set(all.subarray(from, from + size), from); index.addUpdateRange(from, size); index.needsUpdate = true; };
+    pieces.push({ ...bounds(tile.map(([bd]) => bd.p), 2), mirror: true, make: () => detail(tile), shown });
   }
+  if (plain.idx.length) { all = Uint32Array.from(plain.idx); stand = plain.mesh(mat); stand.castShadow = false; stand.frustumCulled = false; g.add(stand); }
   return { skyline: g, pieces };
 }
