@@ -53,4 +53,4 @@ Built: see [RACING.md](RACING.md).
 ## Next, in order
 
 1. Pair and ride with a real KICKR, including how it feels when it eases off in corners.
-2. Direct Strava upload, which needs your own free Strava API application.
+2. Try the Strava upload with the real Strava. It needs your own Strava app; see the README.

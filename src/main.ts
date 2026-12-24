@@ -1,3 +1,4 @@
+import { account } from "./account/client";
 import { COURSES, placeOf } from "./courses";
 import { DeviceHub } from "./devices/hub";
 import { buildField, dress, planAll, playerRacer, type Racer, type Role, type Team } from "./sim/field";
@@ -12,6 +13,7 @@ import { jerseys, loadTours, nextStage, overallNow, record as addStage, roadRows
 import { bestTimes, fieldTimes, keepBest, timeChecks } from "./sim/timetrial";
 import { Roam } from "./sim/roam";
 import { Journey } from "./journey";
+import { pastRide, stravaAnswer, stravaUpload } from "./ui/account";
 import { showBus } from "./ui/bus";
 import { screenshot, ScreenRecorder } from "./ui/capture";
 import { button, clock, el, ordinal } from "./ui/dom";
@@ -46,7 +48,8 @@ function makeRide(s: Settings, files: Awaited<ReturnType<typeof loadCourse>>, we
 }
 
 async function main() {
-  const s = await loadSettings(), auto = new URLSearchParams(location.search), testing = auto.has("auto");
+  const auto = new URLSearchParams(location.search), testing = auto.has("auto"); if (!testing) { await account.begin(); if (location.hash.startsWith("#strava=")) await stravaAnswer(ui, location.hash.slice(8)); }
+  const s = await loadSettings();
   // ?auto=250 skips the menus and rides at that power; used for testing.
   if (testing) for (const k of ["quality", "bike", "mode", "course", "ability", "tactics", "role", "win", "weather"] as const) { const v = auto.get(k); if (v) (s as unknown as Record<string, string>)[k] = v; }
   if (testing && !auto.has("weather")) s.weather = "clear";
@@ -136,8 +139,10 @@ async function main() {
     // A race stopped early has no result, except to say what that means for a stage.
     const results = table ? [el("h2", { className: "result", textContent: heading }), ...after.slice(1), el("div", { className: "tables" }, el("section", {}, ...(tour ? [el("h2", { textContent: `Stage ${day}: ${stageTitle(stage!)}` })] : []), table), ...after.slice(0, 1))] : after.length ? [el("h2", { className: "result", textContent: heading }), ...after] : null;
     const kind = s.mode === "free" ? "Free ride" : `${s.mode === "race" ? "Time trial" : crit ? "Criterium" : "Road race"}${stopped ? ", stopped early" : ""}`, title = [...new Set(seen)].map((id) => COURSES.find((c) => c.id === id)!.title).join(", ");
-    const page = report({ name: tour ? `${tour.name}, stage ${day}: ${title}` : title, kind, s, samples: rec.samples, seconds: t, meters: gone, climbed, laps, segments, results, note: "Upload the file at strava.com/upload/select, or in Garmin Connect under Import Data. Strava files it as a Virtual Ride.",
-      buttons: [save, ...(tour ? [button("Back to the stage race", () => { location.hash = `race=${tour!.id}`; location.reload(); }, "go")] : []), button("Back to the home screen", () => { location.href = location.pathname; })] });
+    const sent = account.rider && rec.samples.length > 1 ? stravaUpload({ ride: rec.start, name: `Tour of Tampa Bay: ${title}`, file: () => rec.file(ride), done: () => Recorder.clear(), real: !keyboard }) : null;
+    if (!testing && rec.samples.length >= 60) { const past = pastRide({ id: rec.start, name: title, kind, seconds: t, meters: gone, climbed, samples: rec.samples, ftp: s.ftp, real: !keyboard }); void account.finished(past).then(() => { if (sent && !sent.button.disabled && account.strava.connected && account.strava.auto && !keyboard && t >= 300) void sent.go(); }); }
+    const page = report({ name: tour ? `${tour.name}, stage ${day}: ${title}` : title, kind, s, samples: rec.samples, seconds: t, meters: gone, climbed, laps, segments, results, note: sent ? [sent.text, " For Garmin, save the ride file and add it in Garmin Connect under Import Data."] : [`Upload the file at strava.com/upload/select, or in Garmin Connect under Import Data. Strava files it as a Virtual Ride.${account.service && !account.rider ? " Sign in on the home screen to upload from this page." : ""}`],
+      buttons: [save, ...(sent ? [sent.button] : []), ...(tour ? [button("Back to the stage race", () => { location.hash = `race=${tour!.id}`; location.reload(); }, "go")] : []), button("Back to the home screen", () => { location.href = location.pathname; })] });
     document.body.classList.add("over"); ui.append(page.node); page.focus();
   }
 
