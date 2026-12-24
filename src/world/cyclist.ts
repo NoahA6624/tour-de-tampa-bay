@@ -66,9 +66,9 @@ export class Cyclist {
   /** On a stationary trainer: the front wheel rests in a block. */
   parked = false;
 
-  /** `b` is what the bike looks like. `team` decides the helmet, also when the rider wears a leader's jersey. */
-  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id) {
-    this.group.rotation.order = "YXZ"; this.tt = b.kind === "tt"; this.suit = this.tt || !!r.ttKit;
+  /** `b` is what the bike looks like. `team` decides the helmet, also when the rider wears a leader's jersey. `trial` dresses the rider for a time trial on any bike. */
+  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike, team = kit.id, trial = false) {
+    this.group.rotation.order = "YXZ"; this.tt = b.kind === "tt"; this.suit = this.tt || trial || !!r.ttKit;
     const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; p.add(o); return o; };
     /** Adds a part with its levels of detail. `shade` is the shape that casts the shadow; null for parts too small to matter. */
     const part = (l: (THREE.BufferGeometry | null)[], m: THREE.Material, shade: THREE.BufferGeometry | null, p: THREE.Object3D = this.group) => {

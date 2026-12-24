@@ -9,7 +9,7 @@ import type { World } from "../world/world";
 import { zoneColor } from "./analysis";
 import { button, clock, el } from "./dom";
 
-export interface WarmUp { world: World; area: TeamArea; course: Course; hub: DeviceHub; teams: Team[]; me: RiderState; ftp: number; trial: boolean; /** Power to start with, for testing. */ watts: number; kitOf(q: Racer, t: Team): string; bikeOf(q: Racer, t: Team): Bike | undefined; /** Rider ids and the look each one has in the race. */ looks: Map<number, number> }
+export interface WarmUp { world: World; area: TeamArea; course: Course; hub: DeviceHub; teams: Team[]; me: RiderState; ftp: number; trial: boolean; /** Power to start with, for testing. */ watts: number; kitOf(q: Racer, t: Team): string; bikeOf(q: Racer, t: Team): Bike | undefined; /** Rider ids and the look each one has in the race. */ looks: Map<number, number>; /** Called when everything stands and the picture can be shown. */ opened(): void }
 /** Along the bus, out from it and up: where the camera is and what it looks at, each drifting slowly around its middle. */
 interface Shot { name: string; from: [number, number, number]; to: [number, number, number]; drift: [number, number, number]; fov: number }
 const SHOTS: Shot[] = [
@@ -21,19 +21,21 @@ const SHOTS: Shot[] = [
 const WHEEL = 0.11;   // metres a second for each turn of the pedals a minute, in a middle gear
 
 /** Riding on a stationary trainer next to the team bus until the player goes to the start. Nothing here counts for the race. */
-export function warmUp(root: HTMLElement, m: WarmUp): Promise<void> {
-  return new Promise((done) => {
-    const { world, hub, ftp } = m, keyboard = !hub.slots.trainer && !hub.slots.power, crew: { r: RiderState; q: number; base: number }[] = []; let me!: RiderState, watts = m.watts, t = 0, view = 0, over = false, last = performance.now();
-    // Stand-ins with the riders' looks. The riders themselves wait for the race.
-    m.teams.forEach((team, i) => {
-      // Teams further down the row are small on the screen, so their trainers stay empty.
-      const place = m.area.places[i], home = m.area.places[0]?.bay; if (!place || Math.hypot(place.bay.x - home.x, place.bay.z - home.z) > 32) return; const list = i ? team.riders : [...team.riders].sort((a, b) => +(b.r === m.me) - +(a.r === m.me));
-      list.slice(0, place.stands.length).forEach((q, n) => {
-        const s = place.stands[n], r: RiderState = { ...q.r, s: 0, v: 0, power: 0, cadence: 0, tuck: 0, lateral: 0, lateralGoal: 0, draft: 0, grade: 0, fatigue: 0, gone: false, braking: false, x: s.x, z: s.z, pose: { ...q.r.pose, x: s.x, y: s.y - 0.028, z: s.z, tx: s.tx, tz: s.tz, curv: 0 } };
-        world.addRider(r, m.kitOf(q, team), m.bikeOf(q, team), m.looks.get(q.r.id), team.kit).parked = true; if (q.r === m.me) me = r; else crew.push({ r, q: Math.random() * 60, base: 0.45 + Math.random() * 0.25 });
-      });
+export async function warmUp(root: HTMLElement, m: WarmUp): Promise<void> {
+  const { world, hub, ftp } = m, keyboard = !hub.slots.trainer && !hub.slots.power, crew: { r: RiderState; q: number; base: number }[] = []; let me!: RiderState, watts = m.watts, t = 0, view = 0, over = false, last = performance.now();
+  // Stand-ins with the riders' looks. The riders themselves wait for the race.
+  for (const [i, team] of m.teams.entries()) {
+    // Teams further down the row are small on the screen, so their trainers stay empty.
+    const place = m.area.places[i], home = m.area.places[0]?.bay; if (!place || Math.hypot(place.bay.x - home.x, place.bay.z - home.z) > 32) continue; const list = i ? team.riders : [...team.riders].sort((a, b) => +(b.r === m.me) - +(a.r === m.me));
+    list.slice(0, place.stands.length).forEach((q, n) => {
+      const s = place.stands[n], r: RiderState = { ...q.r, s: 0, v: 0, power: 0, cadence: 0, tuck: 0, lateral: 0, lateralGoal: 0, draft: 0, grade: 0, fatigue: 0, gone: false, braking: false, x: s.x, z: s.z, pose: { ...q.r.pose, x: s.x, y: s.y - 0.028, z: s.z, tx: s.tx, tz: s.tz, curv: 0 } };
+      world.addRider(r, m.kitOf(q, team), m.bikeOf(q, team), m.looks.get(q.r.id), team.kit, m.trial).parked = true; if (q.r === m.me) me = r; else crew.push({ r, q: Math.random() * 60, base: 0.45 + Math.random() * 0.25 });
     });
-
+    // Dressing a team takes a moment, so the page gets a turn after each one.
+    await new Promise((r) => setTimeout(r));
+  }
+  m.opened();
+  return new Promise((done) => {
     const num = (cls = "num") => el("div", { className: cls }), big = num("num big"), hr = num(), rpm = num(), time = num(), aim = el("b"), what = el("span"), next = el("small"), dot = el("i"), zone = el("i"), said = el("div", { className: "panel shot" });
     const plan = el("div", { className: "steps" }, ...WARM_UP.map((s) => { const b = el("i"); b.style.flexGrow = `${s.seconds}`; b.style.background = zoneColor((s.from + s.to) / 2, 1); const h = (v: number) => 100 - Math.min(100, v * 78); b.style.clipPath = `polygon(0 ${h(s.from)}%,100% ${h(s.to)}%,100% 100%,0 100%)`; return b; }), dot);
     const pair = (n: HTMLElement, label: string) => el("div", {}, n, el("small", { textContent: label })), node = el("div", { className: "warm" },

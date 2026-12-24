@@ -22,7 +22,7 @@ export const plate = (t: string, color: string, back: string): Draw => (g, w, h)
 const AXES = { side: 0, front: 1, back: 2, top: 3 } as const, WIDE = 1024, TALL = 512;
 /** Each mark's own part of the picture: x, y, width and height as shares. */
 const SPOTS = [[0, 0.5, 1, 0.5], [0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5]] as const;
-function sheet(coat: Coat) {
+export function sheet(coat: Coat) {
   const c = document.createElement("canvas"); c.width = WIDE; c.height = TALL; const g = c.getContext("2d")!;
   coat.art.slice(0, 3).forEach((draw, i) => { const [x, y, w, h] = SPOTS[i]; g.save(); g.translate(x * WIDE + 6, (1 - y - h) * TALL + 6); draw(g, w * WIDE - 12, h * TALL - 12); g.restore(); });
   const t = new THREE.CanvasTexture(c); t.premultiplyAlpha = true; t.anisotropy = 8; return t;
@@ -30,12 +30,12 @@ function sheet(coat: Coat) {
 
 /**
  * One material for shell, padding, straps, visor and glasses. The edges between them are worked out per pixel from the
- * distances stored in the shape, so they stay sharp however close the camera comes.
+ * distances stored in the shape, so they stay sharp however close the camera comes. `art` is the lettering from `sheet`.
  */
-export function helmetMaterial(s: Shape, coat: Coat, lens: string, trial: boolean) {
+export function helmetMaterial(s: Shape, coat: Coat, art: THREE.Texture, lens: string, trial: boolean) {
   const m = new THREE.MeshPhysicalMaterial({ roughness: coat.matte ? 0.52 : 0.2, clearcoat: coat.matte ? 0.12 : 1, clearcoatRoughness: coat.matte ? 0.45 : 0.05, side: trial ? THREE.FrontSide : THREE.DoubleSide }), C = (v: string) => ({ value: new THREE.Color(v) }), marks: readonly Mark[] = (s.marks ?? []).slice(0, 3), k = Math.PI / 180;
   const u = {
-    cShell: C(coat.shell), cA: C(coat.a ?? coat.shell), cB: C(coat.b ?? coat.shell), cLens: C(trial ? coat.visor ?? lens : lens), foil: { value: coat.foil ? 1 : 0 }, art: { value: sheet(coat) }, mSpot: { value: SPOTS.map((q) => new THREE.Vector4(...q)) },
+    cShell: C(coat.shell), cA: C(coat.a ?? coat.shell), cB: C(coat.b ?? coat.shell), cLens: C(trial ? coat.visor ?? lens : lens), foil: { value: coat.foil ? 1 : 0 }, art: { value: art }, mSpot: { value: SPOTS.map((q) => new THREE.Vector4(...q)) },
     mBox: { value: [0, 1, 2].map((i) => (marks[i] ? new THREE.Vector4(...marks[i].at, ...marks[i].size).multiplyScalar(0.001) : new THREE.Vector4(0, 0, 1, 1))) }, mHow: { value: [0, 1, 2].map((i) => (marks[i] ? new THREE.Vector2(AXES[marks[i].on], (marks[i].tilt ?? 0) * k) : new THREE.Vector2(-1, 0))) },
   };
   m.onBeforeCompile = (g) => {

@@ -21,6 +21,7 @@ export interface Vent { at: Line; r: number | readonly number[]; /** Cuts straig
 export interface Mark { on: "side" | "front" | "back" | "top"; at: readonly [number, number]; size: readonly [number, number]; /** Degrees; positive climbs to the front. */ tilt?: number }
 export interface Shape {
   form: Form; /** Lower edge from the side: [z, y]. */ rim: Line;
+  /** Underside of the back from the side, front to back: [z, y]. It closes the shell behind the head, from the nape up to the tail, in the paint of the shell. */ under?: Line;
   /** Anything added to the outline, and anything cut off. */ add?: Sdf; cut?: Sdf; vents?: readonly Vent[];
   /** Areas in the second and third color, and the visor: negative inside. */ a?: Sdf; b?: Sdf; visor?: Sdf;
   marks?: readonly Mark[];
@@ -61,6 +62,8 @@ export function outline(f: Form) {
   const on = (z: number, deg: number): P3 => { const m = M(z), w = W(z), h = T(z) - m; if (deg > 90) return [w, m - (deg - 90) * 1.2, z]; const s = Math.sin(deg * rad), c = Math.cos(deg * rad), k = 1 / ((s / w) ** n + (c / h) ** n) ** (1 / n); return [s * k, m + c * k, z]; };
   return { d, on };
 }
+/** How far a point lies below a line in the side view. */
+function slope(l: Line) { const f = curve(l); return { front: f.front, d: (y: number, z: number) => { const c = clamp(z, f.back + 1, f.front - 1), k = (f(c + 1) - f(c - 1)) / 2; return (f(c) + k * (z - c) - y) / Math.sqrt(1 + k * k); } }; }
 /** Slot along the surface: capsules strung on a curve, skipped when far away. */
 function slot(v: Vent, on: (z: number, deg: number) => P3): Sdf {
   const p: [number, number, number, number][] = [], r = (i: number) => (typeof v.r === "number" ? v.r : v.r[i]);
@@ -80,9 +83,9 @@ const ears = [1, -1].map((x) => egg([x * 68, -22, -8], [30, 52, 50]));
 
 /** The outside of the shell, before slots and edges, and the finished shell. */
 export function solid(s: Shape, trial: boolean) {
-  const o = outline(s.form), rim = curve(s.rim), slots = (s.vents ?? []).map((v) => ({ through: !!v.through, d: slot(v, o.on) }));
+  const o = outline(s.form), rim = curve(s.rim), belly = s.under && slope(s.under), slots = (s.vents ?? []).map((v) => ({ through: !!v.through, d: slot(v, o.on) }));
   // The visor sits a little deeper than the shell around it.
-  const outer: Sdf = (x, y, z) => { let d = o.d(x, y, z); if (s.add) d = smin(d, s.add(x, y, z), 10); return s.visor ? d + 1.6 * clamp(0.5 - s.visor(x, y, z) / 7, 0, 1) : d; };
+  const outer: Sdf = (x, y, z) => { let d = o.d(x, y, z); if (s.add) d = smin(d, s.add(x, y, z), 10); if (belly && z < belly.front + 20) d = carve(d, -belly.d(y, z), 12); return s.visor ? d + 1.6 * clamp(0.5 - s.visor(x, y, z) / 7, 0, 1) : d; };
   // A time trial helmet covers face and ears, so below the forehead it is hollow.
   const room: Sdf = trial ? (x, y, z) => { const e = ears[x > 0 ? 0 : 1](x, y, z), h = Math.max(o.d(x, y, z) + 8, y - 24, -96 - z); return smin(smin(skull(x, y, z), e, 10), h, 8); } : skull;
   const edge: Sdf = (x, y, z) => { const e = y - rim(z); return s.cut ? Math.min(e, s.cut(x, y, z)) : e; };
