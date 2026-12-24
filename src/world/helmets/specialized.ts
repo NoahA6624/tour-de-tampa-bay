@@ -39,8 +39,8 @@ export const specialized: Brand = {
     a: both(strip(34), not(behind([-10, 200], [-10, 0]))),
     marks: [{ on: "side", at: [62, 58], size: [118, 23], tilt: -8 }, { on: "front", at: [0, 92], size: [34, 44] }],
   },
-  paint: (k, trial) => {
-    const dark = k.id === "tampa", shell = dark ? k.base : k.base, text = dark ? "#f2b632" : "#ffffff", s = word("S", trial && !dark ? "#ffffff" : dark ? "#f2b632" : "#ffffff", { font: "italic 900", lean: 0.15 });
-    return { shell, a: dark ? "#c4142c" : "#10244a", b: k.trim ?? k.accent, matte: dark, visor: dark ? "#7a5a26" : "#27455f", art: [word("S-WORKS", text, { lean: 0.22 }), s] };
+  paint: (k) => {
+    const dark = k.id === "tampa", text = dark ? "#f2b632" : "#ffffff";
+    return { shell: k.base, a: dark ? "#c4142c" : "#10244a", b: k.trim ?? k.accent, matte: dark, visor: dark ? "#7a5a26" : "#27455f", art: [word("S-WORKS", text, { lean: 0.22 }), word("S", text, { font: "italic 900", lean: 0.15 })] };
   },
 };
