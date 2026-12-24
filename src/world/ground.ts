@@ -1,3 +1,4 @@
+import { square } from "./steps";
 import * as THREE from "three";
 import type { Course } from "../sim/course";
 import type { Aerial } from "./aerial";
@@ -79,6 +80,7 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
   }
   const coarse = sheet(0, W - 1, 0, H - 1, 6, (u, v) => [u, 1 - v]);
   if (coarse) {
+    coarse.addEventListener("dispose", () => mask.dispose());
     const m = new THREE.MeshStandardMaterial({ map: overview, roughness: 0.95 });
     // The coarse sheet steps aside wherever the detailed ground is loaded.
     m.onBeforeCompile = (s) => { s.uniforms.mask = { value: mask }; if (holes) s.uniforms.holes = holes.ground; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;"); s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D mask;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "")).replace("#include <map_fragment>", (holes ? holeTest("holes", HOLES.ground, 6.2, "vWorld.xz") : "") + "{ vec2 q=vec2(vMapUv.x,1.-vMapUv.y), e=vec2(.0012,.0006); if (min(texture2D(mask,q+e).r,texture2D(mask,q-e).r)>.5) discard; }\n#include <map_fragment>"); };
@@ -94,16 +96,17 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
   return { far: g, pieces };
 }
 
+let waves: THREE.DataTexture | null = null;
 /**
  * The bay. Ripples at three scales tilt a mirror that shows the real skyline (from a second, upside-down camera) and
  * the painted sky; looking down you see into green, shallow water near the sea walls.
  */
-export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun: THREE.Vector3, haze: THREE.Color, holes: Holes | null = null) {
-  const [W, H] = course.d.terrain, [sx, sz] = course.d.size; let m = Float32Array.from(hts.cm, (v) => (v > 0 ? 1 : 0));
-  for (let pass = 0; pass < 2; pass++) for (const [st, len, lines, jump] of [[1, W, H, W], [W, H, W, 1]]) { const o = new Float32Array(m.length), R = 5; for (let l = 0; l < lines; l++) { let sum = 0; const g = (i: number) => m[l * jump + Math.max(0, Math.min(len - 1, i)) * st]; for (let i = -R; i <= R; i++) sum += g(i); for (let i = 0; i < len; i++) { o[l * jump + i * st] = sum / (2 * R + 1); sum += g(i + R + 1) - g(i - R); } } m = o; }
-  const shore = new THREE.DataTexture(Uint8Array.from(m, (v) => v * 255), W, H, THREE.RedFormat); shore.unpackAlignment = 1; shore.minFilter = shore.magFilter = THREE.LinearFilter; shore.needsUpdate = true;
+export function* buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun: THREE.Vector3, haze: THREE.Color, holes: Holes | null = null) {
+  const [W, H] = course.d.terrain, [sx, sz] = course.d.size; let m = new Float32Array(hts.cm.length); for (let i = 0; i < m.length; i++) m[i] = hts.cm[i] > 0 ? 1 : 0; yield;
+  for (let pass = 0; pass < 2; pass++) for (const [st, len, lines, jump] of [[1, W, H, W], [W, H, W, 1]]) { const o = new Float32Array(m.length), R = 5; for (let l = 0; l < lines; l++) { if (l % 64 === 0) yield; let sum = 0; const g = (i: number) => m[l * jump + Math.max(0, Math.min(len - 1, i)) * st]; for (let i = -R; i <= R; i++) sum += g(i); for (let i = 0; i < len; i++) { o[l * jump + i * st] = sum / (2 * R + 1); sum += g(i + R + 1) - g(i - R); } } m = o; }
+  const px8 = new Uint8Array(m.length); for (let i = 0; i < m.length; i++) px8[i] = m[i] * 255; const shore = new THREE.DataTexture(px8, W, H, THREE.RedFormat); shore.unpackAlignment = 1; shore.minFilter = shore.magFilter = THREE.LinearFilter; shore.needsUpdate = true; yield;
   const target = new THREE.WebGLRenderTarget(960, 540, { type: THREE.HalfFloatType }), cam = new THREE.PerspectiveCamera(), vp = new THREE.Matrix4(); cam.layers.set(1);
-  const uniforms = { waves: { value: waveNormals() }, sky: { value: sky }, shore: { value: shore }, mirror: { value: target.texture }, useMirror: { value: 0 }, vp: { value: vp }, t: { value: 0 }, sun: { value: sun }, haze: { value: haze }, glint: { value: new THREE.Color(1, 0.86, 0.66) }, fog: { value: 0.00022 }, size: { value: new THREE.Vector2(sx, sz) }, ...(holes ? { holes: holes.water } : {}) };
+  const uniforms = { waves: { value: (waves ??= waveNormals()) }, sky: { value: sky }, shore: { value: shore }, mirror: { value: target.texture }, useMirror: { value: 0 }, vp: { value: vp }, t: { value: 0 }, sun: { value: sun }, haze: { value: haze }, glint: { value: new THREE.Color(1, 0.86, 0.66) }, fog: { value: 0.00022 }, size: { value: new THREE.Vector2(sx, sz) }, ...(holes ? { holes: holes.water } : {}) };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: "varying vec3 w; varying vec4 q; uniform mat4 vp; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; q=vp*vec4(w,1.); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }", fragmentShader: /* glsl */ `
     varying vec3 w; varying vec4 q; uniform sampler2D waves,sky,shore,mirror; uniform float t,useMirror,fog; uniform vec3 sun,haze,glint; uniform vec2 size; ${holes ? `uniform vec4 holes[${HOLES.water}];` : ""}
     vec2 W(vec2 p){ return texture2D(waves,p).xy*2.-1.; }
@@ -130,9 +133,9 @@ export function buildWater(course: Course, hts: Heights, sky: THREE.Texture, sun
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(24000, 24000).rotateX(-Math.PI / 2), mat), up = new THREE.Vector3(), look = new THREE.Vector3(), clear = new THREE.Color(); let odd = false;
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   // Where the water is, in squares of 100 m: far inland there is nothing to mirror, so that view is not drawn at all.
-  const wet = new Set<string>(); for (let j = 0; j < H; j += 2) for (let i = 0; i < W; i += 2) if (hts.cm[j * W + i] < 0) wet.add(`${Math.floor(((i / (W - 1) - 0.5) * sx) / 100)},${Math.floor(((j / (H - 1) - 0.5) * sz) / 100)}`);
+  const wet = new Set<number>(); for (let j = 0; j < H; j += 2) { if (j % 64 === 0) yield; const b = Math.floor(((j / (H - 1) - 0.5) * sz) / 100); for (let i = 0; i < W; i += 2) if (hts.cm[j * W + i] < 0) wet.add(square(Math.floor(((i / (W - 1) - 0.5) * sx) / 100), b)); }
   let px = 1e9, pz = 1e9, near = true;
-  const byWater = (x: number, z: number) => { if (!wet.size) return false; if (Math.hypot(x - px, z - pz) < 50) return near; px = x; pz = z; near = false; const a = Math.floor(x / 100), b = Math.floor(z / 100); for (let i = a - 12; i <= a + 12 && !near; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(`${i},${j}`)) { near = true; break; } return near; };
+  const byWater = (x: number, z: number) => { if (!wet.size) return false; if (Math.hypot(x - px, z - pz) < 50) return near; px = x; pz = z; near = false; const a = Math.floor(x / 100), b = Math.floor(z / 100); for (let i = a - 12; i <= a + 12 && !near; i++) for (let j = b - 12; j <= b + 12; j++) if (wet.has(square(i, j))) { near = true; break; } return near; };
   return {
     mesh, mist(f: number) { uniforms.fog.value = f; }, free() { target.dispose(); shore.dispose(); mesh.geometry.dispose(); mat.dispose(); }, light(map: THREE.Texture, l: Light) { uniforms.sky.value = map; uniforms.fog.value = l.fog; uniforms.glint.value.copy(l.sun).multiplyScalar((l.power / 4.4) * (1 - l.gloom)); }, tick: (t: number) => { uniforms.t.value = t; },
     /** Draws the upside-down view on every second frame; ripples hide the difference. */

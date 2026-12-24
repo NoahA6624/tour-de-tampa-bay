@@ -1,3 +1,4 @@
+import { square, type Steps } from "./steps";
 import * as THREE from "three";
 import type { Arm, Network, Portal, Street } from "../sim/network";
 import { fit, sign } from "./furniture";
@@ -159,16 +160,20 @@ function corner(arms: Arm[], [x, z, y]: [number, number, number], pos: number[],
 }
 
 /** The map's streets without those that are drawn as rideable ones. */
-export function spareRoads(roads: SideRoad[], net: Network): SideRoad[] {
-  const cell = 8, seen = new Set<string>(); for (const s of net.streets) if (s.from === null) for (let i = 0; i < s.n; i += 2) for (const [a, b] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) seen.add(`${Math.floor((s.x[i] + a) / cell)},${Math.floor((s.z[i] + b) / cell)}`);
-  const clear = keepClear(net), cut = roads.flatMap((r) => { const out: SideRoad[] = []; let p: number[] = []; const end = () => { if (p.length > 3) out.push({ ...r, p }); p = []; }; for (let i = 0; i < r.p.length; i += 3) if (clear(r.p[i], r.p[i + 1], r.w / 2)) end(); else p.push(r.p[i], r.p[i + 1], r.p[i + 2]); end(); return out; });
-  return cut.filter((r) => { let on = 0; const n = r.p.length / 3; for (let i = 0; i < n; i++) if (seen.has(`${Math.floor(r.p[i * 3] / cell)},${Math.floor(r.p[i * 3 + 1] / cell)}`)) on++; return on < n * 0.85; });
+export function* spareRoads(roads: SideRoad[], net: Network): Steps<SideRoad[]> {
+  const cell = 8, seen = new Set<number>(), near = (x: number, z: number) => square(Math.floor(x / cell), Math.floor(z / cell)), clear = keepClear(net), cut: SideRoad[] = [];
+  for (const s of net.streets) if (s.from === null) { for (let i = 0; i < s.n; i += 2) for (const [a, b] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) seen.add(near(s.x[i] + a, s.z[i] + b)); yield; }
+  for (const r of roads) {
+    let p: number[] = []; const end = () => { if (p.length > 3) cut.push({ ...r, p }); p = []; };
+    for (let i = 0; i < r.p.length; i += 3) if (clear(r.p[i], r.p[i + 1], r.w / 2)) end(); else p.push(r.p[i], r.p[i + 1], r.p[i + 2]); end(); yield;
+  }
+  return cut.filter((r) => { let on = 0; const n = r.p.length / 3; for (let i = 0; i < n; i++) if (seen.has(near(r.p[i * 3], r.p[i * 3 + 1]))) on++; return on < n * 0.85; });
 }
 /** Rideable streets as openings in the kerb of the course, wide enough for the rounded corners. */
 export const openings = (net: Network): SideRoad[] => net.streets.filter((s) => s.from === null).map((s) => ({ w: s.hw * 2 + 9, c: "", p: Array.from({ length: Math.ceil(s.n / 3) }, (_, i) => [s.x[i * 3], s.z[i * 3], s.y[i * 3]]).flat() }));
 /** Says whether a spot is on, or too close to, a road to another course: nothing may grow or stand there. With `all` the side streets count too. */
 export function keepClear(net: Network, all = false): (x: number, z: number, more?: number) => boolean {
-  const cell = 24, grid = new Map<string, [number, number, number][]>(); for (const p of net.portals) { const q = p.street; for (let m = 6; m < q.n; m += 3) { const wide = p.kind === "bridge" ? q.hw + 2.5 : q.hw + (m > p.mouth - 10 && m < p.mouth + 90 ? 11 : 3); if (p.kind === "tunnel" && m > p.mouth + 95) break; const k = `${Math.floor(q.x[m] / cell)},${Math.floor(q.z[m] / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], wide]); } }
-  if (all) for (const q of net.streets) if (q.from === null && !q.portal) for (let m = 0; m < q.n; m += 2) { const k = `${Math.floor(q.x[m] / cell)},${Math.floor(q.z[m] / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], q.hw + 0.5]); }
-  return (x, z, more = 0) => { if (!grid.size) return false; const a = Math.floor(x / cell), b = Math.floor(z / cell); for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const [u, v, w] of grid.get(`${i},${j}`) ?? []) if (Math.hypot(u - x, v - z) < w + more) return true; return false; };
+  const cell = 24, grid = new Map<number, [number, number, number][]>(); for (const p of net.portals) { const q = p.street; for (let m = 6; m < q.n; m += 3) { const wide = p.kind === "bridge" ? q.hw + 2.5 : q.hw + (m > p.mouth - 10 && m < p.mouth + 90 ? 11 : 3); if (p.kind === "tunnel" && m > p.mouth + 95) break; const k = square(Math.floor(q.x[m] / cell), Math.floor(q.z[m] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], wide]); } }
+  if (all) for (const q of net.streets) if (q.from === null && !q.portal) for (let m = 0; m < q.n; m += 2) { const k = square(Math.floor(q.x[m] / cell), Math.floor(q.z[m] / cell)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([q.x[m], q.z[m], q.hw + 0.5]); }
+  return (x, z, more = 0) => { if (!grid.size) return false; const a = Math.floor(x / cell), b = Math.floor(z / cell); for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const [u, v, w] of grid.get(square(i, j)) ?? []) if (Math.hypot(u - x, v - z) < w + more) return true; return false; };
 }
