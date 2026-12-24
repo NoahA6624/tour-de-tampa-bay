@@ -22,7 +22,7 @@ args = ap.parse_args()
 WORLD = json.loads(Path("tools/courses/world.json").read_text(encoding="utf8"))
 WIDTH = dict(residential=7.5, unclassified=8, living_street=6.5, tertiary=9, secondary=10, primary=11, trunk=11)
 STEP = 6.0            # spacing of the stored points
-REACH = 270           # how far from the course streets are drawn
+REACH = 270           # how far from a course streets are looked at
 
 
 SHORT = {"Northeast": "NE", "Northwest": "NW", "Southeast": "SE", "Southwest": "SW", "Avenue": "Ave", "Street": "St", "Boulevard": "Blvd", "Drive": "Dr", "Road": "Rd", "Highway": "Hwy", "Parkway": "Pkwy", "Place": "Pl", "Court": "Ct", "Lane": "Ln", "Terrace": "Ter", "Circle": "Cir"}
