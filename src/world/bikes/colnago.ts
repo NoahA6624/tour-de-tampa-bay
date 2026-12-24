@@ -68,7 +68,7 @@ const TT2: BikeSpec = {
     { name: "cover", group: "cockpit", blend: 12, paint: BARE, ends: ["flat", "open"], stops: outline([[389, 482], [442, 494], [486, 501], [512, 505]], [[367, 528], [425, 528], [470, 521], [502, 517]], [{ w: 39, ...box }, { w: 42, ...box }, { w: 70, ...box }, { w: 110, ...box }]) },
   ],
   letters: [
-    { on: "down", art: text("colnago", "COLNAGO", 340, 53, "ink", { font: FACE, slant: 4, gap: 2 }), at: 0.5 }, { on: "head", art: club, at: 0.62, side: "front" },
+    { on: "down", art: text("colnago", "COLNAGO", 318, 51, "ink", { font: FACE, slant: 4, gap: 2 }), at: 0.545 }, { on: "head", art: club, at: 0.62, side: "front" },
     { on: "chainstay", art: text("tt2", "TT2", 46, 15, "ink", { font: FACE, slant: 16, gap: 1 }), at: 0.36, up: "back" },
     { on: "seat", art: streaks("lines", 122, 62, [[0.04, 0.92, 0.05], [0.4, 1, 0.13], [0.1, 0.8, 0.22], [0.36, 0.86, 0.3], [0.6, 0.86, 0.37], [0.2, 0.62, 0.46], [0.5, 0.84, 0.54], [0.14, 0.8, 0.68], [0.4, 0.86, 0.76], [0.2, 0.86, 0.87], [0.46, 0.7, 0.96]], true), at: 0.84, up: "front" },
     { on: "top", art: streaks("top", 170, 26, [[0, 0.55, 0.3], [0.12, 0.9, 0.52], [0.3, 1, 0.74]]), at: 0.7, up: "back" },
@@ -76,7 +76,7 @@ const TT2: BikeSpec = {
   post: [-176, 690], saddle: { at: [-236, 731], long: 226, rails: BARE },
   cockpit: { kind: "tt", maker: "shimano", base: [506, 514], width: 370, fall: 2, wing: { w: 13, d: 52, nose: 0.35, back: 3 }, pad: [112, 670, 455], grip: [42, 720, 716], style: "tray",
     riser: [
-      { name: "riser", mirror: true, paint: BARE, stops: along([[53, 492, 512], [53, 492, 600], [56, 490, 652]], [{ w: 26, d: 44, ...box }, { w: 26, d: 44, ...box }, { w: 32, d: 48, ...box }]) },
+      { name: "riser", mirror: true, ends: ["open", "flat"], paint: BARE, stops: along([[53, 492, 512], [53, 492, 600], [58, 490, 656]], [{ w: 26, d: 44, ...box }, { w: 26, d: 44, ...box }, { w: 32, d: 48, ...box }]) },
       { name: "rest", group: "aero", blend: 10, mirror: true, side: [0, 1, 0], ends: ["round", "round"], paint: BARE, stops: along([[114, 408, 655], [92, 470, 652], [66, 545, 655]], [{ w: 9, d: 40, ...box }, { w: 13, d: 52, ...box }, { w: 13, d: 44, ...box }]) },
     ] },
   computer: [580, 672],
