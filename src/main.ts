@@ -1,6 +1,6 @@
 import { COURSES } from "./courses";
 import { DeviceHub } from "./devices/hub";
-import { buildField, dress, planAll, playerRacer, type Role, type Team } from "./sim/field";
+import { buildField, dress, planAll, playerRacer, type Racer, type Role, type Team } from "./sim/field";
 import { changePlan } from "./sim/jobs";
 import { CRIT_MINUTES, TACTICS } from "./sim/levels";
 import { aeroMultiplier, normal, rng } from "./sim/profiles";
@@ -25,6 +25,8 @@ import { raceTable, trialTable } from "./ui/results";
 import { loadSettings, type Settings } from "./ui/settings";
 import { showMenu } from "./ui/menu";
 import { stageTitle, standings } from "./ui/stagerace";
+import { warmUp } from "./ui/warmup";
+import { teamBike } from "./world/teams";
 import { CAMERAS, loadCourse, World } from "./world/world";
 
 const NAMES = ["M. Castellano", "J. Whitcomb", "R. Okafor", "D. Lindqvist", "T. Alvarez", "S. Bakker", "L. Moreau", "K. Tanaka", "P. Hughes"], GROUP_KITS = ["ybor", "lakewood", "tarpon", "gulfport", "dunedin"], GROUP_BIKES = ["foil-rc", "madone-g8", "s5", "aeroad-cfr", "emonda-slr", "addict-rc"];
@@ -69,31 +71,42 @@ async function main() {
   const { course } = files, roam = net && new Roam(course, net, testing ? Number(auto.get("at")) * 1000 || 0 : 0), follow = () => { if (roam) roam.follow(p.s, ...ends(ride)); };
   const ride = makeRide(s, files, weather, roam ?? course), p = ride.player, rec = new Recorder(!testing && !looking), seed = tour ? stageSeed(tour) : Number(auto.get("seed")) || (Date.now() % 1e6) + 1, wears = tour ? jerseys(tour) : new Map<number, string>();
   if (looking) { load.remove(); preview(ui, canvas, world, ride, course, s.imperial, Number(auto.get("preview"))); return; }
-  let field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
+  let warm = auto.has("warmup"), field: Team[] = [], race: Race | null = null, timing: Timing | null = null;
   if (s.mode !== "free") {
     let teams = field = tour ? tourField(tour, p, s.role, course) : buildField(p, s.role, s.ability, course, seed, s.teams, s.perTeam); if (!tour) dress(teams, s.kit, seed);
     const minutes = crit ? s.minutes || CRIT_MINUTES[s.ability] : 0, chosenPlan = (role: Role) => { if (s.win !== "auto") changePlan(teams[0], s.win, role); }; chosenPlan(s.role);
     // The same riders with new jobs: in a one-day race only the player's own entry changes.
     const replan = (role: Role) => { if (tour) return tourField(tour, p, role, course); const us = teams[0], i = us.riders.findIndex((q) => q.r === p); us.riders[i] = playerRacer(p, role, s.ability); planAll(teams, course, role); chosenPlan(role); return teams; };
-    if (!testing && (tour || s.mode === "road")) {
+    if (!testing) {
       load.remove(); const met = await showBus(ui, { course, title: COURSES.find((c) => c.id === s.course)!.title, weather: describe(weather, s.imperial), wet: weather.rain > 0 || weather.clouds > 0.8, imperial: s.imperial, trial: s.mode === "race", laps: crit ? 1 : s.laps, minutes, points: pointsCount(s), tour, role: s.role, teams, replan, save: () => { if (tour) saveTour(tour); } });
-      teams = field = met.teams; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
+      teams = field = met.teams; warm = met.warm; s.role = met.role; if (tour) { tour.role = met.role; saveTour(tour); } ui.append(load);
     }
     if (s.mode === "race") { title.textContent = "Timing the field"; const checks = timeChecks(course, s.laps); timing = new Timing(checks, await fieldTimes(course, ride.env, teams, p, s.ability === "cat1" || s.ability === "pro", checks, show), testing ? null : bestTimes(s.course, s.laps)); }
     else { race = new Race(ride, teams, TACTICS[s.tactics], s.laps, s.role, seed, pointsCount(s), minutes, tour && overallNow(tour)); race.radio.imperial = s.imperial; }
   }
-  if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit));
-  else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit));
+  const kitOf = (q: Racer, t: Team) => wears.get(q.r.id) ?? (q.r === p ? s.kit : t.kit), bikeOf = (q: Racer, t: Team) => (q.r === p ? undefined : teamBike(t.kit, q.specialty, s.mode === "race"));
+  // The screen stays on from the warm-up to the end.
+  const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
+  /** Everyone keeps the same face, helmet and number in the warm-up and in the race. */
+  const looks = new Map(field.flatMap((t) => t.riders).map((q, i) => [q.r.id, i]));
+  if (field.length) {
+    title.textContent = "Parking the team buses"; await new Promise((r) => setTimeout(r, 30)); const area = world.parkTeams(field.map((t) => t.kit), Math.max(...field.map((t) => t.riders.length)));
+    if (warm && area.places[0]) { load.remove(); await warmUp(ui, { world, area, course, hub, teams: field, me: p, ftp: s.ftp, trial: s.mode === "race", watts: Number(auto.get("auto")) || 0, kitOf, bikeOf, looks }); }
+  }
+  if (race) for (const t of race.teams) for (const q of t.riders) world.addRider(q.r, kitOf(q, t), bikeOf(q, t), looks.get(q.r.id));
+  else ride.riders.forEach((r, i) => world.addRider(r, i ? GROUP_KITS[i % GROUP_KITS.length] : wears.get(0) ?? s.kit, undefined, looks.get(r.id) ?? i));
   load.remove();
 
-  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0, shoot = false; const held = new Set<string>(); let tapped = 0;
+  const keyboard = !hub.slots.trainer && !hub.slots.power; let sim = Number(auto.get("auto")) || 0, sprint = false, paused = false, over = false, unsaved = false, begun = sim > 0 && !warm, shoot = false, /** Legs are still turning after a warm-up, so the start waits a moment. */ settle = warm ? 10 : 0; const held = new Set<string>(); let tapped = 0;
   const camera = () => { world.setView(world.view + 1); hud.toast(CAMERAS[world.view], "Camera", 1.2); };
-  const pause = () => { if (over) return; paused = !paused; hud.toast(paused ? "Paused" : "Riding", paused ? "Press P to carry on" : "", paused ? 1e6 : 1); };
+  const pause = () => { if (over) return; paused = !paused; if (!paused && !begun) { ready(); return; } hud.toast(paused ? "Paused" : "Riding", paused ? "Press P to carry on" : "", paused ? 1e6 : 1); };
   const shot = () => { shoot = true; }, video = new ScreenRecorder(canvas, (on, note) => { hud.recording(on); hud.toast(on ? "Recording" : "Recording stopped", note, 3); }), record = () => { void video.toggle(); };
   const hud = new Hud(ui, ride, s, { keyboard, race, timing, samples: rec.samples, free: roam && { roam, files: () => world.files }, camera, pause, shot, record, end: () => { if (!tour || !begun || confirm("Stop this stage? It will not count, and you will have to ride it again from the start.")) finish("Ride over"); } });
   // The weather moves on during a long ride. A time trial keeps the conditions its field was timed in.
   const watching = s.weather === "live" && !timing ? setInterval(() => { void liveWeather().then((w) => { Object.assign(ride.env, rideEnv(w)); world.setWeather(w); if (w.words !== weather.words && begun && !paused && !over) hud.toast(describe(w, s.imperial), "Weather", 5); weather = w; }).catch(() => {}); }, 15 * 60e3) : 0;
-  if (!begun) hud.toast(race ? "On the start line" : "Start pedalling", (keyboard ? "Press the up arrow to add power" : "The clock starts with your first pedal stroke") + (noForecast ? ". The weather service did not answer, so it is a clear day" : ""), 1e6);
+  /** What to do before the clock starts. After a warm-up it first counts down. */
+  const ready = () => { const n = Math.ceil(settle), note = noForecast ? ". The weather service did not answer, so it is a clear day" : ""; if (n > 0) hud.toast(race ? "On the start line" : "On the start ramp", `You can start in ${n} ${n === 1 ? "second" : "seconds"}${note}`, 1e6); else hud.toast(race ? "On the start line" : warm ? "Ready to start" : "Start pedaling", (keyboard ? "Press the up arrow to add power" : "The clock starts with your first pedal stroke") + note, 1e6); };
+  if (!begun) ready();
   addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (!e.repeat) { if (k === "s") shot(); if (k === "r") record(); } if (over) return;
@@ -103,7 +116,6 @@ async function main() {
   });
   addEventListener("keyup", (e) => { held.delete(e.key); if (e.key === "ArrowLeft" || e.key === "ArrowRight") hud.roam?.lift(e.key === "ArrowRight" ? 1 : -1, e.timeStamp); if (e.key === " ") sprint = false; }); addEventListener("blur", () => { held.clear(); hud.roam?.drop(); sprint = false; });
   addEventListener("beforeunload", (e) => { if (unsaved || (!over && rec.samples.length > 60)) e.preventDefault(); });
-  const wake = () => { navigator.wakeLock?.request("screen").catch(() => {}); }; wake(); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 
   /** The courses ridden, in order. */
   const seen: string[] = [s.course];
@@ -135,7 +147,10 @@ async function main() {
     if (hud.roam) hud.roam.still = paused || over || (!begun && !sim && !hub.power);
     const tap = tapped; tapped = 0;   // a tap can begin and end between two frames, so it still counts for one
     const live = hub.power, w = keyboard ? sim + (sprint ? s.ftp * 2 : 0) : live ?? 0;
-    if (!begun) { if (w <= 0) return; begun = true; hud.toast("Go!", COURSES.find((c) => c.id === s.course)!.name, 2); }
+    if (!begun) {
+      if (paused) return;
+      if (settle > 0) { const n = Math.ceil(settle); settle = Math.max(0, settle - dt); if (Math.ceil(settle) !== n) ready(); return; }
+      if (w <= 0) return; begun = true; hud.toast("Go!", COURSES.find((c) => c.id === s.course)!.name, 2); }
     if (paused || over) return;
     ride.steer = hud.roam?.waiting ? 0 : (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0) || (held.has("ArrowRight") ? 0 : tap);
     for (let left = dt; left > 1e-6 && !over; ) {
@@ -148,16 +163,19 @@ async function main() {
     }
     const q = p.pose; hub.update({ gradePct: p.grade * 100, headwindMs: -(ride.env.windX * q.tx + ride.env.windZ * q.tz) * ride.course.air(p.s), cda: p.cda, rho: ride.env.rho, draft: p.draft, totalKg: p.massKg + p.bike.massKg, ease: p.braking });
   };
+  // On the start line almost nothing moves, so the shadows are drawn every other frame until the clock starts.
+  let drawing = 0, turns = false; const next = () => { cancelAnimationFrame(drawing); drawing = requestAnimationFrame(frame); };
   const frame = (now: number) => {
+    const shadows = world.renderer.shadowMap; shadows.autoUpdate = begun || !field.length; if (!shadows.autoUpdate) shadows.needsUpdate = (turns = !turns);
     const wall = Math.max(0, (now - last) / 1000), dt = Math.min(wall, 0.25); last = now; advance(dt);
     journey?.tick(now); world.render(p, roam ?? course, paused || over ? 0 : dt, wall);
     if (shoot) { shoot = false; void screenshot(canvas).then((ok) => hud.toast(ok ? "Screenshot" : "No screenshot", ok ? "Saved to Downloads" : "The browser refused to make one", 1.5)); }
-    hud.update(hub.hr, hub.cadence ?? (keyboard && p.power > 5 ? p.cadence : null)); if (!document.hidden) requestAnimationFrame(frame);
+    hud.update(hub.hr, hub.cadence ?? (keyboard && p.power > 5 ? p.cadence : null)); if (!document.hidden) next();
   };
   // The ride carries on in a hidden tab, where the browser stops drawing but still runs timers.
   setInterval(() => { if (document.hidden) { const now = performance.now(); advance(Math.min((now - last) / 1000, 65)); journey?.tick(now); last = now; } }, 500);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } });
-  requestAnimationFrame((t) => { last = t; frame(t); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); next(); } });
+  last = performance.now(); next();
   if (import.meta.env.DEV) Object.assign(window, { dbg: { roam, journey, ride, race, timing, world, hub, hud, rec, step: advance, jump: (km: number) => { p.s = km * 1000; follow(); ride.step(0.001); world.setView(world.view); }, draw: () => frame(performance.now()) } });
 }
 main();

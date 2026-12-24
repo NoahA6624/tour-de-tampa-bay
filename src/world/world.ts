@@ -1,6 +1,7 @@
 import { N8AOPostPass } from "n8ao";
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from "postprocessing";
 import * as THREE from "three";
+import type { Bike } from "../sim/bikes";
 import { Course, type CourseData } from "../sim/course";
 import type { Network } from "../sim/network";
 import type { RiderState } from "../sim/ride";
@@ -24,6 +25,7 @@ import { NEAR, Stream } from "./stream";
 import { buildFarm } from "./farm";
 import { buildLandmarks } from "./landmarks";
 import { buildScenery, type Scenery } from "./signs";
+import { TeamArea } from "./teamarea";
 import { buildTrees } from "./trees";
 import { noHoles } from "./holes";
 import { buildLinks, keepClear, openings, spareRoads } from "./links";
@@ -69,6 +71,8 @@ export class World {
   view = 0; fps = 60;
   /** Set while a course is being previewed: a camera over the middle of the road, turned by the viewer. */
   fly: { height: number; yaw: number; pitch: number } | null = null;
+  /** Takes over the camera, for the warm-up. */
+  film: ((cam: THREE.PerspectiveCamera, dt: number) => void) | null = null;
   private sun = new THREE.DirectionalLight(0xffe9c9, 3.6); private composer: EffectComposer | null = null; private q; private ratio = 1;
   private riders = new Map<RiderState, Cyclist>();
   private t = 0; private slow = 0; private camLat = 0; private heading = 0; private swing = 0; private facing = 0; private look = new THREE.Vector3(); private dir = new THREE.Vector3(); private snap = true; private noise = noiseTexture(); private place!: Place; private light!: ReturnType<typeof lightFor>; private reveal: THREE.Object3D[] = []; private left: Place[] = [];
@@ -153,10 +157,15 @@ export class World {
     let most = 1; const until = performance.now() + 20000;
     const { aerial, stream } = this.place; do { aerial.update(x, z); stream.update(x, z, 12); most = Math.max(most, stream.pending); progress(1 - stream.pending / most); await new Promise((r) => setTimeout(r)); } while (stream.pending && performance.now() < until);
   }
-  addRider(r: RiderState, kit: string) { const c = new Cyclist(r, kitById(kit), this.riders.size, this.noise); this.riders.set(r, c); this.scene.add(c.group); }
+  /** `look` is the bike as it is painted, when that is not the rider's own. */
+  addRider(r: RiderState, kit: string, look?: Bike, index = this.riders.size) { const c = new Cyclist(r, kitById(kit), index, this.noise, look); this.riders.set(r, c); this.scene.add(c.group); return c; }
+  removeRider(r: RiderState) { this.riders.get(r)?.dispose(); this.riders.delete(r); this.snap = true; }
+  /** Buses and trucks near the start of a race. The first team is the player's. */
+  parkTeams(kits: string[], size: number) { const a = new TeamArea(this.files, kits, size, this.noise); this.scene.add(a.group); this.place.ticks.push((t) => a.tick(t, this.camera.position, this.q.view)); return a; }
   setView(i: number) { this.view = (i + CAMERAS.length) % CAMERAS.length; this.snap = true; }
 
   private placeCamera(r: RiderState, course: Course, dt: number) {
+    if (this.film) return this.film(this.camera, dt);
     if (this.fly) {
       const f = this.fly, high = f.height > 10, a = course.pose(r.s), b = course.pose(r.s + 14), cam = this.camera, yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z)); let turn = yaw - this.heading; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       this.heading += turn * (this.snap ? 1 : Math.min(1, dt * 5)); this.snap = false; cam.position.set(a.x, a.y + f.height, a.z); cam.rotation.set(Math.max(-1.5, f.pitch - (high ? 0.45 : 0.03)), this.heading + f.yaw, 0, "YXZ"); if (cam.fov !== 62) { cam.fov = 62; cam.updateProjectionMatrix(); } return;

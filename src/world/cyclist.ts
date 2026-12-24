@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { bikeById, type Bike } from "../sim/bikes";
 import type { RiderState } from "../sim/ride";
 import { BB, crankGeometry, CRANK, decal, frameGeometry, FRONT, partsGeometry, pedalGeometry, R, REAR, wheelGeometry } from "./bikes3d";
 import { join, SHADOW_LAYER, simplify, SKIN_SHADOW } from "./detail";
@@ -43,6 +44,26 @@ const SHADOW_RANGE = 130;
 interface Part { mesh: THREE.Mesh; levels: (THREE.BufferGeometry | null)[]; caster: THREE.Mesh | null }
 const detailLevels = (key: string, make: () => THREE.BufferGeometry) => { const full = once(key, make); return [full, once(`${key}/mid`, () => simplify(full, MID_CELL)), once(`${key}/far`, () => simplify(full, FAR_CELL))]; };
 
+/** The frame in other colors. Every point takes the new color of the part it belongs to. */
+function repaint(g: THREE.BufferGeometry, from: Bike, to: Bike) {
+  const o = new THREE.BufferGeometry(), src = g.attributes.color, v = new Float32Array(src.count * 3), C = (h: string) => new THREE.Color(h), old = [C(from.frame), C(from.accent), C("#121316")], now = [C(to.frame), C(to.accent), old[2]], c = new THREE.Color(), off = (a: THREE.Color) => (a.r - c.r) ** 2 + (a.g - c.g) ** 2 + (a.b - c.b) ** 2;
+  for (const k in g.attributes) if (k !== "color") o.setAttribute(k, g.attributes[k]); o.setIndex(g.index);
+  for (let i = 0; i < src.count; i++) { c.fromBufferAttribute(src, i); let k = 2, best = off(old[2]); for (const j of [0, 1]) { const d = off(old[j]); if (d < best) { best = d; k = j; } } now[k].toArray(v, i * 3); }
+  o.setAttribute("color", new THREE.BufferAttribute(v, 3)); return o;
+}
+/** Frame, and frame with everything bolted to it, in the levels of detail. A repaint shares the shape of the bike it came from. */
+function bikeLevels(b: Bike) {
+  const id = b.shape ?? b.id, src = bikeById(id), plain = detailLevels("frame" + id, () => frameGeometry(src)), bolted = detailLevels("parts" + id, () => partsGeometry(src)), shell = b.shape ? plain.map((g, i) => once(`frame${b.id}/${i}`, () => repaint(g, src, b))) : plain;
+  return { id, shell, bolted, whole: once("bike" + b.id, () => join([shell[2], bolted[2]])) };
+}
+/** A whole bike standing still, in two pieces: glossy frame and the rest. */
+export function stillBike(b: Bike) {
+  const { id, shell, bolted } = bikeLevels(b), put = (g: THREE.BufferGeometry, x: number, y: number, z: number) => { const o = new THREE.BufferGeometry(); for (const k of ["position", "normal", "color"]) o.setAttribute(k, g.attributes[k].clone()); o.setIndex(g.index); return o.translate(x, y, z); };
+  const wheel = (rear: boolean) => once(`wheel${rear}${id}/mid`, () => wheelGeometry(b, rear, 48));
+  return { frame: shell[1], rest: once(`still${id}`, () => join([put(bolted[1], 0, 0, 0), put(wheel(false), 0, R, FRONT), put(wheel(true), 0, R, REAR), put(once("crank/mid", () => simplify(once("crank", crankGeometry), MID_CELL)), 0, BB, 0)])), wheel };
+}
+export { paint as bikePaint, parts as bikeParts };
+
 /** Tilt of the bike in a standing effort, in radians; positive lifts the rider's left side. The left foot drives down while sin(angle) is negative. */
 export const sprintRock = (angle: number, drops = 0) => -Math.sin(angle) * (0.065 + 0.045 * drops);
 
@@ -55,8 +76,12 @@ export class Cyclist {
   private angle = Math.random() * 6; private lean = 0; private low = 0; private stand = 0; private rise = 0; private up = false; private cad = 0; private rock = 0; private drops = 0; private tired = 0; private roll = 0; private look = 0; private t = Math.random() * 99;
   private readonly tt: boolean; private readonly suit: boolean;
 
-  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture) {
-    this.group.rotation.order = "YXZ"; const b = r.bike; this.tt = b.kind === "tt"; this.suit = this.tt || !!r.ttKit;
+  /** On a stationary trainer: the front wheel rests in a block. */
+  parked = false;
+
+  /** `b` is what the bike looks like. */
+  constructor(r: RiderState, kit: Kit, index: number, noise: THREE.Texture, b: Bike = r.bike) {
+    this.group.rotation.order = "YXZ"; this.tt = b.kind === "tt"; this.suit = this.tt || !!r.ttKit;
     const add = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D = this.group) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; p.add(o); return o; };
     /** Adds a part with its levels of detail. `shade` is the shape that casts the shadow; null for parts too small to matter. */
     const part = (l: (THREE.BufferGeometry | null)[], m: THREE.Material, shade: THREE.BufferGeometry | null, p: THREE.Object3D = this.group) => {
@@ -66,9 +91,9 @@ export class Cyclist {
     };
     const rough = (key: string, g: THREE.BufferGeometry) => once(`${key}/shadow`, () => simplify(g, SHADOW_CELL));
     // Far away the frame and everything bolted to it is one piece.
-    const shell = detailLevels("frame" + b.id, () => frameGeometry(b)), bolted = detailLevels("parts" + b.id, () => partsGeometry(b)), whole = once("bike" + b.id, () => join([shell[2], bolted[2]]));
-    part([shell[0], shell[1], whole], paint(), rough("bike" + b.id, whole)); part([bolted[0], bolted[1], null], parts(), null);
-    const wheel = (rear: boolean) => { const k = `wheel${rear}${b.id}`, mid = once(`${k}/mid`, () => wheelGeometry(b, rear, 48)), far = once(`${k}/far`, () => wheelGeometry(b, rear, 28)); return part([once(k, () => wheelGeometry(b, rear)), mid, far], parts(), rough(k, far)); };
+    const { id, shell, bolted, whole } = bikeLevels(b);
+    part([shell[0], shell[1], whole], paint(), rough("bike" + id, whole)); part([bolted[0], bolted[1], null], parts(), null);
+    const wheel = (rear: boolean) => { const k = `wheel${rear}${id}`, mid = once(`${k}/mid`, () => wheelGeometry(b, rear, 48)), far = once(`${k}/far`, () => wheelGeometry(b, rear, 28)); return part([once(k, () => wheelGeometry(b, rear)), mid, far], parts(), rough(k, far)); };
     this.front = wheel(false); this.front.position.set(0, R, FRONT); this.rear = wheel(true); this.rear.position.set(0, R, REAR);
     this.crank = part(detailLevels("crank", crankGeometry), parts(), null); this.crank.position.set(0, BB, 0);
     const word = once("decal" + b.id, () => new THREE.MeshStandardMaterial({ map: decal(b), transparent: true, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -2 })), a = Math.atan2(0.42, 0.413), off = b.kind === "tt" ? 0.0225 : b.kind === "aero" ? 0.0245 : b.kind === "climbing" ? 0.032 : 0.0268;
@@ -113,6 +138,8 @@ export class Cyclist {
   set firstPerson(on: boolean) { this.mat.look.hideHead.value = on ? 1 : 0; this.mat.look.armCut.value = 0.03; this.headGear.visible = !on; for (const e of this.extras) if (e.parent === this.bones.head) e.visible = !on; }
   /** Where the camera sits for the rider's own view. It leans into corners with the bike but does not rock with it. */
   view(out: THREE.Vector3) { const g = this.group, q = new THREE.Quaternion().setFromEuler(new THREE.Euler(g.rotation.x, g.rotation.y, this.lean, "YXZ")); return out.copy(this.eye).multiply(g.scale).applyQuaternion(q).add(g.position); }
+  /** Frees what belongs to this rider alone. Shapes stay for the next one. */
+  dispose() { this.group.removeFromParent(); this.body.skeleton.dispose(); this.mat.look.bib.value.dispose(); this.mat.dispose(); }
   /** Lean into the corner, without the rocking of a sprint. */
   get cornerLean() { return this.lean; }
   private get eye() { return this.tt ? V(0, 1.36, 0.33) : V(0, 1.47 - 0.05 * this.low + 0.10 * this.stand, 0.15 + 0.10 * this.stand); }
@@ -143,7 +170,7 @@ export class Cyclist {
   }
   private pose(q: number, dt: number) {
     const { low, stand, tired, drops } = this, B = this.bones, J = this.model.joints, tt = this.tt, sway = Math.sin(q);
-    this.front.rotation.x = this.rear.rotation.x = this.roll; this.crank.rotation.x = q;
+    this.rear.rotation.x = this.roll; this.front.rotation.x = this.parked ? 0.3 : this.roll; this.crank.rotation.x = q;
     // The body is modelled in a mid racing position. Sitting up or getting low turns the pelvis and lets the spine follow.
     const bend = tt ? 0 : this.suit ? 15 : -7 + 19 * low - 3 * stand + 5 * drops, breath = Math.sin(this.t * (1.6 + 1.2 * tired)) * (0.4 + 0.9 * tired), roll = sway * (0.012 + 0.02 * tired) * (1 - 0.5 * stand);
     // Hips, back and head stay nearly upright over the road while the bike rocks beneath them; hands and feet go with the bike.
