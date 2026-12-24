@@ -10,11 +10,27 @@ import type { Piece } from "./stream";
 
 export interface SideRoad { w: number; c: string; p: number[] }
 
+/** Finer ground laid into the rest, with photos of its own: where a second course joins the first. */
+export interface Fine { /** Which pieces of ground it takes the place of: from column and row, to column and row. */ chunks: [number, number, number, number]; grid: [number, number]; photo: { base: string; grid: [number, number]; size: [number, number]; mid: [number, number] }; cm: Int16Array; veg: THREE.Texture }
+/** The ground comes in pieces of about 400 m, each inside one aerial photo: how many there are, and the grid lines between them. */
+function pieceGrid({ d }: Course) {
+  const [nx, nz] = [0, 1].map((a) => d.aerial[a] * Math.max(1, Math.round(d.size[a] / d.aerial[a] / 400))), cut = (k: number, n: number, a: 0 | 1) => Math.round((k * (d.terrain[a] - 1)) / n);
+  return { nx, nz, col: (k: number) => cut(k, nx, 0), row: (k: number) => cut(k, nz, 1) };
+}
+
 /** Height lookup on the same grid the terrain mesh uses. */
 export class Heights {
-  readonly w: number; readonly h: number;
-  constructor(readonly cm: Int16Array, readonly course: Course) { [this.w, this.h] = course.d.terrain; }
+  readonly w: number; readonly h: number; private box: [number, number, number, number] | null = null;
+  constructor(readonly cm: Int16Array, readonly course: Course, readonly fine: Fine | null = null) {
+    [this.w, this.h] = course.d.terrain; if (!fine) return; const g = pieceGrid(course), [i0, j0, i1, j1] = fine.chunks, x = (k: number) => (g.col(k) / (this.w - 1) - 0.5) * course.d.size[0], z = (k: number) => (g.row(k) / (this.h - 1) - 0.5) * course.d.size[1]; this.box = [x(i0), z(j0), x(i1), z(j1)];
+  }
+  /** Where the lines of the finer grid run between two spots, both ends included. */
+  lines(from: number, to: number, axis: 0 | 1): number[] { const a = this.box![axis], n = this.fine!.grid[axis] - 1, step = (this.box![axis + 2] - a) / n, out = [from]; for (let k = Math.max(0, Math.ceil((from - a) / step)); k <= n && a + k * step < to; k++) if (a + k * step > from + 0.5 && a + k * step < to - 0.5) out.push(a + k * step); return [...out, to]; }
   at(x: number, z: number): number {
+    const o = this.box; if (o && x >= o[0] && x <= o[2] && z >= o[1] && z <= o[3]) {
+      const { cm, grid: [w, h] } = this.fine!, u = Math.min(w - 1.001, ((x - o[0]) / (o[2] - o[0])) * (w - 1)), v = Math.min(h - 1.001, ((z - o[1]) / (o[3] - o[1])) * (h - 1)), i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j, k = j * w + i;
+      return ((cm[k] * (1 - p) + cm[k + 1] * p) * (1 - q) + (cm[k + w] * (1 - p) + cm[k + w + 1] * p) * q) / 100;
+    }
     const [sx, sz] = this.course.d.size;
     const u = Math.min(this.w - 1.001, Math.max(0, (x / sx + 0.5) * (this.w - 1))), v = Math.min(this.h - 1.001, Math.max(0, (z / sz + 0.5) * (this.h - 1)));
     const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, g = (p: number, q: number) => this.cm[q * this.w + p] / 100;
@@ -24,7 +40,7 @@ export class Heights {
 
 const detailFrag = /* glsl */ `
   float gd = distance(vWorld, cameraPosition), near = 1. - smoothstep(25., 150., gd);
-  float grass = texture2D(veg, vWorld.xz / size + .5).r;
+  float grass = texture2D(veg, (vWorld.xz - mid) / size + .5).r;
   vec4 n1 = texture2D(noiseMap, vWorld.xz * .9), n2 = texture2D(noiseMap, vWorld.xz * .11), n3 = texture2D(noiseMap, vWorld.xz * .013);
   vec3 blur = textureLod(map, vMapUv, mix(4.5, 0., 1. - near)).rgb;
   grass = max(grass, smoothstep(-.012,.012,blur.g-blur.r*.97)*smoothstep(.0,.02,blur.g-blur.b)*.7);          // pale lawns the map of plants misses
@@ -38,27 +54,30 @@ const detailFrag = /* glsl */ `
 `;
 
 /** Ground near the rider at full detail, in pieces, over one coarse sheet that carries on to the horizon. */
-export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overview: THREE.Texture, veg: THREE.Texture, noise: THREE.Texture, holes: Holes | null = null, sea: [number, number][] = []): { far: THREE.Group; pieces: Piece[] } {
-  const g = new THREE.Group(), [W, H] = course.d.terrain, [sx, sz] = course.d.size, [ax, az] = course.d.aerial;
-  const mats = new Map<number, { map: THREE.Texture; mat: THREE.MeshStandardMaterial }>();
-  const material = (tile: number) => {
-    const map = aerial.get(tile)!, old = mats.get(tile); if (old?.map === map) return old.mat; old?.mat.dispose();
+export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overview: THREE.Texture, veg: THREE.Texture, noise: THREE.Texture, holes: Holes | null = null, sea: [number, number][] = [], near: Aerial | null = null): { far: THREE.Group; pieces: Piece[] } {
+  const g = new THREE.Group(), [W, H] = course.d.terrain, [sx, sz] = course.d.size, [ax, az] = course.d.aerial, { fine } = hts;
+  const mats = new Map<string, { map: THREE.Texture; mat: THREE.MeshStandardMaterial }>();
+  const material = (tile: number, from = aerial, plants = veg, size = [sx, sz], mid = [0, 0]) => {
+    const key = `${from.base}${tile}`, map = from.get(tile)!, old = mats.get(key); if (old?.map === map) return old.mat; old?.mat.dispose();
     const m = new THREE.MeshStandardMaterial({ map, roughness: 0.95 });
     m.onBeforeCompile = (s) => {
-      useSurfaces(s); s.uniforms.veg = { value: veg }; s.uniforms.noiseMap = { value: noise }; s.uniforms.size = { value: new THREE.Vector2(sx, sz) };
+      useSurfaces(s); s.uniforms.veg = { value: plants }; s.uniforms.noiseMap = { value: noise }; s.uniforms.size = { value: new THREE.Vector2(...size) }; s.uniforms.mid = { value: new THREE.Vector2(...mid) };
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = position;");
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D veg, noiseMap; uniform vec2 size;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "") + surfacePars).replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(slope.x, 0., slope.y));").replace("#include <map_fragment>", "#include <map_fragment>\n" + (holes ? holeTest("holes", HOLES.ground, 6.2, "vWorld.xz") : "") + detailFrag); if (holes) s.uniforms.holes = holes.ground;
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld; uniform sampler2D veg, noiseMap; uniform vec2 size, mid;" + (holes ? `uniform vec4 holes[${HOLES.ground}];` : "") + surfacePars).replace("#include <normal_fragment_maps>", "normal = normalize(normal + mat3(viewMatrix)*vec3(slope.x, 0., slope.y));").replace("#include <map_fragment>", "#include <map_fragment>\n" + (holes ? holeTest("holes", HOLES.ground, 6.2, "vWorld.xz") : "") + detailFrag); if (holes) s.uniforms.holes = holes.ground;
     };
-    m.customProgramCacheKey = () => (holes ? "terrain-open" : "terrain"); mats.set(tile, { map, mat: m });
+    m.customProgramCacheKey = () => (holes ? "terrain-open" : "terrain"); mats.set(key, { map, mat: m });
     return m;
   };
   /** Grid of heights from (i0,j0) to (i1,j1), taking every `st`-th point. */
   const sheet = (i0: number, i1: number, j0: number, j1: number, st: number, uvOf: (u: number, v: number) => [number, number]) => {
     const cols: number[] = [], rows: number[] = []; for (let i = i0; i < i1; i += st) cols.push(i); cols.push(i1); for (let j = j0; j < j1; j += st) rows.push(j); rows.push(j1);
-    const w = cols.length, h = rows.length, pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), idx: number[] = [];
+    return mesh(cols.length, rows.length, (i, j) => { const u = cols[i] / (W - 1), v = rows[j] / (H - 1); return [(u - 0.5) * sx, hts.cm[rows[j] * W + cols[i]] / 100, (v - 0.5) * sz, ...uvOf(u, v)]; });
+  };
+  /** `at` gives a point of the grid: x, height, z and where it is on the photo. */
+  const mesh = (w: number, h: number, at: (i: number, j: number) => [number, number, number, number, number]) => {
+    const pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), idx: number[] = [];
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const k = j * w + i, u = cols[i] / (W - 1), v = rows[j] / (H - 1), y = hts.cm[rows[j] * W + cols[i]] / 100;
-      pos.set([(u - 0.5) * sx, y, (v - 0.5) * sz], k * 3); uv.set(uvOf(u, v), k * 2);
+      const k = j * w + i, [x, y, z, u, v] = at(i, j); pos.set([x, y, z], k * 3); uv.set([u, v], k * 2);
       if (i && j) {
         const a = k - w - 1, b = k - w, c = k - 1;
         if (Math.max(y, pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) > -1.5) idx.push(a, c, b, b, c, k);   // open water needs no sea bed
@@ -67,14 +86,23 @@ export function buildTerrain(course: Course, hts: Heights, aerial: Aerial, overv
     if (!idx.length) return null;
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals(); return geo;
   };
-  const SX = ax * Math.max(1, Math.round(sx / ax / 400)), SZ = az * Math.max(1, Math.round(sz / az / 400));      // each piece lies inside one aerial photo
+  const { nx: SX, nz: SZ, col, row } = pieceGrid(course);
   const have = new Uint8Array(SX * SZ), mask = new THREE.DataTexture(have, SX, SZ, THREE.RedFormat); mask.unpackAlignment = 1; mask.needsUpdate = true;
   const pieces: Piece[] = [];
+  /** A piece of the finer ground, cut where one of its photos ends and the next begins. */
+  const closer = (i0: number, i1: number, j0: number, j1: number) => {
+    const { photo: { grid, size, mid }, veg: plants } = fine!, span = (a: 0 | 1, from: number, to: number) => { const w = size[a] / grid[a], o = mid[a] - size[a] / 2, out: [number, number, number][] = []; for (let k = 0; k < grid[a]; k++) { const p = Math.max(from, o + k * w), q = Math.min(to, o + (k + 1) * w); if (q - p > 0.01) out.push([k, p, q]); } return out; }, X = (i: number) => (i / (W - 1) - 0.5) * sx, Z = (j: number) => (j / (H - 1) - 0.5) * sz;
+    return span(1, Z(j0), Z(j1)).flatMap(([tj, z0, z1]) => span(0, X(i0), X(i1)).map(([ti, x0, x1]) => ({ tile: tj * grid[0] + ti, make: () => {
+      const xs = hts.lines(x0, x1, 0), zs = hts.lines(z0, z1, 1), geo = mesh(xs.length, zs.length, (i, j) => [xs[i], hts.at(xs[i], zs[j]), zs[j], ((xs[i] - mid[0]) / size[0] + 0.5) * grid[0] - ti, 1 - (((zs[j] - mid[1]) / size[1] + 0.5) * grid[1] - tj)]); if (!geo) return null;
+      const m = new THREE.Mesh(geo, material(tj * grid[0] + ti, near!, plants, size, mid)); m.receiveShadow = true; return m;
+    } })));
+  };
   for (let cj = 0; cj < SZ; cj++) for (let ci = 0; ci < SX; ci++) {
-    const i0 = Math.round((ci * (W - 1)) / SX), i1 = Math.round(((ci + 1) * (W - 1)) / SX), j0 = Math.round((cj * (H - 1)) / SZ), j1 = Math.round(((cj + 1) * (H - 1)) / SZ), ti = Math.floor((ci * ax) / SX), tj = Math.floor((cj * az) / SZ), tile = tj * ax + ti;
+    const i0 = col(ci), i1 = col(ci + 1), j0 = row(cj), j1 = row(cj + 1), ti = Math.floor((ci * ax) / SX), tj = Math.floor((cj * az) / SZ), tile = tj * ax + ti;
+    const c = fine?.chunks, parts = c && near && ci >= c[0] && ci < c[2] && cj >= c[1] && cj < c[3] ? closer(i0, i1, j0, j1) : null;
     pieces.push({
-      x: ((ci + 0.5) / SX - 0.5) * sx, z: ((cj + 0.5) / SZ - 0.5) * sz, r: Math.hypot(sx / SX, sz / SZ) / 2, ready: () => !!aerial.get(tile),
-      make: () => { const geo = sheet(i0, i1, j0, j1, 1, (u, v) => [u * ax - ti, 1 - (v * az - tj)]); if (!geo) return null; const m = new THREE.Mesh(geo, material(tile)); m.receiveShadow = true; return m; },
+      x: ((ci + 0.5) / SX - 0.5) * sx, z: ((cj + 0.5) / SZ - 0.5) * sz, r: Math.hypot(sx / SX, sz / SZ) / 2, ready: () => (parts ? parts.every((q) => near!.get(q.tile)) : !!aerial.get(tile)),
+      make: () => { if (parts) { const o = new THREE.Group(); for (const q of parts) { const m = q.make(); if (m) o.add(m); } return o; } const geo = sheet(i0, i1, j0, j1, 1, (u, v) => [u * ax - ti, 1 - (v * az - tj)]); if (!geo) return null; const m = new THREE.Mesh(geo, material(tile)); m.receiveShadow = true; return m; },
       shown: (on) => { have[cj * SX + ci] = on ? 255 : 0; mask.needsUpdate = true; },
     });
   }

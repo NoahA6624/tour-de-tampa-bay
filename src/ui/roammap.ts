@@ -1,5 +1,5 @@
 import type { Course } from "../sim/course";
-import type { Network, Street } from "../sim/network";
+import { runOf, type Loop, type Network, type Street } from "../sim/network";
 import type { Ride } from "../sim/ride";
 import type { Roam } from "../sim/roam";
 import { Heights } from "../world/ground";
@@ -7,7 +7,7 @@ import type { CourseFiles } from "../world/world";
 import { el } from "./dom";
 import { segmentMarks, type Mark } from "./maps";
 
-export type MapFiles = Pick<CourseFiles, "course" | "buildings" | "roads" | "terrain" | "veg">;
+export type MapFiles = Pick<CourseFiles, "course" | "buildings" | "roads" | "terrain" | "veg" | "fine">;
 export const VIEWS = ["Near", "Far", "Whole course"] as const;
 /** Size on screen, and how many canvas pixels there are to one of those. */
 const W = 234, H = 250, DOT = 2, TILE = 512, MOST = 24, FRAME = 28;
@@ -22,26 +22,33 @@ const shape = (p: number[], n: number, w = 0): Shape => { const box: Shape["box"
 const thin = (s: Street, step = 4) => { const p: number[] = []; for (let i = 0; i < s.n - 1; i += step) p.push(s.x[i], s.z[i]); p.push(s.x[s.n - 1], s.z[s.n - 1]); return p; };
 const canvas = (w: number, h: number) => el("canvas", { width: w, height: h });
 
-/** The map of one course's world, drawn in tiles as they come into view. */
+/** A course in full, with north at the top, and how to find a place on it. */
+interface Whole { picture: HTMLCanvasElement; k: number; x0: number; z0: number }
+
+/** The map of one place, drawn in tiles as they come into view. */
 class Atlas {
   /** False while the land and buildings are still missing. */
   readonly known: boolean;
-  private tiles = new Map<string, HTMLCanvasElement>(); private lanes: Shape[]; private streets: Shape[]; private links: { road: Shape; mouth: number; dashed: boolean }[]; private houses: Shape[]; private loop: Shape; private marks: Mark[]; private hts: Heights | null;
+  private tiles = new Map<string, HTMLCanvasElement>(); private lanes: Shape[]; private streets: Shape[]; private links: { road: Shape; mouth: number; dashed: boolean }[]; private houses: Shape[]; private loops: { shape: Shape; n: number; marks: Mark[] }[]; private hts: Heights | null;
   private rough = canvas(TILE / 2 + 1, TILE / 2 + 1); private pen = this.rough.getContext("2d", { willReadFrequently: true })!;
-  /** The whole course with north at the top, and how to find a place on it. */
-  readonly whole = canvas(W * DOT, H * DOT); readonly k: number; readonly x0: number; readonly z0: number;
-  constructor(readonly course: Course, readonly net: Network, private readonly files: MapFiles | null, marks: Mark[]) {
-    const d = course.d; this.known = !!files; this.marks = marks; this.hts = files && new Heights(files.terrain, course);
-    this.lanes = (files?.roads ?? []).map((r) => shape(r.p, 3, r.w)); this.houses = (files?.buildings ?? []).map((b) => shape(b.p, 2)); this.loop = shape(d.x.flatMap((x, i) => [x, d.z[i]]), 2, d.roadHalfWidth * 2);
-    this.streets = net.streets.filter((s) => s.from === null && !s.portal).map((s) => shape(thin(s), 2, s.hw * 2));
+  private readonly course: Course; private wholes = new Map<Loop, Whole>(); private rest: Whole;
+  constructor(readonly net: Network, private readonly files: MapFiles | null, marked: boolean) {
+    const course = (this.course = net.loops[0].course); this.known = !!files; this.hts = files && new Heights(files.terrain, course, files.fine);
+    this.lanes = (files?.roads ?? []).map((r) => shape(r.p, 3, r.w)); this.houses = (files?.buildings ?? []).map((b) => shape(b.p, 2)); this.loops = net.loops.map(({ course: { d }, course: c }) => ({ shape: shape(d.x.flatMap((x, i) => [x, d.z[i]]), 2, d.roadHalfWidth * 2), n: c.n, marks: marked ? segmentMarks(c) : [] }));
+    this.streets = net.streets.filter((s) => !s.on.length && !s.portal).map((s) => shape(thin(s), 2, s.hw * 2));
     this.links = net.portals.map((p) => ({ road: shape(thin(p.street), 2, p.street.hw * 2), mouth: Math.round(p.mouth / 4), dashed: p.kind === "tunnel" }));
-    const b = [...this.loop.box]; for (const { street: s, mouth } of net.portals) { const i = Math.min(s.n - 1, mouth); b[0] = Math.min(b[0], s.x[i]); b[1] = Math.min(b[1], s.z[i]); b[2] = Math.max(b[2], s.x[i]); b[3] = Math.max(b[3], s.z[i]); }
-    this.k = Math.min((W * DOT - 60) / (b[2] - b[0]), (H * DOT - 60) / (b[3] - b[1])); this.x0 = (b[0] + b[2]) / 2 - (W * DOT) / 2 / this.k; this.z0 = (b[1] + b[3]) / 2 - (H * DOT) / 2 / this.k;
-    this.paint(this.whole.getContext("2d")!, this.k, this.x0, this.z0, W * DOT, H * DOT);
+    net.loops.forEach((loop, i) => this.wholes.set(loop, this.survey(loop, this.loops[i].shape))); this.rest = this.wholes.get(net.loops[0])!;
+  }
+  whole(loop: Loop) { return this.wholes.get(loop)!; }
+  /** Fits a course, and the roads to other places that leave from it, on one picture. */
+  private survey(loop: Loop, road: Shape): Whole {
+    const b = [...road.box]; for (const { street: s, mouth } of this.net.portals.filter((p) => this.net.arms[p.street.a].some((a) => runOf(a.street, loop)))) { const i = Math.min(s.n - 1, mouth); b[0] = Math.min(b[0], s.x[i]); b[1] = Math.min(b[1], s.z[i]); b[2] = Math.max(b[2], s.x[i]); b[3] = Math.max(b[3], s.z[i]); }
+    const k = Math.min((W * DOT - 60) / (b[2] - b[0]), (H * DOT - 60) / (b[3] - b[1])), x0 = (b[0] + b[2]) / 2 - (W * DOT) / 2 / k, z0 = (b[1] + b[3]) / 2 - (H * DOT) / 2 / k, picture = canvas(W * DOT, H * DOT);
+    this.paint(picture.getContext("2d")!, k, x0, z0, W * DOT, H * DOT); return { picture, k, x0, z0 };
   }
   get drawn() { return this.tiles.size; }
-  free() { for (const t of this.tiles.values()) t.width = 0; this.tiles.clear(); this.whole.width = 0; }
-  /** Draws the tiles around a point, making up to `spare` that are missing. The whole course stands in for one that is not ready. */
+  free() { for (const t of this.tiles.values()) t.width = 0; this.tiles.clear(); for (const w of this.wholes.values()) w.picture.width = 0; }
+  /** Draws the tiles around a point, making up to `spare` that are missing. The picture of the whole course stands in for one that is not ready. */
   draw(g: CanvasRenderingContext2D, x: number, z: number, reach: number, level: number, spare: number) {
     const m = TILE / FINE[level], a = Math.floor((x - reach) / m), b = Math.floor((x + reach) / m), c = Math.floor((z - reach) / m), d = Math.floor((z + reach) / m), lack: [number, number, number][] = [];
     for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
@@ -50,7 +57,7 @@ class Atlas {
       const key = `${level},${i},${j}`, t = this.tiles.get(key); if (!t) { lack.push([away, i, j]); continue; } this.tiles.delete(key); this.tiles.set(key, t);   // most recently used last
     }
     lack.sort((p, q) => p[0] - q[0]); for (const [, i, j] of lack.splice(0, spare)) this.tiles.set(`${level},${i},${j}`, this.make(i, j, level));
-    if (lack.length) { const s = 1 / this.k; g.drawImage(this.whole, this.x0, this.z0, W * DOT * s, H * DOT * s); }
+    if (lack.length) { const { picture, k, x0, z0 } = this.rest; g.drawImage(picture, x0, z0, (W * DOT) / k, (H * DOT) / k); }
     for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const t = this.tiles.get(`${level},${i},${j}`); if (t) g.drawImage(t, i * m, j * m, (TILE + 2) / FINE[level], (TILE + 2) / FINE[level]); }
     for (const [key, t] of this.tiles) { if (this.tiles.size <= MOST) break; t.width = 0; this.tiles.delete(key); }
   }
@@ -69,8 +76,8 @@ class Atlas {
       const least = k > 0.6 ? 9 : 6, wide = Math.max(road.w, least / k); g.beginPath(); trace(road); g.strokeStyle = INK; g.lineWidth = wide + 4 / k; g.stroke();
       g.strokeStyle = LINK; g.lineWidth = wide; g.beginPath(); trace(road, 0, dashed ? mouth : Infinity); g.stroke(); if (dashed) { g.lineCap = "butt"; g.setLineDash([wide * 1.2, wide * 0.7]); g.beginPath(); trace(road, mouth); g.stroke(); g.setLineDash([]); g.lineCap = "round"; }
     }
-    const wide = Math.max(this.loop.w + 3, (k > 0.6 ? 14 : k > 0.1 ? 9 : 6) / k), n = this.course.n; g.beginPath(); trace(this.loop); g.closePath(); g.strokeStyle = INK; g.lineWidth = wide + 6 / k; g.stroke(); g.strokeStyle = "#fff"; g.lineWidth = wide; g.stroke();
-    for (const s of this.marks) { g.beginPath(); for (let i = Math.floor(s.from * n); i <= s.to * n; i++) { const j = ((i % n) + n) % n; g.lineTo(this.loop.p[j * 2], this.loop.p[j * 2 + 1]); } g.strokeStyle = s.c; g.lineWidth = wide; g.stroke(); }
+    const wide = Math.max(this.loops[0].shape.w + 3, (k > 0.6 ? 14 : k > 0.1 ? 9 : 6) / k), ring = (color: string, more: number) => { g.strokeStyle = color; g.lineWidth = wide + more / k; for (const q of this.loops) { g.beginPath(); trace(q.shape); g.closePath(); g.stroke(); } }; ring(INK, 6); ring("#fff", 0);
+    for (const { shape: { p }, n, marks } of this.loops) for (const s of marks) { g.beginPath(); for (let i = Math.floor(s.from * n); i <= s.to * n; i++) { const j = ((i % n) + n) % n; g.lineTo(p[j * 2], p[j * 2 + 1]); } g.strokeStyle = s.c; g.lineWidth = wide; g.stroke(); }
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
   /** Water, land and greenery at half the detail of the lines on top. */
@@ -95,21 +102,21 @@ class Atlas {
 export class RoamMap {
   readonly node = canvas(W * DOT, H * DOT); view = 0;
   private g = this.node.getContext("2d")!; private atlas: Atlas | null = null; private last = 0; private x = 0; private z = 0; private a = 0; private k = ZOOM[0]; private dark = 0; private taken: Shape["box"][] = []; private pose = {} as ReturnType<Roam["pose"]>;
-  /** `files` gives whatever world is on show now. Until it matches the course being ridden, the map does without its land and buildings. */
+  /** `files` gives whatever world is on show now. Until it matches the place being ridden, the map does without its land and buildings. */
   constructor(private readonly ride: Ride, private readonly roam: Roam, private readonly files: () => MapFiles) { this.node.setAttribute("role", "img"); this.node.setAttribute("aria-label", "Map of the roads around you"); this.draw(0, true); }
   next() { this.view = (this.view + 1) % VIEWS.length; this.draw(this.last, true); return VIEWS[this.view]; }
 
   draw(now: number, must = false) {
     if (!must && now - this.last < FRAME) return; const dt = Math.min(0.25, Math.max(0, now - this.last) / 1000); this.last = now;
-    const { g, roam, ride } = this, p = ride.player, files = this.files(), known = files.course === roam.place, old = this.atlas, fresh = !old || old.course !== roam.place;
-    if (fresh || (known && !old.known)) { old?.free(); this.atlas = new Atlas(roam.place, roam.net, known ? files : null, ride.opt.segments ? segmentMarks(roam.place) : []); }
-    const atlas = this.atlas!, way = Math.atan2(p.pose.tz, p.pose.tx), whole = this.view === 2, turn = Math.atan2(Math.sin(way - this.a), Math.cos(way - this.a)), soft = (rate: number) => 1 - Math.exp(-rate * dt);
+    const { g, roam, ride } = this, p = ride.player, files = this.files(), known = files.course === roam.net.loops[0].course, old = this.atlas, fresh = !old || old.net !== roam.net;
+    if (fresh || (known && !old.known)) { old?.free(); this.atlas = new Atlas(roam.net, known ? files : null, ride.opt.segments); }
+    const atlas = this.atlas!, full = atlas.whole(roam.loop), way = Math.atan2(p.pose.tz, p.pose.tx), whole = this.view === 2, turn = Math.atan2(Math.sin(way - this.a), Math.cos(way - this.a)), soft = (rate: number) => 1 - Math.exp(-rate * dt);
     if (fresh || Math.hypot(p.x - this.x, p.z - this.z) > 60) { this.x = p.x; this.z = p.z; this.a = way; } else { this.x += (p.x - this.x) * soft(9); this.z += (p.z - this.z) * soft(9); this.a += turn * soft(3.5); }
     if (!whole) this.k *= Math.pow(ZOOM[this.view] / this.k, must && !dt ? 1 : soft(6));
-    const w = W * DOT, h = H * DOT, k = whole ? atlas.k : this.k, cx = whole ? 0 : w / 2, cy = whole ? 0 : h * 0.66, x = whole ? atlas.x0 : this.x, z = whole ? atlas.z0 : this.z, spin = whole ? 0 : -Math.PI / 2 - this.a, c = Math.cos(spin) * k, s = Math.sin(spin) * k;
+    const w = W * DOT, h = H * DOT, k = whole ? full.k : this.k, cx = whole ? 0 : w / 2, cy = whole ? 0 : h * 0.66, x = whole ? full.x0 : this.x, z = whole ? full.z0 : this.z, spin = whole ? 0 : -Math.PI / 2 - this.a, c = Math.cos(spin) * k, s = Math.sin(spin) * k;
     const X = (px: number, pz: number) => (px - x) * c - (pz - z) * s + cx, Y = (px: number, pz: number) => (px - x) * s + (pz - z) * c + cy;
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = DEEP; g.fillRect(0, 0, w, h);
-    if (whole) g.drawImage(atlas.whole, 0, 0);
+    if (whole) g.drawImage(full.picture, 0, 0);
     else { g.setTransform(c, s, -s, c, cx - x * c + z * s, cy - x * s - z * c); atlas.draw(g, x, z, Math.hypot(w / 2, h * 0.66) / k, k > 0.7 ? 0 : 1, fresh ? 12 : 1); g.setTransform(1, 0, 0, 1, 0, 0); }
 
     // Under the ground there is only the tunnel to see.
@@ -120,11 +127,11 @@ export class RoamMap {
     line(p.s, p.s + 350, 5); g.strokeStyle = INK; g.lineWidth = wide + 5; g.stroke(); g.strokeStyle = YOU; g.lineWidth = wide; g.stroke();
 
     this.taken = [[0, 0, whole ? 220 : 90, 58], [w - 62, 0, w, 62], [X(p.x, p.z) - 20, Y(p.x, p.z) - 24, X(p.x, p.z) + 20, Y(p.x, p.z) + 24]];
-    const j = roam.next; if (j && !whole && j.s - p.s < 330) {
+    const j = roam.next; if (j && j.options.length > 1 && !whole && j.s - p.s < 330) {
       const n = j.options[j.chosen].arm, at = n.out ? 0 : n.street.n - 1, u = X(n.street.x[at], n.street.z[at]), v = Y(n.street.x[at], n.street.z[at]), size = 34 + 12 * Math.min(1, k);
-      j.options.forEach(({ arm, to }, i) => { const on = i === j.chosen, ax = (arm.tx * c - arm.tz * s) / k, ay = (arm.tx * s + arm.tz * c) / k, mx = u + ax * (size + 5), my = v + ay * (size + 5); this.taken.push([mx - 14, my - 14, mx + 14, my + 14]); g.beginPath(); g.moveTo(u + ax * (size + 16), v + ay * (size + 16)); g.lineTo(u + ax * size - ay * 13, v + ay * size + ax * 13); g.lineTo(u + ax * size + ay * 13, v + ay * size - ax * 13); g.closePath(); g.lineWidth = 6; g.strokeStyle = INK; g.stroke(); g.fillStyle = on ? YOU : to ? LINK : "#fff"; g.fill(); });
+      j.options.forEach(({ arm, to, other }, i) => { const on = i === j.chosen, ax = (arm.tx * c - arm.tz * s) / k, ay = (arm.tx * s + arm.tz * c) / k, mx = u + ax * (size + 5), my = v + ay * (size + 5); this.taken.push([mx - 14, my - 14, mx + 14, my + 14]); g.beginPath(); g.moveTo(u + ax * (size + 16), v + ay * (size + 16)); g.lineTo(u + ax * size - ay * 13, v + ay * size + ax * 13); g.lineTo(u + ax * size + ay * 13, v + ay * size - ax * 13); g.closePath(); g.lineWidth = 6; g.strokeStyle = INK; g.stroke(); g.fillStyle = on ? YOU : to || other ? LINK : "#fff"; g.fill(); });
     }
-    const start = roam.place.pose(0, q), fx = X(start.x, start.z), fy = Y(start.x, start.z), away = (u: number, v: number, by = 30) => u < -by || v < -by || u > w + by || v > h + by;
+    const start = roam.loop.course.pose(0, q), fx = X(start.x, start.z), fy = Y(start.x, start.z), away = (u: number, v: number, by = 30) => u < -by || v < -by || u > w + by || v > h + by;
     if (!away(fx, fy)) { g.save(); g.translate(fx, fy); g.rotate(Math.atan2(start.tz, start.tx) + spin); for (let i = 0; i < 2; i++) for (let j = 0; j < 6; j++) { g.fillStyle = (i + j) % 2 ? "#fff" : "#101418"; g.fillRect(i * 6 - 6, j * 6 - 18, 6, 6); } g.restore(); if (!under) this.label("FINISH", fx, fy, "#fff"); }
     if (!under) for (const { street, mouth, sign } of roam.net.portals) { const i = Math.min(street.n - 1, Math.round(mouth * 0.7)), u = X(street.x[i], street.z[i]), v = Y(street.x[i], street.z[i]); if (!away(u, v, 0)) this.label(sign, u, v, LINK); }
     for (const r of ride.riders) if (r !== p && !r.gone) { const u = X(r.x, r.z), v = Y(r.x, r.z); if (away(u, v, 0)) continue; g.beginPath(); g.arc(u, v, whole ? 5 : 7, 0, 7); g.lineWidth = 5; g.strokeStyle = INK; g.stroke(); g.fillStyle = "#fff"; g.fill(); }

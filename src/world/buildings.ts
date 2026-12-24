@@ -167,8 +167,8 @@ function front(b: Batch, bd: Building, pts: THREE.Vector2[], c: THREE.Color, see
   }
 }
 /** Bell tower with a spire at whichever end of the nave is nearer the course. */
-function steeple(b: Batch, q: { x: number; z: number; ux: number; uz: number; l: number }, y0: number, h: number, c: THREE.Color, roof: THREE.Color, course: Course) {
-  const ends = [1, -1].map((s) => new THREE.Vector2(q.x + q.ux * s * (q.l - 1.8), q.z + q.uz * s * (q.l - 1.8))), far = (p: THREE.Vector2) => { let m = 1e9; for (let i = 0; i < course.n; i += 8) m = Math.min(m, Math.hypot(course.d.x[i] - p.x, course.d.z[i] - p.y)); return m; };
+function steeple(b: Batch, q: { x: number; z: number; ux: number; uz: number; l: number }, y0: number, h: number, c: THREE.Color, roof: THREE.Color, courses: Course[]) {
+  const ends = [1, -1].map((s) => new THREE.Vector2(q.x + q.ux * s * (q.l - 1.8), q.z + q.uz * s * (q.l - 1.8))), far = (p: THREE.Vector2) => { let m = 1e9; for (const c of courses) for (let i = 0; i < c.n; i += 8) m = Math.min(m, Math.hypot(c.d.x[i] - p.x, c.d.z[i] - p.y)); return m; };
   const at = far(ends[0]) < far(ends[1]) ? ends[0] : ends[1], sq = (r: number) => [[-r, -r], [r, -r], [r, r], [-r, r]].map(([u, v]) => new THREE.Vector2(at.x + q.ux * u - q.uz * v, at.y + q.uz * u + q.ux * v)), base = sq(1.5), H = y0 + h + 2, tip = H + 5.5;
   walls(b, base, y0, H, c, -1, 0); const eave = sq(1.8);
   for (let i = 0; i < 4; i++) { const A = eave[i], B = eave[(i + 1) % 4], n = new THREE.Vector3(B.y - A.y, 1.2, -(B.x - A.x)).normalize().toArray(), v = [b.vert(A.x, H, A.y, n, roof, PLAIN, [0, 0]), b.vert(B.x, H, B.y, n, roof, PLAIN, [0, 0]), b.vert(at.x, tip, at.y, n, roof, PLAIN, [0, 0])]; b.idx.push(v[0], v[2], v[1]); }
@@ -191,9 +191,9 @@ function balconies(b: Batch, pts: THREE.Vector2[], y0: number, h: number, step: 
   }
 }
 
-export function buildBuildings(list: Building[], course: Course, noise: THREE.Texture): { skyline: THREE.Group; pieces: Piece[] } {
+export function buildBuildings(list: Building[], courses: Course[], noise: THREE.Texture): { skyline: THREE.Group; pieces: Piece[] } {
   const g = new THREE.Group(), pieces: Piece[] = [], mat = buildingMaterial(noise), tiles = new Map<string, [Building, number][]>(), white = new THREE.Color(0xf1efe8), rail = new THREE.Color(0xdfe3e4);
-  const near = (x: number, z: number) => { let m = 1e9; for (let i = 0; i < course.n; i += 10) m = Math.min(m, Math.hypot(course.d.x[i] - x, course.d.z[i] - z)); return m; };
+  const near = (x: number, z: number) => { let m = 1e9; for (const c of courses) for (let i = 0; i < c.n; i += 10) m = Math.min(m, Math.hypot(c.d.x[i] - x, c.d.z[i] - z)); return m; };
   const outline = (bd: Building) => { const pts: THREE.Vector2[] = []; for (let i = 0; i < bd.p.length; i += 2) pts.push(new THREE.Vector2(bd.p[i], bd.p[i + 1])); return pts; };
   const hex = (s: string) => new THREE.Color(`#${s}`);
   // No two neighbours are quite the same color: each wall is nudged in hue and lightness.
@@ -211,7 +211,7 @@ export function buildBuildings(list: Building[], course: Course, noise: THREE.Te
       const parts = rectangles(pts); let top = 0;
       for (const q of parts) top = Math.max(top, pitched(b, q, y0 + h, bd.r === "h" ? "h" : "g", church ? 0.95 : bd.r === "g" ? 0.5 : 0.4, roof, c, white, ROOF, seed));
       flat(b, offset(pts, 0.4), y0 + h - 0.05, white, -1);
-      if (church) steeple(b, parts[0], y0, Math.max(top - y0, h) + 1, c, roof, course);
+      if (church) steeple(b, parts[0], y0, Math.max(top - y0, h) + 1, c, roof, courses);
       return;
     }
     if (bd.s === "house" || bd.s === "shop") {

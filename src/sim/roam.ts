@@ -1,9 +1,9 @@
 import { Course, type CourseData, type Pose } from "./course";
-import type { Arm, Network, Portal, Street } from "./network";
+import { Loop, runOf, type Arm, type Network, type Portal, type Street } from "./network";
 import { cornerLimits } from "./physics";
 
 export type Turn = "left" | "straight" | "right";
-export interface Option { arm: Arm; turn: Turn; name: string; /** Where it leads, for a road to another course. */ to?: string; /** Stays on the course. */ course: boolean }
+export interface Option { arm: Arm; turn: Turn; name: string; /** Where it leads, for a road to another place. */ to?: string; /** Stays on the course being followed. */ course: boolean; /** Another course that turns off this way. */ other?: Loop }
 export interface Junction { /** Metres along the ride. */ s: number; options: Option[]; chosen: number }
 type Spot = { street: Street; m: number; dir: 1 | -1 };
 /** A junction with the road into it as it was before the corner was cut, so another way can still be taken. */
@@ -11,8 +11,11 @@ interface Laid extends Junction { street: Street; dir: 1 | -1; tail: [number, nu
 /** Moves a point from one world to the next: a turn about the vertical axis, then a shift. */
 export interface Shift { cos: number; sin: number; x: number; y: number; z: number }
 
-const AHEAD = 420, KEEP = 160, UTURN = 2.4, BEND = 24;
+const AHEAD = 420, KEEP = 160, PIECE = 500, UTURN = 2.4, BEND = 24;
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Where to ride: along a course, to another place, or nowhere in particular. */
+export type Goal = Portal | Loop | null;
 
 /**
  * The road under a free ride. It looks like a course to the rest of the game, but it is laid down a few hundred metres
@@ -22,15 +25,17 @@ export class Roam extends Course {
   /** Distance of the first stored metre. */
   private base = 0; private X: number[] = []; private Y: number[] = []; private Z: number[] = []; private W: number[] = []; private line: number[] = []; private on: Spot[] = [];
   private curv = new Float32Array(0); private mid = new Float32Array(0); private lim = new Map<number, Float32Array>();
-  /** Where the laid road ends: the last street, and which way along it. */
-  private tip!: { street: Street; dir: 1 | -1 };
-  private laid: Laid[] = []; goal: Portal | "course" | null = null; private routes = new Map<Portal | "course", ReturnType<Network["routeTo"]>>();
+  /** Where the laid road ends: the last street, how far along it, and which way. */
+  private tip!: Spot;
+  private laid: Laid[] = []; goal: Goal = null; private routes = new Map<Portal | Loop, ReturnType<Network["routeTo"]>>();
   /** The road runs on straight past the end of the map until the next world is ready. */
   private overrun = false;
-  constructor(public place: Course, public net: Network, start = 0) {
-    super({ ...place.d, x: place.d.x.slice(0, 8), y: place.d.y.slice(0, 8), z: place.d.z.slice(0, 8) } as CourseData);
-    const s = place.wrap(start); let street = net.loop.find((q) => { const d = place.wrap(s - q.from!); return d < q.n - 1; })!; street ??= net.loop[0]; const m = Math.min(street.n - 2, Math.round(place.wrap(s - street.from!)));
-    this.base = -Math.min(m, 30); this.lay(street, 1, m + this.base, street.n - 1); this.tip = { street, dir: 1 }; this.extend(0); this.measure();
+  /** `loop` is the course that counts: its laps, sprints and finish line. `start` is a distance on it. */
+  constructor(public net: Network, public loop: Loop, start = 0) {
+    super({ ...loop.course.d, x: loop.course.d.x.slice(0, 8), y: loop.course.d.y.slice(0, 8), z: loop.course.d.z.slice(0, 8) } as CourseData);
+    const at = (q: Street) => { const w = runOf(q, loop)!, m = loop.course.wrap((start - w.from) * Math.sign(w.rate)) / Math.abs(w.rate); return m; }, street = loop.streets.find((q) => at(q) < q.n - 1) ?? loop.streets[0], dir = Math.sign(runOf(street, loop)!.rate) as 1 | -1, m = Math.max(1, Math.min(street.n - 2, Math.round(at(street))));
+    const back = Math.min(dir > 0 ? m : street.n - 1 - m, 30);
+    this.base = -back; this.lay(street, dir, m - dir * back); this.extend(0); this.measure();
   }
   override get length() { return Infinity; }
   override wrap(s: number) { return s; }
@@ -48,27 +53,34 @@ export class Roam extends Course {
     let l = this.lim.get(grip); if (!l) this.lim.set(grip, (l = cornerLimits(this.curv, 1, false, grip))); const f = this.i(s), i = Math.floor(f); return l[i] + (l[i + 1] - l[i]) * (f - i);
   }
   override gain(s: number, lateral: number) { const f = this.i(s), i = Math.floor(f); return 1 / Math.max(0.5, 1 - (this.mid[i] + (this.mid[i + 1] - this.mid[i]) * (f - i)) * lateral); }
-  override latLon(x: number, z: number) { return this.place.latLon(x, z); }
+  override latLon(x: number, z: number) { return this.loop.course.latLon(x, z); }
 
   /** The street at a point of the ride. */
   at(s: number) { return this.on[Math.floor(this.i(s))]; }
-  /** Course distance at a point of the ride, or null when it is off the course. */
-  station(s: number): number | null { const q = this.at(s); return q.street.from === null ? null : this.place.wrap(q.street.from + q.m + q.dir * ((s - this.base) % 1)); }
+  /** Distance on the course being followed, or null when it does not come along here. */
+  station(s: number): number | null { return this.along(this.loop, s); }
+  /** Distance on any of the courses at a point of the ride, or null off it. */
+  along(loop: Loop, s: number): number | null { const q = this.at(s), w = runOf(q.street, loop); return w && loop.course.wrap(w.from + w.rate * (q.m + q.dir * ((s - this.base) % 1))); }
+  /** 1 when the ride goes the way the course is ridden, -1 against it, 0 off the course. */
+  way(s: number, loop = this.loop) { const q = this.at(s), w = runOf(q.street, loop); return w ? Math.sign(w.rate) * q.dir : 0; }
   name(s: number) { const q = this.at(s); return this.net.nameOf(q.street, q.m); }
   /** The stretch from a to b as course distance, when both are on the course and riding it forwards. */
   override trace(a: number, b: number): [number, number, number] | null {
-    const p = this.at(a), q = this.at(b); if (p.street.from === null || q.street.from === null || q.dir < 0 || p.dir < 0) { this.reached = null; return null; }
+    const { course } = this.loop, now = this.way(b) > 0 && this.way(a) > 0 && !this.changed; this.changed = false; if (!now) { this.reached = null; return null; }
     // Where two stretches meet, the course distance can step back a little. It only counts from the furthest point reached.
-    const m = this.reached ?? this.station(a)!, d = this.place.delta(m, this.station(b)!); if (d < -20 || d > 60) { this.reached = null; return null; }
-    const on = Math.max(0, d); this.reached = this.place.wrap(m + on); return [m, m + on, this.place.length];
+    const m = this.reached ?? this.station(a)!, d = course.delta(m, this.station(b)!); if (d < -20 || d > 60) { this.reached = null; return null; }
+    const on = Math.max(0, d); this.reached = course.wrap(m + on); return [m, m + on, course.length];
   }
+  /** Follows another course of this place: from now on its laps, sprints and finish line count. */
+  count(loop: Loop) { if (loop === this.loop) return; this.loop = loop; this.changed = true; Object.assign(this.d, { ...loop.course.d, x: this.d.x, y: this.d.y, z: this.d.z, roadHalfWidth: this.d.roadHalfWidth }); }
+  private changed = false;
   private reached: number | null = null;
   override air(s: number) { const on = this.leaving(s) ?? this.arriving(s); return on?.portal.kind === "tunnel" ? Math.max(0, Math.min(1, 1 - (on.along - on.portal.mouth + 20) / 40)) : 1; }
 
-  /** Lays part of a street, one point a metre, from its metre `a` to `b` and including both. */
-  private lay(street: Street, dir: 1 | -1, a: number, b: number) {
-    const side = this.lane(street);
-    for (let i = Math.round(a); dir > 0 ? i <= b : i >= b; i += dir) this.push(street.x[i], street.y[i], street.z[i], street.hw, side, street, i, dir);
+  /** Lays a street from its metre `a` on, one point a metre: a piece at a time, as some are many kilometres long. */
+  private lay(street: Street, dir: 1 | -1, a: number) {
+    const b = Math.max(0, Math.min(street.n - 1, Math.round(a) + dir * PIECE)); this.tip = { street, m: b, dir };
+    for (let i = Math.round(a); dir > 0 ? i <= b : i >= b; i += dir) this.push(street.x[i], street.y[i], street.z[i], street.hw, this.lane(street, i, dir), street, i, dir);
   }
   private push(x: number, y: number, z: number, w: number, line: number, street: Street, m: number, dir: 1 | -1) { this.X.push(x); this.Y.push(y); this.Z.push(z); this.W.push(w); this.line.push(line); this.on.push({ street, m, dir }); }
   private get end() { return this.base + this.X.length - 1; }
@@ -76,23 +88,26 @@ export class Roam extends Course {
 
   /** Where the road can go from the end of a street, in order from left to right. */
   private choices(street: Street, dir: 1 | -1): Option[] {
-    const node = dir > 0 ? street.b : street.a, came = this.net.arms[node].find((q) => q.street === street && q.out === dir < 0)!, own = street.from !== null;
+    const { loop } = this;
+    const node = dir > 0 ? street.b : street.a, came = this.net.arms[node].find((q) => q.street === street && q.out === dir < 0)!, own = !!runOf(street, loop);
     const list = this.net.arms[node].filter((q) => q !== came).map((arm) => ({ arm, angle: wrapAngle(Math.atan2(arm.tz, arm.tx) - Math.atan2(-came.tz, -came.tx)) }));
-    const open = list.filter((q) => Math.abs(q.angle) < 2.45), use = (open.length ? open : list).sort((p, q) => p.angle - q.angle);
+    /** A hairpin is only for getting back onto the course that is being followed, the right way round. */ const wanted = ({ street: q, out }: Arm) => { const w = this.goal instanceof Loop && !runOf(street, this.goal) && runOf(q, this.goal); return !!w && w.rate > 0 === out; };
+    const open = list.filter((q) => Math.abs(q.angle) < (wanted(q.arm) ? 2.9 : 2.45)), use = (open.length ? open : list).sort((p, q) => p.angle - q.angle);
     // The gentlest arm goes straight on; everything to either side of it is a turn.
     const flat = use.reduce((k, q, i) => (Math.abs(q.angle) < Math.abs(use[k].angle) ? i : k), 0), ahead = use.length > 0 && Math.abs(use[flat].angle) < 0.62;
-    return use.map(({ arm, angle }, i) => ({ arm, turn: ahead && i === flat ? "straight" : (ahead ? i < flat : angle < 0) ? "left" : "right", name: arm.street.portal?.name ?? this.net.nameOf(arm.street, arm.out ? 25 : arm.street.n - 25), to: this.net.leads(arm)?.sign, course: own && arm.street.from !== null }));
+    return use.map(({ arm, angle }, i) => ({ arm, turn: ahead && i === flat ? "straight" : (ahead ? i < flat : angle < 0) ? "left" : "right", name: arm.street.portal?.name ?? this.net.nameOf(arm.street, arm.out ? 25 : arm.street.n - 25), to: this.net.leads(arm)?.sign, course: own && !!runOf(arm.street, loop), other: runOf(arm.street, loop) ? undefined : arm.street.on[0]?.loop }));
   }
   /** The way to go unless the rider says otherwise: towards the goal, else along the course, else straight on. */
   private usual(street: Street, dir: 1 | -1, list: Option[]) {
     const node = dir > 0 ? street.b : street.a;
     if (this.goal) { let r = this.routes.get(this.goal); if (!r) this.routes.set(this.goal, (r = this.net.routeTo(this.goal))); 
       const want = r.best[node], k = list.findIndex((q) => q.arm === want); if (k >= 0) return k;
-      // Back at the course: join it in the direction it is ridden. When the shortest way is behind, take the best of what is ahead.
-      if (this.goal === "course" && street.from === null) { const on = list.findIndex((q) => q.arm.street.from !== null && q.arm.out); if (on >= 0) return on; }
+      // At a course: join it in the direction it is ridden. When the shortest way is behind, take the best of what is ahead.
+      if (this.goal instanceof Loop && !runOf(street, this.goal)) { const on = list.findIndex((q) => { const w = runOf(q.arm.street, this.goal as Loop); return w && w.rate > 0 === q.arm.out; }); if (on >= 0) return on; }
       if (want) { const left = (q: Option) => { const a = q.arm; return a.street.portal ? Infinity : a.street.n + r!.far[a.out ? a.street.b : a.street.a]; }, best = list.reduce((a, q, i) => (left(q) < left(list[a]) ? i : a), 0); if (left(list[best]) < Infinity) return best; }
     }
-    if (street.from !== null) { const k = list.findIndex((q) => q.arm.street.from !== null && q.arm.out === dir > 0 && Math.abs(this.place.delta(dir > 0 ? street.from! + street.n - 1 : street.from!, dir > 0 ? q.arm.street.from! : q.arm.street.from! + q.arm.street.n - 1)) < 4); if (k >= 0) return k; }
+    // Along the course being followed, or else along whatever course this is.
+    for (const { loop } of [...street.on].sort((a, b) => +(b.loop === this.loop) - +(a.loop === this.loop))) { const w = runOf(street, loop)!, far = w.from + (dir > 0 ? (street.n - 1) * w.rate : 0), k = list.findIndex(({ arm }) => { const v = runOf(arm.street, loop); return v && v.rate > 0 === arm.out === (w.rate > 0 === dir > 0) && Math.abs(loop.course.delta(far, arm.out ? v.from : v.from + (arm.street.n - 1) * v.rate)) < 8; }); if (k >= 0) return k; }
     const straight = list.findIndex((q) => q.turn === "straight"); if (straight >= 0 && !list[straight].to) return straight; const k = list.findIndex((q) => !q.to); return Math.max(0, k);
   }
 
@@ -100,54 +115,59 @@ export class Roam extends Course {
   private extend(s: number) {
     let guard = 0;
     while (this.end < s + AHEAD && guard++ < 60) {
-      const { street, dir } = this.tip;
+      const { street, m, dir } = this.tip; if (m !== (dir > 0 ? street.n - 1 : 0)) { this.lay(street, dir, m + dir); continue; }
       if (this.overrun) { this.straight(street, this.beyond(this.end, street) + 1, this.end + 200, 1); continue; }
       const list = this.choices(street, dir);
       if (!list.length) { if (street.portal && dir > 0) this.overrun = true; else this.around(this.end - 6); continue; }
       const chosen = this.usual(street, dir, list), n = this.X.length;
-      if (list.length > 1) this.laid.push({ s: this.end, options: list, chosen, street, dir, tail: Array.from({ length: Math.min(BEND, n) }, (_, k) => { const i = n - Math.min(BEND, n) + k; return [this.X[i], this.Y[i], this.Z[i], this.W[i], this.line[i], this.on[i]]; }) });
+      // Also where only one way is open now: another goal can open a second.
+      if (this.net.arms[dir > 0 ? street.b : street.a].length > 2) this.laid.push({ s: this.end, options: list, chosen, street, dir, tail: Array.from({ length: Math.min(BEND, n) }, (_, k) => { const i = n - Math.min(BEND, n) + k; return [this.X[i], this.Y[i], this.Z[i], this.W[i], this.line[i], this.on[i]]; }) });
       this.join(list[chosen].arm);
     }
   }
   /** Carries the road through a junction and on to the end of the next street. */
   private join(arm: Arm) {
     const { street: a, dir } = this.tip, b = arm.street, back: 1 | -1 = arm.out ? 1 : -1, first = arm.out ? 0 : b.n - 1, n = this.X.length;
-    const ax = this.X[n - 1] - this.X[Math.max(0, n - 7)], az = this.Z[n - 1] - this.Z[Math.max(0, n - 7)], angle = Math.abs(wrapAngle(Math.atan2(arm.tz, arm.tx) - Math.atan2(az, ax))), same = a.from !== null && b.from !== null && dir === back && angle < 0.5;
-    if (same) this.lay(b, back, first + back, back > 0 ? b.n - 1 : 0);
+    const ax = this.X[n - 1] - this.X[Math.max(0, n - 7)], az = this.Z[n - 1] - this.Z[Math.max(0, n - 7)], angle = Math.abs(wrapAngle(Math.atan2(arm.tz, arm.tx) - Math.atan2(az, ax))), same = !!a.line && !!b.line && a.on[0].loop === b.on[0].loop && dir === back && angle < 0.5;
+    if (same) this.lay(b, back, first + back);
     else {
       // Leave one road and join the other on a curve that starts and ends a little way from the junction.
       const want = angle < 0.35 ? 6 : Math.min(17, 5 + Math.max(a.hw, b.hw) + 3), t0 = Math.floor(Math.max(2, Math.min(want, a.n * 0.42))), t1 = Math.floor(Math.max(2, Math.min(want, b.n * 0.42)));
       this.cut(this.end - t0); const k = this.X.length - 1, p = [this.X[k], this.Y[k], this.Z[k]], j = first + back * t1, q = [b.x[j], b.y[j], b.z[j]], u = [this.X[k] - this.X[k - 1], this.Z[k] - this.Z[k - 1]], v = [b.x[j + back] - b.x[j], b.z[j + back] - b.z[j]], U = Math.hypot(u[0], u[1]) || 1, V = Math.hypot(v[0], v[1]) || 1, D = Math.hypot(q[0] - p[0], q[2] - p[2]), h = Math.min((t0 + t1) * 0.3, (D * 4) / 3 / (1 + Math.cos(angle / 2)));
       const bez = (t: number, c: 0 | 2) => { const i = c ? 1 : 0, w = 1 - t; return w * w * w * p[c] + 3 * w * w * t * (p[c] + (u[i] / U) * h) + 3 * w * t * t * (q[c] - (v[i] / V) * h) + t * t * t * q[c]; };
-      const N = 48, len = [0]; for (let i = 1; i <= N; i++) len.push(len[i - 1] + Math.hypot(bez(i / N, 0) - bez((i - 1) / N, 0), bez(i / N, 2) - bez((i - 1) / N, 2))); const total = len[N], m = Math.max(2, Math.round(total)), la = this.line[k], lb = this.lane(b);
+      const N = 48, len = [0]; for (let i = 1; i <= N; i++) len.push(len[i - 1] + Math.hypot(bez(i / N, 0) - bez((i - 1) / N, 0), bez(i / N, 2) - bez((i - 1) / N, 2))); const total = len[N], m = Math.max(2, Math.round(total)), la = this.line[k], lb = this.lane(b, j, back);
       for (let i = 1, g = 0; i < m; i++) { const s = (i * total) / m; while (g < N - 1 && len[g + 1] < s) g++; const t = (g + (s - len[g]) / (len[g + 1] - len[g] || 1)) / N, f = i / m, half = f < 0.5; this.push(bez(t, 0), p[1] + (q[1] - p[1]) * f * f * (3 - 2 * f), bez(t, 2), Math.min(a.hw, b.hw), la + (lb - la) * f, half ? a : b, half ? (dir > 0 ? a.n - 1 : 0) : first, half ? dir : back); }
-      this.lay(b, back, j, back > 0 ? b.n - 1 : 0);
+      this.lay(b, back, j);
     }
-    this.tip = { street: b, dir: back };
   }
   /** Metres past the end of the map on a road to another course. */
   private beyond(s: number, q: Street) { const e = q.n - 1, k = this.X.length - 1, p = s >= this.end ? { x: this.X[k], z: this.Z[k] } : this.pose(s), hx = q.x[e] - q.x[e - 6], hz = q.z[e] - q.z[e - 6]; return Math.max(0, ((p.x - q.x[e]) * hx + (p.z - q.z[e]) * hz) / Math.hypot(hx, hz)); }
   /** Lays the straight past the end of the map, from `far` metres beyond it outwards, or back in to the end. */
   private straight(q: Street, far: number, until: number, dir: 1 | -1) {
-    const e = q.n - 1, hx = q.x[e] - q.x[e - 6], hz = q.z[e] - q.z[e - 6], h = Math.hypot(hx, hz), line = this.lane(q);
+    const e = q.n - 1, hx = q.x[e] - q.x[e - 6], hz = q.z[e] - q.z[e - 6], h = Math.hypot(hx, hz), line = this.lane(q, e, dir);
     for (let u = far; dir > 0 ? this.end < until : u > 0.5; u += dir) this.push(q.x[e] + (hx / h) * u, q.y[e], q.z[e] + (hz / h) * u, q.hw, line, q, e, dir);
   }
-  private lane(q: Street) { return Math.min(q.hw - 0.9, Math.max(0.9, q.hw * 0.5)); }
+  /** Where to ride in the right-hand lane, metres from the middle. */
+  private lane(q: Street, m: number, dir: 1 | -1) { return q.line ? q.line[dir > 0 ? 0 : 1](m) : Math.min(q.hw - 0.9, Math.max(0.9, q.hw * 0.5)); }
   /** Turns the road round on itself at a point, back the way it came. */
   private around(s: number) {
     this.cut(s); const n = this.X.length - 1, { street, m, dir } = this.on[n], x = this.X[n], y = this.Y[n], z = this.Z[n], a = Math.atan2(z - this.Z[n - 2], x - this.X[n - 2]), steps = Math.round(Math.PI * UTURN), far = street.portal ? this.beyond(this.end, street) : 0, back = -dir as 1 | -1;
     // The middle of the road stays put while the direction swings through half a circle, so a rider on the right comes round to the other side.
     for (let i = 1, px = x, pz = z; i <= steps; i++) { const h = a - (Math.PI * (i - 0.5)) / steps; px += Math.cos(h) * 0.02; pz += Math.sin(h) * 0.02; this.push(px, y, pz, this.W[n], UTURN, street, m, i * 2 > steps ? back : dir); }
-    this.tip = { street, dir: back }; this.overrun = false; this.laid = this.laid.filter((j) => j.s < s);
-    if (far > 0.5) { if (back > 0) { this.overrun = true; return; } this.straight(street, far - 1, 0, -1); this.lay(street, -1, street.n - 1, 0); return; }
-    this.lay(street, back, m + back, back > 0 ? street.n - 1 : 0);
+    this.tip = { street, m: back > 0 ? street.n - 1 : 0, dir: back }; this.overrun = false; this.laid = this.laid.filter((j) => j.s < s);
+    if (far > 0.5) { if (back > 0) { this.overrun = true; return; } this.straight(street, far - 1, 0, -1); this.lay(street, -1, street.n - 1); return; }
+    this.lay(street, back, m + back);
   }
 
   /** Bend of every laid metre, for the middle of the road and for the line the rider takes. */
   private measure() {
-    const n = this.X.length, mid = new Float32Array(n), own = new Float32Array(n), { X, Z } = this;
-    for (let i = 0; i < n; i++) { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3), ux = X[i] - X[a], uz = Z[i] - Z[a], vx = X[b] - X[i], vz = Z[b] - Z[i], q = Math.hypot(ux, uz) * Math.hypot(vx, vz); mid[i] = q > 0.5 ? Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz) / Math.max(1, (b - a) / 2) : 0; }
-    for (let i = 0; i < n; i++) if (this.on[i].dir !== this.on[Math.min(n - 1, i + 8)].dir || this.on[i].dir !== this.on[Math.max(0, i - 8)].dir) { own[i] = -1 / UTURN; mid[i] = 0; } else own[i] = mid[i] / Math.max(0.4, 1 - mid[i] * this.line[i]);
+    const n = this.X.length, mid = new Float32Array(n), own = new Float32Array(n), { X, Z, line } = this, U = new Float32Array(n), V = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), x = X[b] - X[a], z = Z[b] - Z[a], l = Math.hypot(x, z) || 1; U[i] = X[i] - (z / l) * line[i]; V[i] = Z[i] + (x / l) * line[i]; }
+    const turn = (x: ArrayLike<number>, z: ArrayLike<number>, i: number) => { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3), ux = x[i] - x[a], uz = z[i] - z[a], vx = x[b] - x[i], vz = z[b] - z[i], p = Math.hypot(ux, uz), q = Math.hypot(vx, vz); return p * q > 0.5 ? { a: Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz), far: (p + q) / 2, steps: Math.max(1, (b - a) / 2) } : { a: 0, far: 1, steps: 1 }; };
+    for (let i = 0; i < n; i++) {
+      if (this.on[i].dir !== this.on[Math.min(n - 1, i + 8)].dir || this.on[i].dir !== this.on[Math.max(0, i - 8)].dir) { own[i] = -1 / UTURN; continue; }       // turning on the spot
+      const m = turn(X, Z, i), o = turn(U, V, i); mid[i] = m.a / m.steps; own[i] = o.a / o.far;
+    }
     const soft = new Float32Array(n); for (let i = 0; i < n; i++) { let sum = 0, k = 0; for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { sum += own[j]; k++; } soft[i] = sum / k; }
     this.mid = mid; this.curv = soft; this.lim.clear();
   }
@@ -155,6 +175,8 @@ export class Roam extends Course {
   /** Call every step: lays more road and forgets what is far behind. `first` is the leading rider's distance, `last` the furthest back. */
   follow(s: number, first = s, last = s) {
     (this.d as { roadHalfWidth: number }).roadHalfWidth = this.W[Math.floor(this.i(s))];
+    // Without a course to follow, the one the rider is on counts.
+    if (!(this.goal instanceof Loop)) { const { on } = this.at(s).street; if (on.length && !runOf(this.at(s).street, this.loop)) this.count(on[0].loop); }
     while (this.laid.length && first > this.laid[0].s - BEND) this.laid.shift();                 // too late to change
     if (this.end < first + AHEAD - 60) { const was = this.X.length; this.extend(first); if (this.X.length !== was) this.measure(); }
     const spare = Math.floor(Math.min(s, last) - KEEP - this.base); if (spare > 600) { for (const a of [this.X, this.Y, this.Z, this.W, this.line, this.on]) a.splice(0, spare); this.base += spare; this.measure(); }
@@ -165,10 +187,15 @@ export class Roam extends Course {
   choose(k: number) { const j = this.laid[0]; if (j?.options[k] && k !== j.chosen) this.take(j, k); }
   private take(j: Laid, k: number) {
     this.cut(j.s - j.tail.length); for (const [x, y, z, w, line, { street, m, dir }] of j.tail) this.push(x, y, z, w, line, street, m, dir);
-    this.laid.length = this.laid.indexOf(j) + 1; j.chosen = k; this.overrun = false; this.tip = { street: j.street, dir: j.dir }; this.join(j.options[k].arm); this.extend(j.s); this.measure();
+    this.laid.length = this.laid.indexOf(j) + 1; j.chosen = k; this.overrun = false; this.tip = { street: j.street, m: j.dir > 0 ? j.street.n - 1 : 0, dir: j.dir }; this.join(j.options[k].arm); this.extend(j.s); this.measure();
   }
   /** Heads for somewhere: every junction from here on takes the shortest way there. */
-  head(goal: Portal | "course" | null) { this.goal = goal; const j = this.laid[0]; if (j) this.take(j, this.usual(j.street, j.dir, j.options)); }
+  head(goal: Goal) { this.goal = goal; if (goal instanceof Loop) this.count(goal); const j = this.laid[0]; if (j) { j.options = this.choices(j.street, j.dir); this.take(j, this.usual(j.street, j.dir, j.options)); } }
+  /** True when the goal is much nearer the other way, so that turning round saves the rider most of a lap. */
+  behind(s: number) {
+    const { goal } = this, { street: q, m, dir } = this.at(s); if (!goal || q === (goal as Portal).street || (goal instanceof Loop && runOf(q, goal)) || q.portal) return false;
+    const { far } = this.net.routeTo(goal), on = (d: 1 | -1) => (d > 0 ? q.n - 1 - m + far[q.b] : m + far[q.a]); return on(-dir as 1 | -1) + 200 < on(dir);
+  }
   /** Turns round as soon as there is room to slow down. */
   turnBack(s: number, v: number, first = s) { let at = Math.ceil(Math.max(s, first) + (v * v) / 6 + 7); const plain = (i: number) => { const p = this.on[i], q = this.on[i + 1]; return p && q && p.street === q.street && (q.m - p.m === p.dir || !!p.street.portal); };
     while (at < this.end - 8 && ![-3, -2, -1, 0, 1, 2, 3].every((k) => plain(at - this.base + k))) at++;                    // not in the middle of a junction
@@ -185,13 +212,13 @@ export class Roam extends Course {
    * Swaps the world under the rider. Both roads end in the same straight, so the old one is laid over the new one, facing
    * the other way, and the ride carries on out of it. Returns the move, so everything else that is drawn can follow.
    */
-  cross(s: number, place: Course, net: Network, portal: Portal, module: number, least: number): Shift {
+  cross(s: number, net: Network, portal: Portal, module: number, least: number): Shift {
     const p = this.pose(s), q = portal.street, e = q.n - 1, hx = q.x[e] - q.x[e - 6], hz = q.z[e] - q.z[e - 6], h = Math.hypot(hx, hz), past = this.beyond(s, this.at(s).street);
     // Lamps and joints repeat every `module` metres; keep in step with them so nothing jumps.
     const v = least + ((((-past - least) % module) + module) % module), tx = q.x[e] + (hx / h) * v, tz = q.z[e] + (hz / h) * v, turn = Math.atan2(-hz, -hx) - Math.atan2(p.tz, p.tx), cos = Math.cos(turn), sin = Math.sin(turn);
     const m: Shift = { cos, sin, x: tx - (p.x * cos - p.z * sin), z: tz - (p.x * sin + p.z * cos), y: q.y[e] - p.y };
     for (let i = 0; i < this.X.length; i++) { const x = this.X[i], z = this.Z[i]; this.X[i] = x * cos - z * sin + m.x; this.Z[i] = x * sin + z * cos + m.z; this.Y[i] += m.y; this.on[i] = { street: q, m: e, dir: -1 }; }
-    this.place = place; this.net = net; this.routes.clear(); this.laid = []; this.overrun = false; this.goal = null; Object.assign(this.d, { ...place.d, x: this.d.x, y: this.d.y, z: this.d.z });
-    const n = Math.floor(this.i(s)); this.cut(this.base + n); this.straight(q, v + (s - this.base - n) - 1, 0, -1); this.tip = { street: q, dir: -1 }; this.lay(q, -1, e, 0); this.extend(s); this.measure(); return m;
+    this.net = net; this.count(net.loops.find((q) => q.id === portal.follow) ?? net.loops[0]); this.routes.clear(); this.laid = []; this.overrun = false; this.goal = null;
+    const n = Math.floor(this.i(s)); this.cut(this.base + n); this.straight(q, v + (s - this.base - n) - 1, 0, -1); this.lay(q, -1, e); this.extend(s); this.measure(); return m;
   }
 }

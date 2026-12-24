@@ -1,8 +1,9 @@
 """Join the roads between courses to the course they leave from, for free rides.
 
-    python tools/build_network.py [course ...] [--raw data/raw]      ->  public/courses/<course>/network.json
+    python tools/build_network.py [place ...] [--raw data/raw]      ->  public/courses/<place>/network.json
 
-Roads to other courses come from tools/courses/world.json. Side streets are not opened: only when a tunnel starts away
+A place is one course, or st-pete, where tools/join_courses.py has put two together. Roads to other places come from
+tools/courses/world.json. Side streets are not opened: only when a tunnel starts away
 from the course does the street in between, from the OpenStreetMap data that tools/fetch_data.py saved, become rideable.
 """
 import argparse
@@ -15,7 +16,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 ap = argparse.ArgumentParser()
-ap.add_argument("courses", nargs="*")
+ap.add_argument("places", nargs="*")
 ap.add_argument("--raw", default="data/raw", type=Path)
 args = ap.parse_args()
 WORLD = json.loads(Path("tools/courses/world.json").read_text(encoding="utf8"))
@@ -62,22 +63,37 @@ def walls(polygons, q):
     return inside, gap
 
 
+class Loop:
+    """A course, with the junctions on it and the names of its streets."""
+
+    def __init__(self, d, own=()):
+        self.id, self.step, self.own = d["id"], d["step"], own
+        self.C, self.Y, self.n = np.column_stack([d["x"], d["z"]]), np.array(d["y"]), len(d["x"])
+        self.T = np.roll(self.C, -1, 0) - np.roll(self.C, 1, 0)
+        self.T /= np.maximum(np.hypot(*self.T.T), 1e-6)[:, None]
+        self.tree, self.main, self.names, self.streets = cKDTree(self.C), [], [[] for _ in range(self.n)], []      # main: station, node
+
+    def gap(self, i, j):
+        return min(abs(i - j), self.n - abs(i - j)) * self.step
+
+
 def build(cid):
     out = Path("public/courses") / cid
-    d = json.loads((out / "course.json").read_text(encoding="utf8"))
-    raw = json.loads((args.raw / cid / "osm.json").read_text(encoding="utf8"))
+    joined = json.loads((out / "joined.json").read_text(encoding="utf8")) if (out / "joined.json").exists() else None
+    home = "north-loop" if joined else cid                    # whose frame and street map it uses
+    d = json.loads((out.parent / home / "course.json").read_text(encoding="utf8"))
+    raw = json.loads((args.raw / home / "osm.json").read_text(encoding="utf8"))
     raw = raw["elements"] if isinstance(raw, dict) else raw
     o, (sx, sz), (gw, gh), hw = d["origin"], d["size"], d["terrain"], d["roadHalfWidth"]
     grid = np.fromfile(out / "terrain.bin", dtype="<i2").reshape(gh, gw) / 100
     ground = lambda p: ndimage.map_coordinates(grid, [(p[:, 1] / sz + .5) * (gh - 1), (p[:, 0] / sx + .5) * (gw - 1)], order=1, mode="nearest")
     built = [np.array(b["p"], float).reshape(-1, 2) for b in json.loads((out / "buildings.json").read_text(encoding="utf8"))]
-    C, Y, n, L = np.column_stack([d["x"], d["z"]]), np.array(d["y"]), len(d["x"]), d["length"]
-    T = np.roll(C, -1, 0) - np.roll(C, 1, 0)
-    T /= np.hypot(*T.T)[:, None]
+    loops = [Loop(d)] + ([Loop(joined["course"], joined["own"])] if joined else [])
+    C, T, Y = (np.concatenate([getattr(q, k) for q in loops]) for k in "CTY")
     tree = cKDTree(C)
 
     # ------------------------------------------------ streets, cut where they meet each other or the course
-    ways, names = [], [[] for _ in range(n)]
+    ways = []
     for e in raw:
         t = e.get("tags", {})
         kind = t.get("highway", "")
@@ -85,13 +101,13 @@ def build(cid):
             continue
         p = np.array([((g["lon"] - o["lon"]) * o["mx"], -(g["lat"] - o["lat"]) * o["my"]) for g in e["geometry"]])
         q = resample(p, 4)
-        far, near = tree.query(q)
         run = np.diff(q, axis=0, prepend=q[:1] - (q[1:2] - q[:1]))
         run /= np.maximum(np.hypot(*run.T), 1e-6)[:, None]
-        along = (far < hw + 7) & (np.abs((run * T[near]).sum(1)) > .8)
-        if t.get("name") and along.any():
-            for i in near[along]:
-                names[i].append(tidy(t["name"]))
+        if t.get("name"):
+            for loop in loops:
+                far, near = loop.tree.query(q)
+                for i in near[(far < hw + 7) & (np.abs((run * loop.T[near]).sum(1)) > .8)]:
+                    loop.names[i].append(tidy(t["name"]))
         if kind not in WIDTH or t.get("tunnel") or t.get("bridge") or t.get("access") in ("private", "no") or t.get("area") == "yes":
             continue
         if t.get("oneway") == "yes" and kind in ("primary", "trunk"):
@@ -110,15 +126,25 @@ def build(cid):
             P.append(np.array(p, float))
         return key[k]
 
-    edges, main = [], []          # edges: a, b, width, name, points; main: station, node
+    edges, parting = [], set()    # a, b, width, name, points
+    for i, j, *at in joined["own"] if joined else []:         # where the second course leaves the first, and comes back to it
+        for station, there in zip((i, j), at):
+            k = node(("main", there), C[there])
+            loops[0].main.append((there, k))
+            loops[1].main.append((station, k))
+            parting.add(k)
+
     def on_course(at):
-        """A junction on the course itself; ones within 14 m of each other are the same place."""
+        """A junction on a course itself; ones within 14 m of each other are the same place."""
         i = int(tree.query(at)[1])
-        for s, k in main:
-            if min(abs(s - i), n - abs(s - i)) * d["step"] < 14:
-                return k
+        here = [(q, int(near)) for q in loops for far, near in [q.tree.query(C[i])] if far < 1.5]
+        for q, s in here:
+            for t, k in q.main:
+                if q.gap(s, t) < 14:
+                    return k
         k = node(("main", i), C[i])
-        main.append((i, k))
+        for q, s in here:
+            q.main.append((s, k))
         return k
 
     def add(a, b, p, w, name):
@@ -161,20 +187,21 @@ def build(cid):
         for a, b in zip(cut, cut[1:]):
             add(node(ids[a], p[a]), node(ids[b], p[b]), p[a:b + 1], w, name)
 
-    # Where the course crosses itself, both passes share a junction.
-    near = tree.query_ball_point(C, 4)
-    done = []
-    for i in range(n):
-        for j in near[i]:
-            if j > i and min(j - i, n - j + i) * d["step"] > 60 and abs(np.dot(T[i], T[j])) < .75 and all(abs(i - a) > 12 or abs(j - b) > 12 for a, b in done):
-                js = [k for k in near[i] if abs(k - j) < 12]
-                j = min(js, key=lambda k: np.hypot(*(C[k] - C[i])))
-                done.append((i, j))
-                k = on_course(C[i])
-                if all(min(abs(s - j), n - abs(s - j)) * d["step"] >= 14 for s, q in main):
-                    main.append((j, k))
+    # Where a course crosses itself, both passes share a junction.
+    for loop in loops:
+        near = loop.tree.query_ball_point(loop.C, 4)
+        done = []
+        for i in range(loop.n):
+            for j in near[i]:
+                if j > i and loop.gap(i, j) > 60 and abs(np.dot(loop.T[i], loop.T[j])) < .75 and all(abs(i - a) > 12 or abs(j - b) > 12 for a, b in done):
+                    js = [k for k in near[i] if abs(k - j) < 12]
+                    j = min(js, key=lambda k: np.hypot(*(loop.C[k] - loop.C[i])))
+                    done.append((i, j))
+                    k = on_course(loop.C[i])
+                    if all(loop.gap(s, j) >= 14 for s, q in loop.main):
+                        loop.main.append((j, k))
 
-    # ------------------------------------------------ roads to other courses
+    # ------------------------------------------------ roads to other places
     portals = []
     for spec in WORLD["roads"].get(cid, []):
         road = np.array(spec["road"], float)
@@ -199,14 +226,14 @@ def build(cid):
         if spec["kind"] == "tunnel":
             q = bend(q, spec["bend"])
             P[end] = q[-1]
-        portals.append(dict(edge=len(edges), to=spec["to"], kind=spec["kind"], name=spec["name"], sign=spec["sign"], mouth=spec["mouth"]))
+        portals.append(dict(edge=len(edges), to=spec["to"], kind=spec["kind"], name=spec["name"], sign=spec["sign"], mouth=spec["mouth"], follow=spec.get("follow", home)))
         edges.append([k, end, spec.get("width", 9), spec["name"], q, spec])
     fixed = {key[("end", s["to"])] for s in WORLD["roads"].get(cid, [])}
 
     # ------------------------------------------------ keep what leads somewhere
     # A street that newer buildings now stand on is not a street any more.
     alive = {i for i, e in enumerate(edges) if len(e) > 5 or walls(built, resample(e[4], 2))[0].sum() < 3}
-    mainset = {k for _, k in main}
+    mainset = {k for q in loops for _, k in q.main}
     while True:
         deg = defaultdict(int)
         for e in alive:
@@ -264,11 +291,12 @@ def build(cid):
     keep = [e for e in alive if e not in gone]
 
     # ------------------------------------------------ write it down
-    twice = {k for _, k in main if sum(j == k for _, j in main) > 1}          # where the course crosses itself
-    used = sorted({v for e in keep for v in edges[e][:2]} | twice)
-    stations = [(i, k) for i, k in sorted(main) if k in used]
+    crossings = {k for q in loops for i, k in q.main for j, u in q.main if k == u and i != j}
+    used = sorted({v for e in keep for v in edges[e][:2]} | crossings | parting)
+    for q in loops:
+        q.main = [(i, k) for i, k in sorted(q.main) if k in used]
     nid = {v: i for i, v in enumerate(used)}
-    ymain = {k: Y[i] for i, k in stations}
+    ymain = {k: q.Y[i] for q in loops for i, k in q.main}
     hts = {v: ymain.get(v, float(ground(P[v][None])[0])) for v in used}
     rows = []
     for e in keep:
@@ -303,17 +331,19 @@ def build(cid):
     order = {e: i for i, e in enumerate(keep)}
     for q in portals:
         q["edge"] = order[q["edge"]]
-    streets, last = [], None
-    for i in range(0, n, 5):                                  # the course's own street names
-        near_ = [x for j in range(i - 6, i + 11) for x in names[j % n]]
-        top = max(set(near_), key=near_.count) if near_ else (last or "")
-        if top != last:
-            streets.append([i, top])
-            last = top
-    data = dict(nodes=[[*np.round(P[v], 2).tolist(), round(float(hts[v]), 2)] for v in used], main=[[i, nid[k]] for i, k in stations], streets=streets, edges=rows, portals=portals)
+    for q in loops:                                           # the courses' own street names
+        last = None
+        for i in range(0, q.n, 5):
+            near_ = [x for j in range(i - 6, i + 11) for x in q.names[j % q.n]]
+            top = max(sorted(set(near_)), key=near_.count) if near_ else (last or "")
+            if top != last:
+                q.streets.append([i, top])
+                last = top
+    laps = [dict(id=q.id, main=[[i, nid[k]] for i, k in q.main], own=[w[:2] for w in q.own], streets=q.streets) for q in loops]
+    data = dict(nodes=[[*np.round(P[v], 2).tolist(), round(float(hts[v]), 2)] for v in used], loops=laps, edges=rows, portals=portals)
     (out / "network.json").write_text(json.dumps(data, separators=(",", ":")), encoding="utf8")
     km = sum(np.hypot(*np.diff(edges[e][4], axis=0).T).sum() for e in keep) / 1000
-    print(f"{cid}: {len(keep)} streets, {km:.1f} km of streets and links, {len(stations)} junctions on it, {len(portals)} roads to other courses, {(out / 'network.json').stat().st_size / 1024:.0f} kB")
+    print(f"{cid}: {len(keep)} streets, {km:.1f} km of streets and links, {len(used) - len(fixed)} junctions, {len(portals)} roads to other places, {(out / 'network.json').stat().st_size / 1024:.0f} kB")
 
 
 def profile(spec, s, y, start):
@@ -351,5 +381,5 @@ def bend(p, side):
     return np.vstack(out)
 
 
-for course in args.courses or ["prologue", "north-loop", "tampa-crit", "pinellas-park", "brooksville"]:
-    build(course)
+for place in args.places or WORLD["roads"]:
+    build(place)

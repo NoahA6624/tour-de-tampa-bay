@@ -24,7 +24,7 @@ export class Hud {
 
   constructor(root: HTMLElement, readonly ride: Ride, readonly s: Settings, readonly o: HudOptions) {
     const n = (k: string, cls = "num") => (this.e[k] = el("span", { className: cls })), box = (k: string, label: string) => el("div", {}, el("div", {}, n(k)), el("small", { textContent: label })), imp = s.imperial, others = ride.riders.length > 1;
-    this.place = o.free?.roam.place ?? ride.course; if (o.free) this.roam = new RoamHud(ride, o.free.roam, imp, o.free.files, (big, small, secs) => this.toast(big, small, secs)); const free = this.roam;
+    this.place = o.free?.roam.loop.course ?? ride.course; if (o.free) this.roam = new RoamHud(ride, o.free.roam, imp, o.free.files, (big, small, secs) => this.toast(big, small, secs)); const free = this.roam;
     this.e.zone = el("i"); this.e.tank = el("i");
     const power = el("div", { className: "panel power" }, el("div", { className: "num big" }, n("w"), el("em", { textContent: "W" })), el("div", { className: "zone" }, this.e.zone), el("div", { className: "line" }, box("wkg", "W/kg"), box("hr", "bpm"), box("cad", "rpm")), el("div", { className: "state" }, n("draft", ""), n("pos", "")), ...(o.race ? [el("div", { className: "tank" }, el("small", { textContent: "Reserve" }), el("div", { className: "zone" }, this.e.tank))] : []));
     const lap = box("lap", "to finish line"); this.goalName = lap.querySelector("small")!;
@@ -65,7 +65,7 @@ export class Hud {
   /** `hr` and `cadence` are null when nothing is measuring them. Panels refresh five times a second. */
   update(hr: number | null, cadence: number | null) {
     const now = performance.now(); if (now > this.toastUntil) this.e.toast.classList.add("hide"); if (this.roam && !/\b(bare|over)\b/.test(document.body.className)) this.roam.map.draw(now); if (now - this.last < 200) return; this.last = now;
-    const { ride, s, o } = this, p = ride.player, free = this.roam?.roam, c = free?.place ?? ride.course, imp = s.imperial, U = imp ? 1609.344 : 1000, L = c.length;
+    const { ride, s, o } = this, p = ride.player, free = this.roam?.roam, c = free?.loop.course ?? ride.course, imp = s.imperial, U = imp ? 1609.344 : 1000, L = c.length;
     this.power3.push(p.power); if (this.power3.length > 15) this.power3.shift(); const w = this.power3.reduce((a, b) => a + b) / this.power3.length;
     this.set("w", `${Math.round(w)}`); this.set("wkg", (w / p.massKg).toFixed(1)); this.set("hr", hr === null ? "--" : `${Math.round(hr)}`); this.set("cad", cadence === null ? "--" : `${Math.round(cadence)}`);
     this.e.zone.style.width = `${Math.min(100, (w / s.ftp) * 66)}%`; this.e.zone.style.background = zoneColor(w, s.ftp);
