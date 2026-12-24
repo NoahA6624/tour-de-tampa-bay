@@ -18,7 +18,7 @@ const form = (go: string, send: () => Promise<void>, ...kids: Node[]) => {
 /** How to get the two keys that Strava gives to every program that talks to it. */
 const steps = () => el("div", {}, hint("Strava gives every program its own two keys. You need a Strava subscription to make them."), el("ol", { className: "steps3" },
   el("li", {}, "Open ", link("strava.com/settings/api", "https://www.strava.com/settings/api"), " and make an app. The name is up to you. Set Authorization Callback Domain to ", el("b", { textContent: "localhost" }), "."),
-  el("li", {}, "Open the file ", el("b", { textContent: ".env" }), " in the game's folder with Notepad. If there is none, copy .env.example and call the copy .env. Paste the Client ID after STRAVA_CLIENT_ID= and the Client Secret after STRAVA_CLIENT_SECRET=, then save."),
+  el("li", {}, "Open the file ", el("b", { textContent: ".env" }), " in the game's folder with Notepad. If there is none, make one. Add these two lines, with your own Client ID and Client Secret after the equals signs, and save.", el("code", { textContent: "STRAVA_CLIENT_ID=\nSTRAVA_CLIENT_SECRET=" })),
   el("li", {}, "Close the game's black window and start the game again. A Connect button will be here.")));
 
 export interface AccountOptions { back(): void; /** The page for weight, bikes and so on. */ edit(): void }
@@ -83,7 +83,7 @@ export function pastRide(o: { id: number; name: string; kind: string; seconds: n
 }
 /** The upload button of the ride report, and a line that says how it is going. */
 export function stravaUpload(o: { ride: number; name: string; file: () => Uint8Array; done: () => void }) {
-  const text = el("span"), b = act("Upload to Strava", () => void go()); text.role = "status"; const say = (t: string, ...more: Node[]) => text.replaceChildren(t, ...more);
+  const text = el("span"), b = act("Upload to Strava", () => void go()); text.role = "status"; const say = (t: string, ...more: (Node | string)[]) => text.replaceChildren(t, ...more);
   const go = async () => {
     b.disabled = true;
     try {
@@ -91,7 +91,7 @@ export function stravaUpload(o: { ride: number; name: string; file: () => Uint8A
       if (!account.strava.connected) await account.refresh().catch(() => {}); // it may have been connected in another tab
       if (!account.strava.connected) { say("Strava is open in a new tab. Say yes there and the upload starts here."); if (!(await account.connect(() => !b.isConnected))) throw new Error("Strava did not answer. Press the button to try again."); }
       b.textContent = "Uploading…"; say("Sending the ride to Strava. This takes a few seconds."); const q: UploadState = await account.upload(o.ride, o.name, o.file());
-      if (q.state === "done" || q.state === "duplicate") { b.textContent = "On Strava"; say(q.state === "done" ? "Your ride is on Strava. " : "This ride was already on Strava. ", ...(q.activity ? [onStrava(q.activity)] : [])); o.done(); return; }
+      if (q.state === "done" || q.state === "duplicate") { b.textContent = "On Strava"; say(q.state === "done" ? "Your ride is on Strava. " : "This ride was already on Strava. ", ...(q.activity ? [onStrava(q.activity), "."] : [])); o.done(); return; }
       throw new Error(q.text ?? "The upload did not finish. Look on Strava before you try again.");
     } catch (e) { b.textContent = "Upload to Strava"; b.disabled = false; say((e as Error).message); await account.refresh().catch(() => {}); }
   };

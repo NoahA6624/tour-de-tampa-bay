@@ -51,7 +51,7 @@ Best power counts rides with a trainer or power meter, not the arrow keys.
 With a Strava connection, the ride report has an *Upload to Strava* button. Setting it up takes a few minutes, once:
 
 1. Open [strava.com/settings/api](https://www.strava.com/settings/api) and make an app. Set *Authorization Callback Domain* to `localhost`. Strava asks for a paid subscription to make an app.
-2. Copy `.env.example` to `.env` if you have no `.env` yet, and paste the Client ID and Client Secret after `STRAVA_CLIENT_ID=` and `STRAVA_CLIENT_SECRET=`.
+2. Open `.env` in the game's folder, or make it by copying `.env.example`. It needs the lines `STRAVA_CLIENT_ID=` and `STRAVA_CLIENT_SECRET=`, with your Client ID and Client Secret after the equals signs.
 3. Close the game's black window and start it again. Sign in, open your rider page and choose *Connect with Strava*.
 
 A new Strava app connects one person, the one who made it. For more riders, ask for a higher limit on the same page. Rides arrive as Virtual Rides. *Upload every ride by itself* is a switch on the rider page and is off at first.
