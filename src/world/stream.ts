@@ -40,7 +40,7 @@ export class Stream {
       const p = this.queue.pop()!; if (p.ready && !p.ready()) { wait.push(p); continue; }
       const o = p.make(); this.live.set(p, o); if (o) { orderGround(o); o.userData.link = p.link; o.traverse((q) => { q.updateMatrix(); q.matrixAutoUpdate = false; }); if (p.mirror) o.traverse((q) => q.layers.enable(1)); this.group.add(o); o.updateMatrixWorld(true); } p.shown?.(true);
     }
-    this.queue.push(...wait.reverse()); this.left = this.queue.length; this.debt = Math.min(3 * budgetMs, performance.now() - from - budgetMs);
+    this.queue.push(...wait.reverse()); this.left = this.queue.length; this.debt = Math.min(9, performance.now() - from - budgetMs);
   }
   /** Frees everything, for when the rider has left for another place. */
   clear() { this.queue = []; for (const [p, o] of [...this.live]) this.drop(p, o); }
